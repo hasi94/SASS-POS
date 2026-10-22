@@ -7,6 +7,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <!-- Direct pin: the version Microsoft.Data.Sqlite 8.0.11 pulls in transitively (e_sqlite3 2.1.6) carries a
+         High advisory (GHSA-2m69-gcr7-jv3q) that restore does not fail on. Do not remove without re-running
+         the vulnerable-package listing (dotnet list package, vulnerable and include-transitive options). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
   <ItemGroup>

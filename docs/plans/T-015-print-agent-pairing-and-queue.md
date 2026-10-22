@@ -247,7 +247,7 @@ only. Encoding uses `CodePagesEncodingProvider`, already in the shared framework
 
 Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, all earlier tests included.
 
-- [ ] **Step 0: Packages, options, test harness.** Add the three packages; extend `PrintAgentOptions` with every key above
+- [x] **Step 0: Packages, options, test harness.** Add the three packages; extend `PrintAgentOptions` with every key above
   and effective-value helpers (default data directory `%ProgramData%\FlexiPOS\PrintAgent` from
   `Environment.SpecialFolder.CommonApplicationData`; retry delays default when null or empty). Rework `AgentFactory`
   keeping its constructor: a unique directory under `Path.GetTempPath()` set as `PrintAgent:DataDirectory`; a mutable
@@ -258,7 +258,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   FP-220 tests pass with their files untouched; a guard test asserts every `AgentFactory` data directory is under the
   temp path. (AC-12 baseline, AC-46)
 
-- [ ] **Step 1: Error envelope and HTTP plumbing.** `ApiError`, `AgentJson` (`JsonNamingPolicy.SnakeCaseLower`, also
+- [x] **Step 1: Error envelope and HTTP plumbing.** `ApiError`, `AgentJson` (`JsonNamingPolicy.SnakeCaseLower`, also
   applied through `ConfigureHttpJsonOptions`), `ValidationError`, `JsonBody.ReadAsync` (415 unless
   `application/json`; 413 when `Content-Length` exceeds the limit or more than the limit is read; 422 `$` on parse
   failure; depth limit 32), `PublicEndpoint`, `ErrorPipeline`. Middleware order in `Program.cs`:
@@ -268,14 +268,14 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   403 body shape; Host `evil.example` -> 403; 413 and 415 through a test-only `TestServer` app built from the same
   plumbing (not a route on the real host, which would break AC-2/AC-44). (AC-43 part, AC-12 part)
 
-- [ ] **Step 2: Data directory and database.** `DataDirectory.Prepare(path)`: create; on Windows set the protected DACL
+- [x] **Step 2: Data directory and database.** `DataDirectory.Prepare(path)`: create; on Windows set the protected DACL
   (A-4) in a `[SupportedOSPlatform("windows")]` method (M9); refuse with a clear message when an existing directory's
   owner is outside the three identities; off Windows create with `UnixFileMode` 0700. `AgentDatabase`: connection string
   with `Pooling=False`, pragmas per open (A-2), schema v1. `InstanceLock`. Tests: schema created once and reopened;
   `user_version` 1; a second `InstanceLock` on the same directory fails; on Windows, the directory's rules are exactly the
   three SIDs and protected (`WindowsFact`). (D-17 groundwork for AC-8, AC-21)
 
-- [ ] **Step 3: Pairing core.** `Secrets` (token, token hash, code, code hash, constant-time compare), `PairingStore`
+- [x] **Step 3: Pairing core.** `Secrets` (token, token hash, code, code hash, constant-time compare), `PairingStore`
   (single row), `PairingCodeIssuer.Issue()` (writes hash, salt, expiry, `active`, failures 0; voids any earlier code;
   returns the code), `PairingService.Pair(code, clientName)` with the rules below, `ValidateToken(headerValue)`,
   `Unpair()`. Pair rules, in order: locked -> 429; no code, or `used` -> `invalid_code`; expired -> `code_expired` if the
@@ -285,7 +285,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   correct succeeds; five wrong locks, correct then refused, a new code works; the stored row contains neither the code nor
   the token. (AC-3 generation/expiry/void, AC-5, AC-6)
 
-- [ ] **Step 4: Authentication and the pairing routes.** `BearerTokenMiddleware` after `UseRouting`: public endpoint ->
+- [x] **Step 4: Authentication and the pairing routes.** `BearerTokenMiddleware` after `UseRouting`: public endpoint ->
   pass; else parse `Authorization` (scheme `Bearer`, case-insensitive; exactly 43 base64url characters), hash, compare
   with the stored hash read on every request; failure -> 401 `unauthorized` + `WWW-Authenticate: Bearer`, logging only
   the reason (`missing`, `malformed`, `mismatch`, `unpaired`). `GET /v1/info` adds `api_version` 1 and `paired`.
@@ -299,7 +299,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   token; unlisted origin gets no CORS headers on a 401; non-loopback remote with a valid token is 403.
   (AC-1, 2, 4, 5, 7, 8, 9, 12)
 
-- [ ] **Step 5: Local commands.** `AdminCli.Run(args, options, stdout, stderr, timeProvider) -> exit code` for
+- [x] **Step 5: Local commands.** `AdminCli.Run(args, options, stdout, stderr, timeProvider) -> exit code` for
   `pair-code` and `unpair`; `Program.cs` dispatches when `args[0]` exists and does not start with `-`, before building the
   web host, and loads configuration the way the service does (`appsettings.json` from `AppContext.BaseDirectory`, the
   environment-specific file, environment variables, remaining arguments). Output prints the code as `1234-5678`, its
@@ -308,7 +308,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   `ILogger`. Tests: run the verb against a running factory's directory, parse the code from stdout, pair over HTTP;
   `unpair` -> token 401 and `paired:false`; exit codes. (AC-3, AC-10)
 
-- [ ] **Step 6: Printer registry.** `PrinterAddress.Parse` (strict IPv4 dotted-quad check before `IPAddress.TryParse`,
+- [x] **Step 6: Printer registry.** `PrinterAddress.Parse` (strict IPv4 dotted-quad check before `IPAddress.TryParse`,
   since `TryParse("1")` succeeds; RFC 1123 hostname; optional `:port`); `PrivateNetworkAddressPolicy`; `PrinterValidator`
   producing every error with its path (contract PUT table, AC-16 list); `PrinterStore` (upsert keeps status fields,
   count of pending jobs); `PUT/GET/DELETE /v1/printers/{printerId}` and `GET /v1/printers`. A PUT that changes
@@ -317,7 +317,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   and detail code and that nothing was stored; loopback accepted only with the flag; update keeps status and queued jobs
   (seed a job row directly until step 11); delete 204/409/404. (AC-14, 16, 17, 18)
 
-- [ ] **Step 7: Spooler and discovery.** `ISpooler` (`Enumerate()`, `GetState(name)` returning `null` when not
+- [x] **Step 7: Spooler and discovery.** `ISpooler` (`Enumerate()`, `GetState(name)` returning `null` when not
   installed, `WriteRaw(name, documentName, bytes)`, `IsAvailable`); `SpoolerStatusMap.Map(status, attributes)` pure:
   error flags (`PAPER_OUT` 0x10, `PAPER_JAM` 0x8, `DOOR_OPEN` 0x400000, `ERROR` 0x2) win, then work-offline attribute
   (0x400) or `OFFLINE` (0x80) -> offline, then 0 or `PRINTING` (0x400 in the status word) -> online, anything else ->
@@ -329,7 +329,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   driver; none -> `[]`; `UnavailableSpooler` -> `[]`; registering `usb` and `os_driver` with a discovered name and with a
   name not installed both succeed; flag-map table test. (AC-13, AC-15)
 
-- [ ] **Step 8: Transports.** `IPrinterTransport.SendAsync(printer, documentName, bytes, ct)` and `ProbeAsync`;
+- [x] **Step 8: Transports.** `IPrinterTransport.SendAsync(printer, documentName, bytes, ct)` and `ProbeAsync`;
   failures throw `DeliveryFailure(code, message, healthHint)`. `NetworkTransport`: resolve (literal or `IHostResolver`),
   every address through the policy, connect to the vetted address through an injectable connector with
   `ConnectTimeoutSeconds`, write all bytes with `WriteTimeoutSeconds`, `Shutdown(Send)`, close. Refused ->

@@ -21,3 +21,5 @@
 
 # Binary, so git never inspects or translates anything inside it.
 *.ico binary
+# Golden files for the print agent renderer: exact bytes, never line-ending translated (T-015 A-17).
+*.bin binary
