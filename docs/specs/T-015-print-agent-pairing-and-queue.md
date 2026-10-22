@@ -3,8 +3,16 @@
 Covers the **print-agent half of backlog row FP-239**. Builds on FP-220/T-013 (the bootstrap in `print-agent/`:
 loopback-only host, `/health`, `/v1/info`, loopback guard, empty-by-default CORS origin list). It adds no PHP and no
 Angular code. The backend printer tables, routing rules, template editing and the browser-side integration stay in
-FP-239 and consume the HTTP contract this task publishes. Decisions D-1 to D-19 are in
+FP-239 and consume the HTTP contract this task publishes. Decisions D-1 to D-30 are in
 `docs/decisions/T-015-print-agent-pairing-and-queue.md`; each AC below that rests on one names it.
+
+**Authority.** `docs/print-agent-contract.md` is authoritative for wire names (routes, field names, error and detail
+codes, byte sequences). Where this spec and the contract differ on a name, the contract wins; the ACs below have been
+aligned to it. The spec is authoritative for behaviour. The design is in `docs/plans/T-015-print-agent-pairing-and-queue.md`.
+
+**Proof strength.** Five criteria are proven in a weaker form than their plain reading suggests, and each says so where
+it occurs: AC-12, AC-13, AC-21, AC-29 and AC-41. No CI pipeline exists in the repository at the time of writing
+(plan, measurement M12, 2026-10-22), so "[AUTO] in CI" currently means `dotnet test` run by a developer or QA.
 
 ## Problem / goal
 
@@ -68,16 +76,20 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
 ### Pairing and credential
 
 - AC-1: Given an agent that has never been paired, When `GET /v1/info` is called with no credential, Then it returns 200
-  with `name`, `version`, `apiVersion` and `paired:false`, and `GET /health` is unchanged. [AUTO]
+  with `name`, `version`, `api_version` and `paired:false`, and `GET /health` is unchanged. [AUTO]
 - AC-2: Given any agent state, When any route other than `GET /health`, `GET /v1/info` and `POST /v1/pair` is called
   without a valid credential, Then the response is 401 with error code `unauthorized` and a `WWW-Authenticate: Bearer`
-  header. A test enumerates every route the host registers and fails if an unlisted route answers without a credential,
-  so a route added later cannot be forgotten. (D-4) [AUTO]
-- AC-3: Given the operator runs the local pairing-code action on the till PC, When it completes, Then it shows an
-  8-digit code (displayed `1234-5678`) valid for 10 minutes and for one use, and any earlier unused code is void. The
-  code is not returned by `/v1/info` or any other endpoint. (D-3) [AUTO for generation, expiry and voiding; the console
-  display itself is [HW]]
-- AC-4: Given a valid unexpired code, When `POST /v1/pair` is called with `{code}` (and an optional `client_name`), Then
+  header. A path that matches no route is also 401 without a credential (and 404 `not_found` with one). A test enumerates
+  every route the host registers and fails if an unlisted route answers without a credential, so a route added later
+  cannot be forgotten. (D-4) [AUTO]
+- AC-3: Given the operator runs the `pair-code` command of the agent executable in an elevated prompt on the till PC,
+  When it completes, Then it shows an 8-digit code (displayed `1234-5678`) valid for 10 minutes and for one use, and any
+  earlier unused code is void. No HTTP route can create a code, and the code is not returned by `/v1/info` or any other
+  endpoint. A non-elevated user cannot run it (it exits non-zero with a message). (D-3, D-28) [AUTO for generation,
+  expiry, voiding and the absence of any route that mints a code; the console display and the elevation refusal are
+  [HW]]
+- AC-4: Given a valid unexpired code, When `POST /v1/pair` is called with `{code}` (written with or without the hyphen,
+  D-24) (and an optional `client_name`), Then
   it returns 200 with a `token` of 256 random bits, shown only in this response; `GET /v1/info` then reports
   `paired:true`; and a later call carrying `Authorization: Bearer <token>` is accepted. (D-4) [AUTO]
 - AC-5: Given a code already used, or past its 10 minutes, or never issued, or malformed (not 8 digits), When
@@ -93,22 +105,28 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
 - AC-9: Given a paired agent, When a new code is generated and used to pair again, Then a new token is issued and the
   previous token is rejected with 401. A code is the only way to pair: `POST /v1/pair` without one never succeeds even
   if the agent is unpaired. (D-4) [AUTO]
-- AC-10: Given a paired agent, When the operator runs the local `unpair` action, Then the token is rejected with 401 and
+- AC-10: Given a paired agent, When the operator runs the `unpair` command (elevated), Then the token is rejected with 401 and
   `/v1/info` reports `paired:false`. [AUTO]
 - AC-11: Given a complete pairing, an authenticated session, a failed authentication and a handled error, When all
   captured log output of the host is searched, Then it contains no token, no pairing code and no `Authorization` header
   value, and no document content or raw bytes (job id, printer id, status and byte count only). (D-16) [AUTO]
 - AC-12: Given the guards from FP-220, When the new routes are added, Then: a non-loopback remote address is still 403
-  even with a valid token; an origin not in `PrintAgent:AllowedOrigins` still receives no CORS headers; and a CORS
-  preflight carrying `Authorization` from a listed origin succeeds without a credential. The FP-220 bootstrap tests
-  that exist at the start of this task keep passing unchanged. [AUTO]
+  `forbidden` even with a valid token; a request whose `Host` header does not name `127.0.0.1`, `localhost` or `[::1]`
+  (any port) is 403 `forbidden`, which defeats DNS-rebinding pages (D-29); an origin not in `PrintAgent:AllowedOrigins`
+  still receives no CORS headers; and a CORS preflight carrying `Authorization` from a listed origin succeeds without a
+  credential. **Proof strength:** the three FP-220 test files (`AgentEndpointsTests.cs`, `CorsTests.cs`,
+  `KestrelBindingTests.cs`) stay byte-identical and keep passing, but the shared helper `AgentFactory.cs` must change
+  (a temporary data directory and a fake spooler per test host, otherwise those tests would write to `%ProgramData%`
+  and break AC-46). "Unchanged" therefore applies to the test files, not to the helper. [AUTO]
 
 ### Printer registry and health
 
-- AC-13: Given a discovery fake that returns two spooler printers, When `GET /v1/printers/discovered` is called, Then it
-  returns both with their Windows name, whether it is the default printer, and driver name; with none installed it
-  returns an empty list, not an error; and on a non-Windows host it returns an empty list. (D-19) [AUTO]. Against the
-  real Windows spooler: [HW]
+- AC-13: Given a discovery fake that returns two spooler printers, When `GET /v1/discovered-printers` is called, Then it
+  returns both with their Windows name (`name`), whether it is the default printer (`is_default`), and driver name
+  (`driver_name`); with none installed it returns an empty list, not an error; and a host with the non-Windows spooler
+  implementation returns an empty list. (D-19) **Proof strength:** the non-Windows branch is tested by injecting that
+  spooler implementation; no non-Windows runner exists, so the operating-system selection itself is not exercised.
+  [AUTO]. Against the real Windows spooler: [HW]
 - AC-14: Given a valid body, When `PUT /v1/printers/{printerId}` is called for a network printer (`name`, `type`,
   `connection:"network"`, `address`, optional `model`, `paper_width_mm`, `chars_per_line`, `language`), Then it returns
   201 (200 on update) with the stored record including `status:"unknown"`, `GET /v1/printers/{printerId}` and
@@ -120,15 +138,17 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   (AC-40). An `address` naming no installed printer is accepted (the printer may be unplugged) and reports `offline` or
   `unknown`, not a registration error. (D-10) [AUTO]
 - AC-16: Given invalid input, When `PUT /v1/printers/{printerId}` is called, Then it returns 422 `validation_failed`
-  naming the field, for each of: `type` `label` or `a4` (code `not_supported`) or any non-enum value; `connection`
-  `bluetooth` (`not_supported`) or non-enum; `language` `zpl` or `pdf` (`not_supported`) or non-enum;
+  naming the field in `path` and carrying a detail `code` (D-30), for each of: `type` `label` or `a4` (detail
+  `not_supported`) or any non-enum value (`invalid`); `connection` `bluetooth` (`not_supported`) or non-enum;
+  `language` `zpl` or `pdf` (`not_supported`) or non-enum; a field the route does not define (`unknown_field`, D-22);
   `paper_width_mm` other than 58 or 80; `chars_per_line` outside 20 to 80; empty or over-long `name`; a `printerId` outside
   1 to 64 characters of `A-Za-z0-9_-`; a network `address` that is empty, malformed or has a port outside 1 to 65535;
-  and a network address that is public, link-local, multicast or loopback (`address_not_allowed`). The loopback case is
+  and a network address that is public, link-local, multicast, loopback or IPv6 (detail `address_not_allowed`). The loopback case is
   accepted only when `PrintAgent:AllowLoopbackPrinterAddresses` is true, which only tests set. Nothing is stored when a
   request is rejected. (D-10, D-11) [AUTO]
 - AC-17: Given a registered printer, When `PUT` is called again with the same `printerId` and changed fields, Then the
-  record is updated in place and its status history and queued jobs are kept. [AUTO]
+  record is updated in place, its current `status`, `last_seen_at` and `last_error` and its queued jobs are kept, and a
+  fresh probe is triggered. [AUTO]
 - AC-18: Given a registered printer, When `DELETE /v1/printers/{printerId}` is called, Then with no job `queued` or
   `sent` for it the response is 204 and the printer is gone; with such jobs it is 409 `printer_has_pending_jobs` and
   nothing is removed; for an unknown id it is 404 `printer_not_found`. [AUTO]
@@ -137,25 +157,31 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   `last_error` set when the transport reports a device fault; and `unknown` before any probe. For a spooler printer,
   the fake spooler states map: ready, idle or printing to `online`; work-offline to `offline`; paper-out, jam,
   door-open or error to `error`; anything unmapped to `unknown`. Probes run in the background at a configurable
-  interval (default 30 s), after every delivery attempt, and on `GET /v1/printers/{printerId}?refresh=true`. (D-12)
-  [AUTO]. With a real printer powered off, unplugged, out of paper: [HW]
+  interval (default 30 s), after every delivery attempt, and on `GET /v1/printers/{printerId}?refresh=true`. For a
+  network printer the delivery attempt itself is the probe (success `online`; refused or connect timeout `offline`;
+  write timeout `error`), and no second connection is opened to a printer that is being printed to; a background or
+  refresh probe skips a printer that is mid-delivery. (D-12, D-27) [AUTO]. With a real printer powered off, unplugged, out of paper: [HW]
 - AC-20: Given a paired agent, When `GET /v1/status` is called, Then it returns `agent_version`, `os`, `queue_depth`
   (jobs `queued` or `sent`), `last_error` and, per registered printer, `id`, `status`, `last_seen_at`, `last_error`,
   so the client can relay it as the `agent_heartbeats` row of database.md section 6.17. [AUTO]
 
 ### Durable queue
 
-- AC-21: Given a registered printer and a valid job (`jobId`, `printer_id`, `document_type` one of `receipt`, `kot`,
-  `bot`, `drawer`, `copies`, `content`), When `POST /v1/jobs` is called, Then the job is written to disk **before**
-  the response, and the response is 202 with `jobId` and `status:"queued"`. Proof: a fresh queue store opened over the
-  same data directory after the response (without a graceful shutdown) contains the job. [AUTO]
+- AC-21: Given a registered printer and a valid job (`job_id`, `printer_id`, `document_type` one of `receipt`, `kot`,
+  `bot`, `drawer`, optional `copies` defaulting to 1 (D-20), `content`), When `POST /v1/jobs` is called, Then the job is
+  committed to the agent's database **before** the response, and the response is 202 with `job_id` and
+  `status:"queued"`. **Proof strength:** a fresh queue store opened over the same data directory after the response
+  (without a graceful shutdown) contains the job, which proves the write is committed and visible to another
+  connection. It does not prove that the operating system flushed the write to the physical medium; that rests on the
+  database's full-synchronous setting and cannot be tested in-process. [AUTO]
 - AC-22: Given a transport whose send never completes, When `POST /v1/jobs` is called, Then the 202 is returned while
   that send is still pending, and a second job to a different printer with a working transport is delivered meanwhile.
   This is the "sale completes even when the printer is jammed" property. [AUTO]
-- AC-23: Given a job with id X already accepted, When the same id is submitted again with the same printer and identical
-  content, Then the response is 200 with the existing job, and the transport receives exactly one delivery in total;
-  and when the same id is submitted with a different printer or different content, Then it is 409 `job_id_conflict`
-  and the original job is unchanged. (D-6) [AUTO]
+- AC-23: Given a job with id X already accepted, When the same `job_id` is submitted again with the same printer,
+  document type, copies and content (compared after parsing, so whitespace and key order do not matter), Then the
+  response is 200 with the existing job in its current state, and the transport receives exactly one delivery in total;
+  and when it is submitted with a different printer, document type, copies or content, Then it is 409 `job_id_conflict`
+  and the original job is unchanged. (D-6, D-21) [AUTO]
 - AC-24: Given a working fake transport, When a job is accepted, Then a background worker delivers the rendered bytes,
   the job passes `queued` -> `sent` -> `printed`, `attempts` is 1, `printed_at` is set, and the bytes received equal the
   bytes the renderer produced. (D-7) [AUTO]
@@ -173,17 +199,23 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   printer receives its three in submission order, and a printer whose first job is waiting out a backoff or has
   `failed` never delays the other printer; a `failed` job no longer holds back the next job for its own printer.
   (D-9) [AUTO]
-- AC-29: Given jobs `queued` and one `sent` at the moment the host is killed, When the host starts again, Then all of
-  them are processed to completion, `attempts` and history are preserved, and none is lost. A job that was `sent` may
-  be delivered a second time (at-least-once). (D-8) [AUTO]
-- AC-30: Given limits, When a request breaks one, Then: a body over 1 MiB is 413 `payload_too_large`; an unknown
-  `printer_id` is 404 `printer_not_found`; `copies` outside 1 to 10, an unsupported `document_type`, a missing field or
-  an invalid document is 422 `validation_failed` with the path of the offending field; and a printer already holding
+- AC-29: Given jobs `queued` and one `sent` when the host stops without finishing, When the host starts again, Then all
+  of them are processed to completion, `attempts` and history are preserved (the interrupted attempt is recorded as
+  `interrupted`), and none is lost. A job that was `sent` may be delivered a second time (at-least-once). (D-8)
+  **Proof strength:** a test cannot kill its own process, so the crash is simulated two ways: the exact post-crash
+  state is seeded (`sent`, one attempt, no outcome) and a host is started over it; and a host is stopped while a
+  delivery hangs and a second host is started on the same data directory. A real power cut or process kill is not
+  exercised. [AUTO, simulated]
+- AC-30: Given limits, When a request breaks one, Then: a body over 1 MiB is 413 `payload_too_large`; a body not sent
+  as `application/json` is 415 `unsupported_media_type`; an unknown `printer_id` is 404 `printer_not_found`; `copies`
+  outside 1 to 10, an unsupported `document_type`, a missing field, a field the route does not define (D-22), JSON
+  that does not parse (path `$`, D-23) or an invalid document is 422 `validation_failed` with the path of the
+  offending field; and a printer already holding
   1000 jobs `queued` or `sent` makes the next submission 503 `queue_full`. Nothing is stored when a request is
   rejected. (D-9, D-15) [AUTO]
 - AC-31: Given jobs in several states, When `GET /v1/jobs/{jobId}` or `GET /v1/jobs` is called, Then the job view shows
-  `jobId`, `printer_id`, `document_type`, `status`, `attempts`, `last_error`, `created_at`, `printed_at` and the attempt
-  history (time, outcome, error), and never the document content or raw bytes. The list is newest first, filters by
+  `job_id`, `printer_id`, `document_type`, `copies`, `status`, `attempts`, `last_error`, `next_attempt_at`,
+  `created_at`, `printed_at` and the attempt history (`history`: attempt, time, outcome, error), and never the document content or raw bytes. The list is newest first, filters by
   `status` and `printer_id`, defaults to 50 entries and allows at most 200; an unknown id is 404 `job_not_found`. (D-16)
   [AUTO]
 - AC-32: Given an injected clock, When a job has been terminal for 24 hours, Then its content is deleted but its record
@@ -192,19 +224,23 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
 
 ### ESC/POS output
 
-- AC-33: Given a `document` with blocks of text aligned left, centre and right, bold on and off, a rule, feed lines and a
-  cut, rendered for `chars_per_line` 42, When rendered, Then the output equals the checked-in golden byte file exactly:
-  initialise (`ESC @`), alignment (`ESC a n`), bold (`ESC E n`), cut (`GS V`), each line ending in LF. Block types are
-  `text` (text, align, bold), `row` (left text and right text on one line, for item and price), `rule` (a full-width
-  line of one character), `feed` (n lines), `cut` (`full` or `partial`, default partial) and `drawer`. A second golden
-  file covers `chars_per_line` 32. (D-5) [AUTO]
+- AC-33: Given a `document` with blocks of text aligned `left`, `center` and `right`, bold on and off, a rule, feed
+  lines and a cut, rendered for `chars_per_line` 42, When rendered, Then the output equals the checked-in golden byte
+  file exactly: initialise (`ESC @`), select code page PC858 (`ESC t 19`, D-25), alignment (`ESC a n`), bold
+  (`ESC E n`), cut (`GS V`), each line ending in LF. Block types and fields are `text` (`text`, `align`, `bold`),
+  `row` (`left`, `right`, `bold`; for item and price), `rule` (`char`, one character, default `-`, repeated to
+  full width), `feed` (`lines`, 0 to 20), `cut` (`mode` `partial` default or `full`) and `drawer`; the exact bytes
+  per block are in the contract. A second golden file covers `chars_per_line` 32. The golden files are compared both to
+  the renderer and to a hand-written byte expectation, so a regenerated golden file cannot pass by itself. (D-5)
+  [AUTO]
 - AC-34: Given text longer than the line, When rendered, Then it wraps at word boundaries; a single word longer than
   the line is split at the line width; a `row` whose two parts fit is padded so the right part ends exactly at the last
   column; a `row` whose parts do not fit wraps the left part, keeping the right part on its first line. For every
   generated output, no printed line is longer than `chars_per_line`. [AUTO]
 - AC-35: Given characters outside the printer code page (including Sinhala and Tamil), When rendered, Then the output is
-  encoded in CP858, each unmappable character becomes `?`, and rendering never throws. The limitation is stated in the
-  contract. (D-13) [AUTO]
+  encoded in CP858, each unmappable character becomes `?`, and rendering never throws. A tab becomes a space, a
+  carriage return is removed and every other control character becomes `?`, so document text can never inject printer
+  commands. The limitation is stated in the contract. (D-13, D-26) [AUTO]
 - AC-36: Given a `drawer` block, When rendered, Then the output contains the pulse `ESC p 0 25 250` at that block's
   position, and a document of only a `drawer` block with `document_type:"drawer"` is accepted. (D-18) [AUTO for bytes;
   the drawer actually opening is [HW]]
@@ -223,9 +259,14 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   document named after the job id, to the printer named by `address`; a spooler error is a transient failure (AC-25).
   [AUTO against the fake spooler]. Printing to a real Windows printer through a USB receipt printer's driver: [HW]
 - AC-41: Given a network printer, When a job is delivered, Then the transport opens a TCP connection to `address:port`,
-  writes all bytes, flushes and closes; a refused connection, a connect timeout (default 5 s) and a write timeout
-  (default 10 s) are transient failures. Proven against a `TcpListener` on loopback with
-  `AllowLoopbackPrinterAddresses` set, including a listener that accepts and never reads. [AUTO]
+  writes all bytes, flushes and closes; a refused connection (`connect_refused`), a connect timeout (default 5 s,
+  `connect_timeout`) and a write timeout (default 10 s, `write_timeout`) are transient failures. **Proof strength:**
+  delivery and refusal are proven against a real `TcpListener` on loopback with `AllowLoopbackPrinterAddresses` set; the
+  write timeout is proven against a loopback listener that accepts and never reads, with a payload far larger than the
+  socket buffers, plus a control in which the same payload to a reading listener succeeds. The **connect timeout cannot
+  be produced on loopback** (a loopback connect is accepted or refused at once) without administrator rights or a
+  non-loopback address, both barred by AC-46, so it is proven only through an injected connector that never completes.
+  The real-socket connect timeout is not exercised in CI. [AUTO, connect timeout via injection]
 - AC-42: **Hardware acceptance, NOT VERIFIABLE IN CI.** On a till PC with a real 80 mm ESC/POS receipt printer
   attached by USB through its Windows driver, and a second one on the LAN at port 9100: (a) a receipt document prints
   with correct alignment, bold and a cut; (b) a drawer kick opens a connected drawer; (c) with the paper cover open or
@@ -235,9 +276,17 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
 
 ### Contract and hygiene
 
-- AC-43: Given any error from the agent, When the response is read, Then it is JSON `{"error":{"code","message"}}` with an
-  optional `details`, using the codes in this spec; an unhandled exception is 500 `internal_error` with no stack trace,
-  inner message, path or request content. [AUTO]
+- AC-43: Given any error from the agent, including those from the guards, When the response is read, Then it is JSON
+  `{"error":{"code","message"}}` with `details` (a list of `path`, `code`, `message`) present only for
+  `validation_failed`, and the code is one of those in the contract's error table: `bad_request` (400), `unauthorized`,
+  `invalid_code`, `code_expired` (401), `forbidden` (403, for the loopback and Host-header guards), `not_found`,
+  `printer_not_found`, `job_not_found` (404), `method_not_allowed` (405), `printer_has_pending_jobs`,
+  `job_id_conflict`, `invalid_state` (409), `payload_too_large` (413), `unsupported_media_type` (415),
+  `validation_failed` (422), `too_many_attempts` (429), `internal_error` (500), `queue_full` (503).
+  `not_supported`, `address_not_allowed`, `unknown_field`, `required`, `invalid`, `out_of_range` and `too_long` are
+  **detail** codes inside a 422 `validation_failed`, never top-level codes (D-30). An unhandled exception is 500
+  `internal_error` with no stack trace, inner message, path or request content, and no message repeats a submitted
+  value. [AUTO]
 - AC-44: Given the published contract `docs/print-agent-contract.md`, Then it documents every route (method, path,
   whether a credential is needed, request fields, success response, error codes), the error envelope, the job and printer
   state models, the block types with the ESC/POS bytes each emits, the defaults and limits in this spec, and the
@@ -245,7 +294,7 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   document lists and fails on any route in one and not the other. (D-2) [AUTO]
 - AC-45: Given `print-agent/README.md`, Then its security posture and "not done yet" sections describe the pairing
   requirement and no longer say that nothing is authenticated; it lists `PrintAgent:DataDirectory`,
-  `AllowLoopbackPrinterAddresses`, the retry and probe settings, and the local pairing and unpair actions. [review]
+  `AllowLoopbackPrinterAddresses`, the retry and probe settings, and the `pair-code` and `unpair` commands. [review]
 - AC-46: Given a clean checkout on a machine with no printers, no administrator rights and no network access beyond
   loopback, When `dotnet build` and `dotnet test` are run in `print-agent/`, Then both succeed, no test touches a real
   spooler or a non-loopback address, and the test project does not write outside a temporary directory. [AUTO]
@@ -280,8 +329,8 @@ Follow-ups to be added to the backlog when this task closes:
 
 ## Open questions
 
-None blocking. Decisions D-1 to D-19 are logged; the ones most worth `architect`'s confirmation are D-3 (how the local
-code reaches the running service), D-5 (document JSON and raw), D-8 (at-least-once) and D-12 (probe semantics).
+None. Decisions D-1 to D-30 are logged. The architect has confirmed D-3 (as amended by D-28), D-5 (as amended by D-25
+and D-26), D-8 and D-12 (as amended by D-27) in `docs/plans/T-015-print-agent-pairing-and-queue.md`.
 
 ## Assumptions
 
