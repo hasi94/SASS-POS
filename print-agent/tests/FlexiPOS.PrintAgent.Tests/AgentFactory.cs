@@ -1,11 +1,14 @@
 using System.Net;
 using FlexiPOS.PrintAgent.Tests.Support;
+using FlexiPOS.PrintAgent.Queue;
 using FlexiPOS.PrintAgent.Transports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace FlexiPOS.PrintAgent.Tests;
@@ -25,6 +28,7 @@ internal sealed class AgentFactory : WebApplicationFactory<Program>
     private readonly List<Action<IServiceCollection>> _serviceOverrides = [];
     private bool _ownsDataDirectory = true;
     private bool _hostBuilt;
+    private bool _deliveryEnabled;
 
     public AgentFactory(IPAddress? remote, params string[] allowedOrigins)
     {
@@ -49,6 +53,11 @@ internal sealed class AgentFactory : WebApplicationFactory<Program>
     /// </summary>
     public FakeSpooler Spooler { get; } = new();
 
+    /// <summary>
+    /// The transports every host uses unless a test replaces them: no socket is ever opened to a printer (AC-46).
+    /// </summary>
+    public FakePrinterTransport Transports { get; } = new();
+
     /// <summary>The clock the host reads: the system clock unless <see cref="UseTimeProvider"/> replaced it.</summary>
     public TimeProvider Time { get; private set; } = TimeProvider.System;
 
@@ -72,6 +81,18 @@ internal sealed class AgentFactory : WebApplicationFactory<Program>
         EnsureNotBuilt();
         DataDirectory = path;
         _ownsDataDirectory = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Turns on the delivery lanes. Off by default: a test about submission, views or registration then sees its jobs
+    /// stay exactly as submitted (queued) instead of racing a background worker. Delivery tests opt in.
+    /// </summary>
+    public AgentFactory WithDelivery()
+    {
+        EnsureNotBuilt();
+        _deliveryEnabled = true;
+
         return this;
     }
 
@@ -115,6 +136,18 @@ internal sealed class AgentFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<ISpooler>(Spooler);
+            services.AddSingleton<IPrinterTransportFactory>(Transports);
+
+            if (!_deliveryEnabled)
+            {
+                services.RemoveAll<IJobNotifier>();
+                services.AddSingleton<IJobNotifier, NoDeliveryNotifier>();
+
+                foreach (var hosted in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SchedulerHost)).ToList())
+                {
+                    services.Remove(hosted);
+                }
+            }
 
             foreach (var overrides in _serviceOverrides)
             {
@@ -164,5 +197,12 @@ internal sealed class AgentFactory : WebApplicationFactory<Program>
             });
             next(app);
         };
+    }
+
+    private sealed class NoDeliveryNotifier : IJobNotifier
+    {
+        public void Notify(string printerId)
+        {
+        }
     }
 }

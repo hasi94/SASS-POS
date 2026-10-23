@@ -37,4 +37,26 @@ internal static class TestDb
             """,
             ("$id", id), ("$printer", printerId), ("$status", status), ("$attempts", attempts), ("$created", createdAt));
     }
+
+    /// <summary>
+    /// Inserts a printer row directly, so no registration (and therefore no background probe) happens. Times are
+    /// the epoch, so tests see exactly what they set.
+    /// </summary>
+    public static void SeedPrinter(
+        AgentFactory factory,
+        string id,
+        string connection = "network",
+        string address = "192.168.1.50:9100",
+        string status = "unknown",
+        int charsPerLine = 42)
+    {
+        Execute(
+            factory,
+            """
+            INSERT INTO printers (id, name, type, connection, address, model, language, paper_width_mm, chars_per_line, status, created_at, updated_at)
+            VALUES ($id, 'Seeded', 'receipt', $connection, $address, NULL, 'escpos', $width, $cpl, $status, 0, 0);
+            """,
+            ("$id", id), ("$connection", connection), ("$address", address), ("$status", status),
+            ("$width", charsPerLine == 32 ? 58 : 80), ("$cpl", charsPerLine));
+    }
 }

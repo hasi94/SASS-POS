@@ -508,7 +508,9 @@ public class PairingEndpointsTests
         var ascii = Encoding.ASCII.GetBytes(secret);
         var utf16 = Encoding.Unicode.GetBytes(secret);
 
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        // agent.lock is held open exclusively by the running host and is always empty: it holds no data to scan.
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                     .Where(path => Path.GetFileName(path) != "agent.lock"))
         {
             // Share everything: the SQLite files may be open in the host being scanned.
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

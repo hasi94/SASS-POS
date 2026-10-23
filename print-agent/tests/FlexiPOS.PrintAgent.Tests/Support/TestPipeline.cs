@@ -57,6 +57,10 @@ internal sealed class TestPipeline : IAsyncDisposable
         app.MapGet("/boom", IResult () => throw new InvalidOperationException("secret detail C:\\Users\\someone\\agent.db"));
         app.MapGet("/get-only", () => Results.Ok());
 
+        // What Kestrel throws for a request it finds unacceptable while the app is reading it.
+        app.MapGet("/server-says-400", IResult () => throw new BadHttpRequestException("kestrel-detail-400", StatusCodes.Status400BadRequest));
+        app.MapGet("/server-says-413", IResult () => throw new BadHttpRequestException("kestrel-detail-413", StatusCodes.Status413PayloadTooLarge));
+
         await app.StartAsync();
 
         return new TestPipeline(app, app.GetTestClient());

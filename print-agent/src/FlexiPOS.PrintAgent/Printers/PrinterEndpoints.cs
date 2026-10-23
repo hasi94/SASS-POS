@@ -22,10 +22,7 @@ internal static class PrinterEndpoints
         routes.MapGet("/v1/printers", (PrinterStore store) =>
             Results.Ok(new { printers = store.List().Select(PrinterView.From) }));
 
-        routes.MapGet("/v1/printers/{printerId}", (string printerId, PrinterStore store) =>
-            store.Get(printerId) is { } printer
-                ? Results.Ok(PrinterView.From(printer))
-                : ApiError.Result(ApiError.PrinterNotFound));
+        routes.MapGet("/v1/printers/{printerId}", GetAsync);
 
         routes.MapPut("/v1/printers/{printerId}", PutAsync);
 
@@ -38,11 +35,36 @@ internal static class PrinterEndpoints
             });
     }
 
+    private static async Task<IResult> GetAsync(
+        string printerId, string? refresh, PrinterStore store, PrinterHealthService health, CancellationToken ct)
+    {
+        if (refresh is not (null or "true" or "false"))
+        {
+            return ApiError.Validation(ValidationError.Invalid("refresh", "Must be true or false."));
+        }
+
+        if (store.Get(printerId) is null)
+        {
+            return ApiError.Result(ApiError.PrinterNotFound);
+        }
+
+        if (refresh == "true")
+        {
+            // Skipped (and the stored state returned) if a delivery to this printer is in progress.
+            await health.ProbeAsync(printerId, ct);
+        }
+
+        return store.Get(printerId) is { } printer
+            ? Results.Ok(PrinterView.From(printer))
+            : ApiError.Result(ApiError.PrinterNotFound);
+    }
+
     private static async Task<IResult> PutAsync(
         string printerId,
         HttpRequest request,
         PrinterStore store,
         PrinterValidator validator,
+        PrinterHealthService health,
         PrintAgentOptions options,
         CancellationToken ct)
     {
@@ -70,6 +92,9 @@ internal static class PrinterEndpoints
 
         var (printer, created, _) = store.Upsert(printerId, input);
         var view = PrinterView.From(printer);
+
+        // A fresh probe, in the background: the answer to this request is the stored record, not the probe.
+        health.RequestProbe(printerId);
 
         return created ? Results.Created($"/v1/printers/{printerId}", view) : Results.Ok(view);
     }

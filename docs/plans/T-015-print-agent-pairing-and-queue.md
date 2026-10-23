@@ -343,7 +343,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   a reading listener succeeds; policy refusal of a resolved public address; spooler transport hands `RAW` bytes and
   the job id as document name to `FakeSpooler`, maps its errors and states. (AC-40, AC-41, AC-15 status, D-19)
 
-- [ ] **Step 9: Health and status.** `PrinterGate` (one `SemaphoreSlim(1)` per printer id); `PrinterHealthService`:
+- [x] **Step 9: Health and status.** `PrinterGate` (one `SemaphoreSlim(1)` per printer id); `PrinterHealthService`:
   `ProbeAsync(id)` takes the gate with zero wait and skips if busy, writes status, `last_seen_at` on `online`,
   `last_error` on `error`/`offline`; `ApplyDeliveryOutcome(id, outcome)` for step 12. `ProbeService` probes all printers
   at start and every `ProbeIntervalSeconds` with a `PeriodicTimer(TimeSpan, TimeProvider)`. `?refresh=true` awaits a
@@ -351,7 +351,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   any probe; fake transport online/offline/error; spooler state table; refresh triggers a probe; advancing the fake clock
   by 30 s triggers one; status shape. (AC-19, AC-20 shape)
 
-- [ ] **Step 10: Rendering.** `PrinterText.Sanitise` enumerates `Rune`s: `\n` splits lines, `\r` dropped, `\t` -> space,
+- [x] **Step 10: Rendering.** `PrinterText.Sanitise` enumerates `Rune`s: `\n` splits lines, `\r` dropped, `\t` -> space,
   other controls and every rune CP858 cannot encode -> one `?` (so an emoji is one `?`, unlike M6's raw encoder);
   `PrinterText.Encode` uses the explicit replacement fallback (M7). `TextLayout.Wrap` and `TextLayout.Row` per contract
   6.2. `ContentParser` validates and builds the model with paths (`content.blocks[i].field`), rejects unknown block
@@ -365,7 +365,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   nothing throws; Sinhala, Tamil, emoji, control characters -> `?`; drawer bytes at the block's position and a
   drawer-only document; copies; raw unmodified; every AC-39 case with its path. (AC-33, 34, 35, 36, 37, 38, 39)
 
-- [ ] **Step 11: Job submission and views.** `JobStore` (insert in a `BEGIN IMMEDIATE` transaction that rechecks
+- [x] **Step 11: Job submission and views.** `JobStore` (insert in a `BEGIN IMMEDIATE` transaction that rechecks
   existence, printer, and the pending count; get; list with filters; pending count; attempts); `JobSubmission`
   (validation via `ContentParser`, fingerprint A-11). `POST /v1/jobs` order: body -> validate (422) -> existing id?
   (same fingerprint 200, else 409) -> printer exists? (404) -> pending < limit? (503) -> insert -> notify scheduler ->
@@ -376,7 +376,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   directly), nothing stored on rejection; AC-31 view fields, no content in any response, newest first, filters, default
   50, max 200, 201 -> 422, unknown id 404. (AC-21, 23, 30, 31, 20)
 
-- [ ] **Step 12: Delivery lanes.** `RetryPolicy(delays, maxAttempts)`. `PrintScheduler`: lane registry; `Notify(id)`;
+- [x] **Step 12: Delivery lanes.** `RetryPolicy(delays, maxAttempts)`. `PrintScheduler`: lane registry; `Notify(id)`;
   `ExecuteAsync` starts lanes for every printer with pending jobs. `JobStore` DI factory takes `InstanceLock` and runs
   `RecoverInterrupted()` (A-5, A-6). `PrinterLane.RunOnceAsync()`: head job; if `next_attempt_at` is in the future
   return the wait; claim (`queued` -> `sent`, `attempts + 1`, one statement); load printer; render; take the gate; send;
@@ -394,18 +394,18 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   simulations (C-6); AC-37 copies in one write; AC-38 raw end to end; an end-to-end network job to a loopback
   `TcpListener` and a spooler job to `FakeSpooler`. (AC-22, 23, 24, 25, 26, 28, 29, 37, 38, 40, 41)
 
-- [ ] **Step 13: Retry and cancel.** `POST /v1/jobs/{jobId}/retry`: only `failed` with content present -> `queued`,
+- [x] **Step 13: Retry and cancel.** `POST /v1/jobs/{jobId}/retry`: only `failed` with content present -> `queued`,
   `round_start = attempts`, `next_attempt_at` null, `finished_at` null, notify; else 409. `POST
   /v1/jobs/{jobId}/cancel`: conditional update from `queued` -> `cancelled`, `finished_at`; else 409. Tests: retry
   grants six more attempts with history kept; retry of non-failed -> 409; cancel of queued (also one waiting out a
   delay) is never delivered; cancel of each other state -> 409 unchanged; unknown -> 404. (AC-26, AC-27)
 
-- [ ] **Step 14: Retention.** `RetentionService` sweeps at start and hourly: `content = NULL` where `finished_at` is at
+- [x] **Step 14: Retention.** `RetentionService` sweeps at start and hourly: `content = NULL` where `finished_at` is at
   least `ContentRetentionHours` old; delete jobs (attempts cascade) at least `RecordRetentionDays` old. `RunOnceAsync`
   callable from tests. Tests with the fake clock: content gone at 24 h, record kept; record and history gone at 30 days;
   the same `job_id` is then accepted as new (202); retry after purge -> 409. (AC-32)
 
-- [ ] **Step 15: Cross-cutting proofs.** `ContractDocumentTests` (answer 5). `RouteProtectionTests`: enumerate the
+- [x] **Step 15: Cross-cutting proofs.** `ContractDocumentTests` (answer 5). `RouteProtectionTests`: enumerate the
   real `EndpointDataSource`, assert the public set is exactly `GET /health`, `GET /v1/info`, `POST /v1/pair`; for every
   other route substitute placeholders (`{printerId}` -> `p1`, `{jobId}` -> `j1`), call without a token and assert 401,
   `WWW-Authenticate: Bearer` and code `unauthorized`; also an unmapped path. `ErrorEnvelopeTests`: every error status
@@ -416,7 +416,7 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
   contains the token, the code (with and without hyphen), the wrong token, either marker or the base64 data. If a
   framework logger leaks at `Trace`, raise the floor to `Debug` and record why in the test. (AC-2, 11, 43, 44)
 
-- [ ] **Step 16: Documentation and the final run.** `print-agent/README.md`: pairing requirement, data directory and
+- [x] **Step 16: Documentation and the final run.** `print-agent/README.md`: pairing requirement, data directory and
   its ACL, every new setting, `pair-code` and `unpair` from an elevated prompt, delivery semantics in one paragraph, a
   link to the contract, the not-done-yet list from the contract's limitations. Run `packaging/publish.ps1` once and
   confirm the single-file exe starts and creates `agent.db` (the native SQLite library loads from the bundle); report

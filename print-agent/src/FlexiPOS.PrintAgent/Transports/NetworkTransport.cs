@@ -19,22 +19,35 @@ internal interface IPrinterConnector
     Task<IPrinterConnection> ConnectAsync(IPAddress address, int port, CancellationToken ct);
 }
 
-internal sealed class TcpPrinterConnector(int? sendBufferSize = null) : IPrinterConnector
+/// <summary>
+/// Opens plain TCP connections with the send buffer set to 0 (lead decision, recorded as D-31).
+///
+/// MEASURED on Windows 11 / .NET 8: with a normal send buffer a single <c>WriteAsync</c> of 32 MiB, or of 256 MiB,
+/// completes in milliseconds against a peer that never reads, because Windows accepts one send whole however large
+/// and only makes the next one wait. A job would then be reported <c>printed</c> while its bytes sat in the kernel and
+/// could be lost if the printer went away. With SO_SNDBUF = 0 a send completes only as the peer's TCP stack takes the
+/// data, so a stalled printer blocks the write (and times out as <c>write_timeout</c>) instead of yielding
+/// <c>printed</c>.
+/// </summary>
+internal sealed class TcpPrinterConnector(int sendBufferSize = TcpPrinterConnector.ProductionSendBufferSize) : IPrinterConnector
 {
+    public const int ProductionSendBufferSize = 0;
+
+    public int SendBufferSize { get; } = sendBufferSize;
+
     public async Task<IPrinterConnection> ConnectAsync(IPAddress address, int port, CancellationToken ct)
     {
-        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-
-        if (sendBufferSize is { } size)
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
         {
-            socket.SendBufferSize = size;
-        }
+            NoDelay = true,
+            SendBufferSize = SendBufferSize,
+        };
 
         try
         {
             await socket.ConnectAsync(address, port, ct);
 
-            return new TcpConnection(socket);
+            return new Connection(socket);
         }
         catch
         {
@@ -43,8 +56,10 @@ internal sealed class TcpPrinterConnector(int? sendBufferSize = null) : IPrinter
         }
     }
 
-    private sealed class TcpConnection(Socket socket) : IPrinterConnection
+    internal sealed class Connection(Socket socket) : IPrinterConnection
     {
+        public Socket Socket => socket;
+
         private readonly NetworkStream _stream = new(socket, ownsSocket: true);
 
         public Stream Stream => _stream;

@@ -102,6 +102,30 @@ internal sealed class PrinterStore(AgentDatabase database, TimeProvider time)
         return DeleteOutcome.Deleted;
     }
 
+    /// <summary>
+    /// Records what a probe or a delivery learned. <c>online</c> sets last_seen_at; any other status keeps it. The
+    /// error text is stored as given (null clears it), so a healthy spooler can still carry a refusal. Does nothing for a printer that was
+    /// deleted in the meantime.
+    /// </summary>
+    public void UpdateHealth(string id, string status, string? error)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        using var connection = database.Open();
+
+        if (status == PrinterStatus.Online)
+        {
+            connection.Execute(
+                "UPDATE printers SET status = 'online', last_seen_at = $now, last_error = $error WHERE id = $id;",
+                ("$now", now), ("$error", error), ("$id", id));
+        }
+        else
+        {
+            connection.Execute(
+                "UPDATE printers SET status = $status, last_error = $error WHERE id = $id;",
+                ("$status", status), ("$error", error), ("$id", id));
+        }
+    }
+
     /// <summary>Jobs for this printer that are <c>queued</c> or <c>sent</c>.</summary>
     public long PendingJobs(string id)
     {

@@ -208,10 +208,14 @@ public class SpoolerTransportTests
     {
         await using var agent = new AgentFactory(IPAddress.Loopback);
 
-        var factory = agent.Services.GetRequiredService<IPrinterTransportFactory>();
+        // The host's own IPrinterTransportFactory is the test fake; build the real one from the real registrations.
+        var factory = new PrinterTransportFactory(
+            agent.Services.GetRequiredService<NetworkTransport>(),
+            agent.Services.GetRequiredService<SpoolerTransport>());
 
         Assert.IsType<NetworkTransport>(factory.For(TestPrinters.Network("192.168.1.5")));
         Assert.IsType<SpoolerTransport>(factory.For(TestPrinters.Spooler("P", "usb")));
+        Assert.Same(agent.Transports, agent.Services.GetRequiredService<IPrinterTransportFactory>());
     }
 
     private sealed class ThrowingStateSpooler : ISpooler

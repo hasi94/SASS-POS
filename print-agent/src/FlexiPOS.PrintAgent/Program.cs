@@ -2,6 +2,7 @@ using FlexiPOS.PrintAgent;
 using FlexiPOS.PrintAgent.Http;
 using FlexiPOS.PrintAgent.Pairing;
 using FlexiPOS.PrintAgent.Printers;
+using FlexiPOS.PrintAgent.Queue;
 using FlexiPOS.PrintAgent.Storage;
 using FlexiPOS.PrintAgent.Transports;
 
@@ -43,6 +44,27 @@ builder.Services.AddSingleton<SpoolerTransport>();
 builder.Services.AddSingleton<IPrinterTransportFactory, PrinterTransportFactory>();
 builder.Services.AddSingleton<PrinterStore>();
 builder.Services.AddSingleton<PrinterValidator>();
+builder.Services.AddSingleton(services => InstanceLock.Acquire(services.GetRequiredService<AgentDatabase>().DataDirectory));
+builder.Services.AddSingleton(services =>
+{
+    // The instance lock is taken first, and recovery runs here, once, before any lane can read a job (A-5, A-6). The
+    // local commands never come through this factory.
+    _ = services.GetRequiredService<InstanceLock>();
+    var store = new JobStore(
+        services.GetRequiredService<AgentDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PrintAgentOptions>());
+    store.RecoverInterrupted();
+
+    return store;
+});
+builder.Services.AddSingleton<PrintScheduler>();
+builder.Services.AddSingleton<IJobNotifier>(services => services.GetRequiredService<PrintScheduler>());
+builder.Services.AddHostedService<SchedulerHost>();
+builder.Services.AddSingleton<RetentionService>();
+builder.Services.AddHostedService(services => services.GetRequiredService<RetentionService>());
+builder.Services.AddSingleton<PrinterGate>();
+builder.Services.AddSingleton<PrinterHealthService>();
+builder.Services.AddSingleton<ProbeService>();
+builder.Services.AddHostedService(services => services.GetRequiredService<ProbeService>());
 
 builder.Services.ConfigureHttpJsonOptions(json => AgentJson.Apply(json.SerializerOptions));
 
@@ -60,6 +82,7 @@ var app = builder.Build();
 
 // Fail at start-up, with the operator-facing message, rather than on the first request.
 app.Services.GetRequiredService<AgentDatabase>();
+app.Services.GetRequiredService<JobStore>();
 
 app.UseAgentErrorEnvelope();
 app.UseMiddleware<LoopbackOnlyMiddleware>();
@@ -71,6 +94,8 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowWithoutToken
 
 PairingEndpoints.Map(app);
 PrinterEndpoints.Map(app);
+StatusEndpoint.Map(app);
+JobEndpoints.Map(app);
 
 app.Run();
 

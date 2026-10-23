@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using FlexiPOS.PrintAgent.Printers;
 using FlexiPOS.PrintAgent.Tests.Support;
 using FlexiPOS.PrintAgent.Transports;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace FlexiPOS.PrintAgent.Tests.Transports;
@@ -123,20 +124,41 @@ public sealed class NetworkTransportTests : IDisposable
     // The write timeout needs a payload far larger than the socket buffers, or the write completes into the buffers
     // and the test passes whether or not the timeout works. The control sends the same payload to a reader.
     //
-    // MEASURED on this machine (Windows 11, .NET 8): a *single* WriteAsync of 32 MiB, and of 256 MiB, completes in
-    // milliseconds against a peer that never reads when SO_SNDBUF is 4096, because Windows accepts one send whole
-    // however large it is and only makes the next one wait. A stalled-listener test built that way finds nothing to
-    // time out and fails (it did: "no exception was thrown"). With SO_SNDBUF = 0 the send completes only as the peer
-    // takes the data, so it blocks. These tests therefore use a send buffer of 0, which is also what makes the
-    // control meaningful: the same payload, same buffers, to a reader, completes.
-    private const int UnbufferedSend = 0;
+    // These tests run against the PRODUCTION connector, whose send buffer is 0 (see TcpPrinterConnector for the
+    // Windows measurement: with a normal buffer one huge send completes at once against a stalled peer, and the
+    // stalled-listener test below fails with "no exception was thrown"). The explicit-buffer test further down keeps
+    // that failure mode visible.
+
+    [Fact]
+    public void The_production_connector_uses_a_send_buffer_of_zero_and_the_host_registers_that_one()
+    {
+        Assert.Equal(0, TcpPrinterConnector.ProductionSendBufferSize);
+        Assert.Equal(0, new TcpPrinterConnector().SendBufferSize);
+
+        using var agent = new AgentFactory(IPAddress.Loopback);
+        var registered = Assert.IsType<TcpPrinterConnector>(
+            agent.Services.GetRequiredService<IPrinterConnector>());
+        Assert.Equal(0, registered.SendBufferSize);
+    }
+
+    [Fact]
+    public async Task The_connector_really_applies_the_send_buffer_to_the_socket_it_opens()
+    {
+        var printer = Listen();
+        var accepted = printer.AcceptAndStallAsync();
+
+        await using var connection = await new TcpPrinterConnector().ConnectAsync(IPAddress.Loopback, printer.Port, CancellationToken.None);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, ((TcpPrinterConnector.Connection)connection).Socket.SendBufferSize);
+    }
 
     [Fact]
     public async Task A_listener_that_accepts_and_never_reads_makes_a_large_write_time_out_as_write_timeout_meaning_error()
     {
         var printer = Listen();
         var stalled = printer.AcceptAndStallAsync();
-        var signalling = new SignallingConnector(new TcpPrinterConnector(UnbufferedSend));
+        var signalling = new SignallingConnector(new TcpPrinterConnector());
         var payload = Pattern(32 * 1024 * 1024);
         var options = new PrintAgentOptions { WriteTimeoutSeconds = 10 };
 
@@ -164,7 +186,7 @@ public sealed class NetworkTransportTests : IDisposable
         var received = printer.ReadAllAsync(receiveBufferSize: 4096);
         var payload = Pattern(32 * 1024 * 1024);
 
-        await Transport(new TcpPrinterConnector(UnbufferedSend))
+        await Transport(new TcpPrinterConnector())
             .SendAsync(TestPrinters.Network(printer.Address), "job-1", payload, CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(60));
 
@@ -180,7 +202,7 @@ public sealed class NetworkTransportTests : IDisposable
         var reset = printer.AcceptThenResetAsync();
         var payload = Pattern(32 * 1024 * 1024);
 
-        var send = Transport(new TcpPrinterConnector(UnbufferedSend))
+        var send = Transport(new TcpPrinterConnector())
             .SendAsync(TestPrinters.Network(printer.Address), "job-1", payload, CancellationToken.None);
         await reset.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -490,7 +512,9 @@ internal sealed class LoopbackPrinter : IDisposable
         _listener.Start();
     }
 
-    public string Address => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+    public string Address => $"127.0.0.1:{Port}";
 
     public int Accepted => Volatile.Read(ref _accepted);
 

@@ -245,6 +245,10 @@ public class PrinterEndpointsTests
         await using var factory = new AgentFactory(IPAddress.Loopback).UseTimeProvider(clock);
         var client = (await Paired.PairAsync(factory)).Client;
         await client.PutAsJsonAsync("/v1/printers/p1", Network("192.168.1.50", "Old name"));
+        // The registration starts a background probe; let it land before the state is set by hand.
+        await Eventually.True(() => factory.Transports.ProbesFor("p1") >= 1 && TestDb.Count(factory, "SELECT COUNT(*) FROM printers WHERE status = 'online';") == 1, "the registration probe to be stored");
+        // Any later probe (the update's own, or the 30-second one the clock jump below fires) must keep saying the same.
+        factory.Transports.ProbeSays("p1", new FlexiPOS.PrintAgent.Transports.ProbeResult("error", "write_timeout: x"));
         TestDb.Execute(factory, "UPDATE printers SET status = 'error', last_seen_at = 1000, last_error = 'write_timeout: x' WHERE id = 'p1';");
         TestDb.SeedJob(factory, "j1", "p1", "queued");
         TestDb.SeedJob(factory, "j2", "p1", "sent", attempts: 1);

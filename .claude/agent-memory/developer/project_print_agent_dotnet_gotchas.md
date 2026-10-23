@@ -24,5 +24,15 @@ Facts measured while building T-015 phase 1 (print-agent/, .NET 8, Windows 11):
   `== "never"` mutants.
 - `CommandTimeout`, `[SupportedOSPlatform("windows")]` on Windows-only test methods, and `[UnsupportedOSPlatform]` for
   `File.GetUnixFileMode` are needed or CA1416 fails the build.
+- **Rebuild after a mutation run before any manual run.** The mutate loop restores the source but leaves the mutant's
+  binary in `bin/`; a smoke run of the exe straight after it executed a mutant and created `C:\ProgramData\FlexiPOS`
+  (removed by hand). Run `dotnet build` first, and point every manual run at a scratch `--PrintAgent:DataDirectory`.
+- Background-work tests race on **order of side effects**: a lane commits the job outcome, then updates printer health,
+  then logs. A test that waits for the first and reads the second flakes under load; wait on the last thing asserted.
+  Fake-clock jumps can be missed by a timer that is created just after the jump: advance inside the `Eventually` loop.
+- `AgentFactory` turns delivery lanes **off** by default (no-op `IJobNotifier`, `SchedulerHost` removed) so job tests see
+  `queued`; delivery tests call `.WithDelivery()`. Transports are `FakePrinterTransport`, never the real ones.
+- Windows `WindowsSpooler` was exercised by hand (enumerate and state, read-only) via the published exe; WritePrinter has
+  never run. Python string escapes in `python -I -c` edits go wrong with `\n`; use the Edit tool for such text.
 - Bash heredocs over a few KB fail here ("unexpected EOF"); use the Write tool for files. Mutation helper that
   restores byte-identically and prints md5: keep it in the scratchpad, not the repo.
