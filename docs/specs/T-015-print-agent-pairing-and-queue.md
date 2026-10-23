@@ -3,7 +3,7 @@
 Covers the **print-agent half of backlog row FP-239**. Builds on FP-220/T-013 (the bootstrap in `print-agent/`:
 loopback-only host, `/health`, `/v1/info`, loopback guard, empty-by-default CORS origin list). It adds no PHP and no
 Angular code. The backend printer tables, routing rules, template editing and the browser-side integration stay in
-FP-239 and consume the HTTP contract this task publishes. Decisions D-1 to D-30 are in
+FP-239 and consume the HTTP contract this task publishes. Decisions D-1 to D-39 are in
 `docs/decisions/T-015-print-agent-pairing-and-queue.md`; each AC below that rests on one names it.
 
 **Authority.** `docs/print-agent-contract.md` is authoritative for wire names (routes, field names, error and detail
@@ -184,7 +184,11 @@ time (clock, delays) is injectable so retry and expiry tests do not sleep. Each 
   and the original job is unchanged. (D-6, D-21) [AUTO]
 - AC-24: Given a working fake transport, When a job is accepted, Then a background worker delivers the rendered bytes,
   the job passes `queued` -> `sent` -> `printed`, `attempts` is 1, `printed_at` is set, and the bytes received equal the
-  bytes the renderer produced. (D-7) [AUTO]
+  bytes the renderer produced. `printed` means the transport accepted the whole job. For a network printer that means
+  the printer's TCP stack accepted every byte: the production connector sets the socket send buffer to zero, so a
+  write completes only once the peer has taken the data, and a printer that has stopped reading is reported as a
+  write timeout, not as `printed`. For a spooler printer it means the Windows spooler accepted the document. It is not
+  proof that paper came out. (D-7, D-31) [AUTO]
 - AC-25: Given a transport that fails transiently N times and then succeeds, When the job is processed with an injected
   clock, Then attempts are spaced by the configured backoff (default 2 s, 5 s, 15 s, 60 s, 300 s), each attempt is
   recorded with time, outcome and error text, and the job ends `printed` with `attempts` = N+1. (D-8) [AUTO]
@@ -329,7 +333,7 @@ Follow-ups to be added to the backlog when this task closes:
 
 ## Open questions
 
-None. Decisions D-1 to D-30 are logged. The architect has confirmed D-3 (as amended by D-28), D-5 (as amended by D-25
+None. Decisions D-1 to D-39 are logged (D-31 to D-39 are implementation-time decisions). The architect has confirmed D-3 (as amended by D-28), D-5 (as amended by D-25
 and D-26), D-8 and D-12 (as amended by D-27) in `docs/plans/T-015-print-agent-pairing-and-queue.md`.
 
 ## Assumptions

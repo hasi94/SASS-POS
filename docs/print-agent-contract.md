@@ -16,7 +16,8 @@ the code.
 | API version | `1`, reported as `api_version` by `GET /v1/info`. Additive changes (new optional fields, new routes, new block types) keep version 1; removals and renames bump it and the path prefix |
 | Encoding | Request and response bodies are UTF-8 JSON. Field names are `snake_case` |
 | Timestamps | UTC, ISO 8601 with milliseconds and `Z`, e.g. `2026-10-22T08:15:30.123Z`. `null` when not set |
-| Identifiers | `printerId` and `job_id`: 1 to 64 characters from `A-Za-z0-9_-`, chosen by the client. A backend ULID fits |
+| Identifiers | `printerId` and `job_id`: 1 to 64 characters from `A-Za-z0-9_-`, chosen by the client. A backend ULID fits. A path id that breaks this rule names nothing, so it is 404 (`printer_not_found` / `job_not_found`); only `PUT /v1/printers/{printerId}` answers 422, because only a PUT creates something under that name |
+| Query parameters | Each may be given at most once; a repeated parameter is 422 `invalid` at its name |
 | Request body | At most 1 MiB. A request that carries a body must send `Content-Type: application/json` |
 | Unknown fields | A request body field the route does not define is rejected (422, detail code `unknown_field`). This catches misspelt fields that would otherwise fall back to a default silently |
 
@@ -186,8 +187,10 @@ An empty list when none are installed and on a non-Windows host; never an error 
 
 ### GET /v1/printers/{printerId}
 
-Query `refresh=true` probes the printer before answering (skipped if a delivery to it is in progress). 200 `Printer`.
-404 `printer_not_found`.
+Query `refresh=true` probes the printer before answering (skipped if a delivery to it is in progress, in which case the
+stored state is returned). `refresh` accepts only `true` or `false`; any other value, or the parameter given twice, is
+422 `invalid` at path `refresh` (checked before the printer is looked up). 200 `Printer`. 404 `printer_not_found`,
+including for a malformed `printerId`.
 
 ### PUT /v1/printers/{printerId}
 
@@ -217,18 +220,21 @@ Request (an idempotent upsert; send the whole record each time):
 | `paper_width_mm` | Optional, `58` or `80`, default `80` |
 | `chars_per_line` | Optional, 20 to 80; default 42 for 80 mm, 32 for 58 mm |
 
-`printerId` (route) must match the identifier rule, otherwise 422 with `path` `printerId`. Network addresses are stored
+`printerId` (route) must match the identifier rule, otherwise 422 with `path` `printerId` (PUT only; every other route
+answers a malformed id with 404). Network addresses are stored
 and returned normalised to `host:port`. Loopback addresses are accepted only when
 `PrintAgent:AllowLoopbackPrinterAddresses` is true, which only tests set.
 
 201 `Printer` on create (with `Location: /v1/printers/{printerId}`), 200 `Printer` on update. An update keeps the
-printer's current `status`, `last_seen_at`, `last_error` and its queued jobs; it triggers a fresh probe. Nothing is
-stored when the request is rejected.
+printer's current `status`, `last_seen_at`, `last_error` and its queued jobs. Every accepted PUT, create or update,
+starts a probe in the background and answers without waiting for it: the response is the stored record with the status
+as it was (`unknown` for a new printer), and the probe result appears on a later read. Nothing is stored when the
+request is rejected.
 
 ### DELETE /v1/printers/{printerId}
 
 204 with no body. 409 `printer_has_pending_jobs` if any job for it is `queued` or `sent` (nothing removed).
-404 `printer_not_found`. Job records for a deleted printer stay in the log until retention removes them.
+404 `printer_not_found`, including for a malformed `printerId`. Job records for a deleted printer stay in the log until retention removes them.
 
 ### POST /v1/jobs
 
@@ -266,22 +272,28 @@ document that passes validation always renders, so rendering never turns into a 
 
 ### GET /v1/jobs
 
-Query: `status` (one job status), `printer_id`, `limit` (1 to 200, default 50). Invalid values: 422 with the parameter
-name as `path`. 200 `{"jobs":[Job, ...]}`, newest submission first. No paging beyond `limit` in version 1.
+Query: `status` (one job status), `printer_id`, `limit` (1 to 200, default 50), each at most once. Errors are 422 with
+the parameter name as `path`: an unknown status, a malformed `printer_id` or a `limit` that is not a whole number is
+`invalid`; a `limit` outside 1 to 200 is `out_of_range`; a repeated parameter is `invalid`. 200 `{"jobs":[Job, ...]}`,
+newest submission first. No paging beyond `limit` in version 1.
 
 ### GET /v1/jobs/{jobId}
 
-200 `Job`. 404 `job_not_found`.
+200 `Job`. 404 `job_not_found`, including for a malformed `jobId`.
 
 ### POST /v1/jobs/{jobId}/retry
 
-No body. For a `failed` job: back to `queued` with a fresh full set of attempts, earlier history kept; 200 `Job`. Any
-other state, or a job whose content has been purged (24 hours after it failed): 409 `invalid_state`. 404 `job_not_found`.
+No body. For a `failed` job: back to `queued` with a fresh full set of attempts, earlier history kept; 200 `Job`. A
+retry is **not** subject to the 1000-pending limit: the job is already stored, so it is re-queued even if the printer
+then holds more than 1000 jobs `queued` or `sent`; only new submissions get 503 `queue_full`. Any other state, or a job
+whose content has been purged (24 hours after it failed): 409 `invalid_state`. 404 `job_not_found`, including for a
+malformed `jobId`.
 
 ### POST /v1/jobs/{jobId}/cancel
 
 No body. For a `queued` job (including one waiting out a retry delay): `cancelled`, never delivered; 200 `Job`. `sent`,
-`printed`, `failed`, `cancelled`: 409 `invalid_state`, unchanged. 404 `job_not_found`.
+`printed`, `failed`, `cancelled`: 409 `invalid_state`, unchanged. 404 `job_not_found`, including for a malformed
+`jobId`.
 
 ## 5. Models
 
@@ -312,14 +324,33 @@ Field names and enumerations follow `printers` in database.md section 6.17.
 
 | Status | Network printer | Spooler printer (`usb`, `os_driver`) |
 |---|---|---|
-| `unknown` | Never probed | Never probed; spooler state not mapped; or the host is not Windows |
+| `unknown` | Never probed; or a probe failed unexpectedly inside the agent (`io_error`) | Never probed; spooler state not mapped; the spooler could not be asked (`spooler_error`); or the host has no Windows spooler (no error text) |
 | `online` | TCP connect succeeded, or the last delivery succeeded | Spooler reports ready, idle or printing |
-| `offline` | Connect refused or timed out | Spooler reports work-offline or offline; or no installed printer has that name |
-| `error` | Connected but the printer stopped accepting data (write timed out) | Spooler reports paper out, paper jam, door open or error |
+| `offline` | Connect refused or timed out; any other connect failure; or the host name could not be resolved (`io_error`) | Spooler reports work-offline or offline; or no installed printer has that name |
+| `error` | Connected, then the printer stopped taking data (`write_timeout`) or the connection failed during the write (`io_error`); the address is not allowed when the agent connects (`address_not_allowed`); or the stored address no longer parses (`io_error`) | Spooler reports paper out, paper jam, door open or error |
 
-Health is refreshed every 30 seconds (`PrintAgent:ProbeIntervalSeconds`), after every delivery attempt, after a `PUT`,
-and on `?refresh=true`. For a network printer the delivery attempt itself is the probe, so the agent never opens a
-second connection to a printer it is printing to. A probe is a TCP connect and close only; it does not query the device.
+Health is refreshed every 30 seconds (`PrintAgent:ProbeIntervalSeconds`), after every delivery attempt, after every
+`PUT`, and on `?refresh=true`. For a network printer the delivery attempt itself is the probe, so the agent never opens
+a second connection to a printer it is printing to. A probe is a TCP connect and close only; it does not query the
+device. A spooler printer is probed by asking the Windows spooler for its state, including after a delivery attempt.
+
+`last_seen_at` is set whenever the printer is found `online`. `last_error` follows these rules:
+
+- `offline` and `error` set it to the text that explains them (see "Error text" below).
+- `online` clears it, unless the same update supplies one. The one case that does: after a **failed delivery to a
+  spooler printer**, the delivery's error text is kept as `last_error` whatever the spooler probe that follows finds,
+  even `online`.
+- `unknown` sets it to the explaining text if there is one, and clears it otherwise (a probe on a host with no spooler).
+
+Spooler `last_error` texts, so a client can show them as they are:
+
+| Spooler state | `status` | `last_error` |
+|---|---|---|
+| Paper out / paper jam / door open / other error | `error` | `spooler_error: paper out`, `spooler_error: paper jam`, `spooler_error: door open`, `spooler_error: the printer driver reports an error` |
+| Offline or work-offline | `offline` | `spooler_error: the printer is offline in Windows.` |
+| No installed printer with that name | `offline` | `spooler_error: no installed printer is named '<name>'.` |
+| The spooler could not be asked | `unknown` | `spooler_error: could not read the printer state: <detail>` |
+| No Windows spooler on this host | `unknown` | `null` |
 
 ### Job
 
@@ -350,21 +381,40 @@ The job view never contains the document or the raw bytes.
 |---|---|---|
 | `queued` | Accepted and on disk; waiting for its turn or for `next_attempt_at` | `sent`, `cancelled` |
 | `sent` | A delivery attempt is in progress | `printed`, `queued` (retry delay), `failed` |
-| `printed` | The transport accepted the whole job: the spooler took the document, or every byte was written and flushed to the socket. **Not** proof that paper came out | terminal |
+| `printed` | The transport accepted the whole job. Network printer: the printer's own TCP stack accepted every byte (the agent sends with no kernel send buffer, so a write completes only as the printer takes the data; a printer that stops reading ends in `write_timeout`, not `printed`). Spooler printer: the Windows spooler accepted the document. **Not** proof that paper came out | terminal |
 | `failed` | All attempts used. No further automatic attempt | `queued` via retry |
 | `cancelled` | Cancelled while `queued`; never delivered | terminal |
 
-**Attempt outcome**: `succeeded`, `failed`, `interrupted` (the agent stopped while the attempt was in progress; the job
-was put back in the queue when the agent started again).
+**Attempt outcome**: `succeeded`, `failed`, `interrupted` (the attempt never recorded an outcome: the agent stopped
+while it was in progress, or the agent could not record its result. The job was put back in the queue, either when the
+agent started again or when its printer's queue next found it still `sent` at the head. It may be delivered again).
 
 **Error text** (`last_error`, `history[].error`, printer `last_error`) starts with a stable code followed by `: ` and a
-human-readable detail. Codes: `connect_refused`, `connect_timeout`, `write_timeout`, `address_not_allowed`,
-`spooler_error`, `spooler_unavailable`, `io_error`, `interrupted`. Only the code is stable; the detail is for people.
+human-readable detail. Only the code is stable; the detail is for people. Every code below is a transient failure: the
+job is retried as described under "Delivery semantics".
+
+For a **network** printer the failure also sets the printer's status, as in the last column. For a **spooler** printer
+the status after any attempt comes from the spooler probe that follows it, and a failure's text is kept as the
+printer's `last_error`.
+
+| Code | Cause | Network printer status set |
+|---|---|---|
+| `connect_refused` | The network printer refused the connection | `offline` |
+| `connect_timeout` | No answer to the connect within the connect timeout | `offline` |
+| `write_timeout` | Network: connected but the printer stopped taking data. Spooler: the spooler did not accept the document in time | `error` |
+| `address_not_allowed` | At connect time the address, or any address the host name resolves to, is outside the allowed ranges | `error` |
+| `io_error` | Host name not resolvable or resolving to nothing, or another connect failure | `offline` |
+| `io_error` | The connection failed during the write, or the stored address no longer parses | `error` |
+| `io_error` | Job-side problems: the printer is no longer registered, the job's content is no longer stored, an unexpected failure inside the agent | job only |
+| `spooler_error` | The spooler refused the document (delivery), or reported the states listed above (probe) | spooler printers only |
+| `spooler_unavailable` | Delivery to a spooler printer on a host with no Windows spooler | spooler printers only (`unknown`) |
+| `interrupted` | See attempt outcome | job only |
 
 ### Delivery semantics
 
 - **At-least-once.** A job that was `sent` when the agent stopped or crashed is re-queued on start and delivered again,
-  so a crash mid-write can print a receipt twice. An accepted job is never silently dropped.
+  so a crash mid-write can print a receipt twice. The same applies to a `sent` job a printer's queue finds at its head
+  with no delivery behind it. An accepted job is never silently dropped.
 - **Retry.** Transient failures (every failure above) retry after 2 s, 5 s, 15 s, 60 s, 300 s, at most 6 attempts in
   total (`PrintAgent:RetryDelaysSeconds`, `PrintAgent:MaxAttempts`). `attempts` counts every attempt over the job's life,
   including those before a manual retry.
@@ -372,6 +422,9 @@ human-readable detail. Codes: `connect_refused`, `connect_timeout`, `write_timeo
   printer; a `failed` or `cancelled` job does not. Printers are independent: a jammed printer never delays another.
 - **Copies.** The rendered document (or the raw bytes) is repeated `copies` times and sent as one write, so a job is
   delivered whole or not at all.
+- **Network printers.** `printed` means the printer's TCP stack accepted every byte; the data may still be in the
+  printer's own buffer. A stalled printer blocks the write and the attempt fails with `write_timeout` after the write
+  timeout, so the job stays in the agent's queue.
 - **Spooler printers.** `printed` means the Windows spooler accepted the document. Windows then holds it in its own queue
   until the device takes it, so a paper-out USB printer often still reports `printed` from the agent's side.
 
@@ -411,7 +464,7 @@ exactly as given, `copies` times, with nothing added: no initialise, no code pag
 |---|---|---|
 | `text` | `text` (required, non-empty), `align` (`left` default, `center`, `right`), `bold` (default `false`) | Wrapped at word boundaries to `chars_per_line`; a word longer than the line is split at the line width; `\n` starts a new line; the printer aligns each line |
 | `row` | `left`, `right` (strings, at least one non-empty), `bold` (default `false`) | If both fit with one space between, the right part ends exactly at the last column. Otherwise the left part wraps at `chars_per_line - len(right) - 1` and the right part stays on the first line. If the right part alone is longer than `chars_per_line - 2`, the left part is printed wrapped to the full width, then the right part wrapped and padded on the left so each of its lines ends at the last column |
-| `rule` | `char` (one character, default `-`) | The character repeated `chars_per_line` times |
+| `rule` | `char` (exactly one character, default `-`; anything else is 422 `invalid` at `content.blocks[i].char`) | The character repeated `chars_per_line` times. Carriage return and every other control character print as a line of `?`; tab and `\n` print as a line of spaces |
 | `feed` | `lines` (0 to 20, required) | That many empty lines |
 | `cut` | `mode` (`partial` default, `full`) | Feeds to the cutter and cuts |
 | `drawer` | none | Cash drawer kick on pin 2 |
@@ -434,10 +487,12 @@ No printed line is ever longer than `chars_per_line`. A document is not cut unle
 
 ### 6.4 Text encoding
 
-Text is encoded in code page 858 (Latin-1 with the euro sign). Each Unicode character that CP858 cannot represent is
-printed as `?`: this includes **Sinhala and Tamil**, emoji and most symbols. Tab becomes a space, carriage return is
-removed, and every other control character becomes `?`, so text can never inject printer commands. Rendering never
-fails. To print Sinhala or Tamil today, render the text to an ESC/POS raster image on the client and send it as `raw`.
+Text is encoded in code page 858 (Latin-1 with the euro sign). A letter followed by a combining accent is first composed
+into one character where Unicode allows (`e` + combining acute becomes `é`). Each Unicode character that CP858 cannot
+represent is printed as one `?`: this includes **Sinhala and Tamil**, emoji and most symbols. Tab becomes a space,
+carriage return is removed, and every other control character becomes `?`, so text can never inject printer commands.
+In `text` blocks `\n` starts a new line; in `row` parts and a `rule` character it becomes a space. A `rule` character
+that is a carriage return prints as `?`, because removing it would leave nothing to repeat. Rendering never fails. To print Sinhala or Tamil today, render the text to an ESC/POS raster image on the client and send it as `raw`.
 
 ## 7. Defaults and limits
 
@@ -472,7 +527,8 @@ fails. To print Sinhala or Tamil today, render the text to an ESC/POS raster ima
 - Bluetooth printers are `not_supported`.
 - **Sinhala and Tamil text print as `?`** (section 6.4). Rasterised text is a follow-up.
 - No barcodes, QR codes, logos, images or double-size text in the document model; use `raw`.
-- `printed` means the transport accepted the job, not that paper came out. No ESC/POS real-time status (`DLE EOT`).
+- `printed` means the transport accepted the job (a network printer's TCP stack took every byte, or the Windows
+  spooler took the document), not that paper came out. No ESC/POS real-time status (`DLE EOT`).
 - The cash drawer pin (2) and the code page (PC858, `ESC t 19`) are fixed; per-printer `settings` are a follow-up. Some
   non-Epson printers number PC858 differently.
 - IPv6 printer addresses are not accepted.

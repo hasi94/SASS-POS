@@ -28,6 +28,27 @@ Not measured, and not to be quoted as measured: PBKDF2 cost per verify, `publish
 native SQLite library inside, any real spooler or printer behaviour, the Windows delay before a refused loopback
 connect reports failure, ASP.NET Core's CORS preflight short-circuit (from framework knowledge; step 4 tests it).
 
+## As built: where the implementation departs from this plan (added 2026-10-23, after `e65d479`)
+
+The steps below are kept as planned. Where the built agent differs, the decision log (D-31 to D-38) and
+`docs/print-agent-contract.md` are authoritative; this list only points at them.
+
+- **D-31, network `printed`.** The production TCP connector sets `SendBufferSize = 0`, so a network job is `printed`
+  only when the printer's TCP stack has accepted every byte. The plan's "written and flushed to the socket" (answer 4,
+  step 8) understated the problem. The lead measured that a stalled peer otherwise lets a 32 MiB or 256 MiB send
+  complete in milliseconds. That is the lead's measurement, not one of M1 to M12.
+- **D-32.** Retry does not check the 1000-pending limit.
+- **D-33.** `refresh` accepts only `true`/`false`; a repeated `refresh`, `status`, `printer_id` or `limit` is 422.
+- **D-34.** Every PUT probes in the background, not only one that changes `connection` or `address` (step 6 amended).
+- **D-35.** An `online` result clears `last_error` unless the same update supplies one (step 9's rule was incomplete).
+- **D-36.** Besides start-up recovery (A-6), a lane that finds a leftover `sent` job at its head records it
+  `interrupted` and re-queues it.
+- **D-37.** A `rule.char` of carriage return prints as `?`.
+- **D-38.** A malformed path id is 404 on every route except `PUT /v1/printers/{printerId}` (422).
+- **Failure mapping.** Unresolvable host and other connect failures are `io_error`/offline. A failure while writing,
+  and a stored address that no longer parses, are `io_error`/error. `address_not_allowed` at connect time is error.
+  Spooler failures and probe texts are as listed in contract section 5.
+
 ## Approach summary
 
 One project plus the test project, as today. The ASP.NET Core host gains feature folders (`Http`, `Storage`, `Pairing`,
@@ -311,8 +332,8 @@ Each step ends with `dotnet build` and `dotnet test` green in `print-agent/`, al
 - [x] **Step 6: Printer registry.** `PrinterAddress.Parse` (strict IPv4 dotted-quad check before `IPAddress.TryParse`,
   since `TryParse("1")` succeeds; RFC 1123 hostname; optional `:port`); `PrivateNetworkAddressPolicy`; `PrinterValidator`
   producing every error with its path (contract PUT table, AC-16 list); `PrinterStore` (upsert keeps status fields,
-  count of pending jobs); `PUT/GET/DELETE /v1/printers/{printerId}` and `GET /v1/printers`. A PUT that changes
-  `connection` or `address` asks for a probe (wired in step 9). Tests: create 201 + `Location`, update 200, defaults
+  count of pending jobs); `PUT/GET/DELETE /v1/printers/{printerId}` and `GET /v1/printers`. Every PUT starts a
+  background probe and answers with the stored record without waiting (as built; D-34; wired in step 9). Tests: create 201 + `Location`, update 200, defaults
   (port, language, width, 42/32), survives a factory restart; every AC-16 case as a `[Theory]` asserting status, path
   and detail code and that nothing was stored; loopback accepted only with the flag; update keeps status and queued jobs
   (seed a job row directly until step 11); delete 204/409/404. (AC-14, 16, 17, 18)
