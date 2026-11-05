@@ -142,14 +142,14 @@
                 "headroom-factor": 2,
                 "measured-on": "2026-11-05",
                 "measured-by": "lead, autonomous T-020 close-out (FP-328 escalated from a low-headroom warning to an actual FLEXIPOS-GATE-TIMEOUT)",
-                "remeasure-with": "in modules/host: delete storage/framework/cache/phpstan and storage/framework/cache/.deptrac.cache, then time each of composer probes:clean, composer lint, composer stan, composer deptrac and composer test, and take the largest wall time. As of 2026-11-05 that is always `test`, and its growth with the suite - not toolchain cache state - is the real constraint; consider splitting the test step (e.g. toolchain group already runs separately) before raising this limit again. The shipped limit must clear headroom-factor x machine-cold-factor x cache-cold-slowest-step-seconds (GateStepTimerTest enforces this as AC-2) - 2 x 3 x 1232 = 7392, so 7500 was chosen here."
+                "remeasure-with": "in modules/host: delete storage/framework/cache/phpstan and storage/framework/cache/.deptrac.cache, then time each of composer probes:clean, composer lint, composer stan, composer deptrac and composer test, and take the largest wall time. As of 2026-11-05 that is always `test`, and its growth with the suite - not toolchain cache state - is the real constraint; consider splitting the test step (e.g. toolchain group already runs separately) before raising this limit again. The shipped limit must clear headroom-factor x machine-cold-factor x cache-cold-slowest-step-seconds (GateStepTimerTest enforces this as AC-2) - 2 x 3 x 1232 = 7392 - but GateStepTimerTest actually asserts this against the *budget* (limit minus the reserve of max(2, ceil(limit * 0.02))), not the raw limit, so the limit itself needs enough slack to absorb that reserve too: 7500 left a budget of 7350, 42 short of 7392. 7600 was chosen instead, leaving a budget of 7448."
             }
         }
     },
     "config": {
         "optimize-autoloader": true,
         "preferred-install": "dist",
-        "process-timeout": 7500,
+        "process-timeout": 7600,
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
