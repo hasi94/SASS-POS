@@ -149,7 +149,7 @@
     "config": {
         "optimize-autoloader": true,
         "preferred-install": "dist",
-        "process-timeout": 7600,
+        "process-timeout": 7800,
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
