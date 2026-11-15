@@ -1,15 +1,55 @@
 # Plan: T-031 Stock levels and the append-only stock ledger
 
-Spec: `docs/specs/T-031-stock-ledger.md` (AC-1 to AC-72, groups A to H). Decisions: `docs/decisions/T-031-stock-ledger.md` (D-1 to D-31). Backlog: FP-250. Branch `ai/T-031-stock-ledger`, planned at `96cbf18`. Gate directory: `modules/host`.
+Spec: `docs/specs/T-031-stock-ledger.md`, revision 2 (AC-1 to AC-77, groups A to I). Decisions: `docs/decisions/T-031-stock-ledger.md` (D-1 to D-49). Backlog: FP-250. Branch `ai/T-031-stock-ledger`. Revision 1 was planned at `96cbf18`; this revision is reconciled at `71e4ed9`. Gate directory: `modules/host`.
 Design authority: `docs/database.md` §6.5 (the movement table, the key, the formula, the invariants, notes 1 to 12), §11, §12.1, §12.2. The T-027 plan's Rulings 1, 5, 12 to 14 and the T-028 plan's Rulings 3, 6, 11 and 12 carry over unless restated here. Every Critical and Warning class in `docs/reviews/T-028-customers.md` is ruled out by construction in section 0.4.
 
-**Revision 1.** Written **spec-ahead**. No code is written from it until step 0 has run.
+**Revision 2** (revision 1 was committed as `c80ef82`). Reconciled against the **real diff** of `71e4ed9` (spec revision 2, AC-1 to AC-77; decisions D-32 to D-49), not its summary. Written **spec-ahead**. No code is written from it until step 0 has run.
+
+What revision 2 of the spec did with this plan's findings. Every resolution matches the reading this plan proposed, so **no step's design changed**. What changed here is references, the gate's scope and wording, and five test additions (N-1 to N-4 below).
+
+| Finding | Now lives in | Decision |
+|---|---|---|
+| F-1 (FP-179) | **AC-77**, Open question 1 | **D-32** (corrects D-21) |
+| F-2 (replay fingerprint) | **AC-42**, **AC-43** | **D-33** (corrects D-12) |
+| F-3 (stored `unit_cost`) | **AC-75**, AC-2, AC-10 | D-34 |
+| F-4 (nullable `avg_cost`) | AC-1, AC-10, AC-42 | D-35 |
+| F-5 (key-only probe) | **AC-50** (reworded) | D-36 |
+| F-6 (customers scan) | | **D-48** (lead sign-off; widens no customers exemption) |
+| F-7 (stand-in decimals) | NFR "Stand-in limitation" | D-37 |
+| F-8 (sign and zero rules) | AC-21 | D-38 |
+| F-9 (`invalid_flag`) | reason list, **AC-73** | D-39 |
+| F-10 (VARCHAR enum) | AC-2 | D-40 |
+| F-11 (indexes, widths, UTF-8) | AC-2, AC-4, AC-22 | D-41 |
+| F-12 (canonical ULID) | AC-14 | D-42 |
+| F-13 (no audit row) | **AC-76** | D-43 |
+| F-14 (replay before eligibility) | **AC-74** | D-44 |
+| F-15 (guarded corrections) | AC-41 | D-45 |
+| F-16 (stranding) | Out of scope | D-49 |
+| F-17 (pagination) | AC-62, AC-63 | D-47 |
+| F-18, F-19, F-20 (order, schedule, placement) | AC-56, Assumptions, Open question 5 (answered) | D-46 |
+| F-21 (`stock.view`) | AC-9 (unchanged) | D-23 (unchanged) |
+
+**New points from the reconciliation (N-1 to N-5).** None of them blocks work, and the plan applies each one.
+- **N-1 (a test addition).** AC-56 now also requires a test where **the clock is set back**. Step 11 adds it, and step 0b verifies how `RunnerClock` can step backwards (`advanceSeconds(-n)` on a fixed clock).
+- **N-2 (gate wording, a lead ruling is wanted).** What counts as owner attribution:
+  - AC-77 and D-32 require the FP-179 ruling to be "attributed to the owner", but name no record that carries the attribution.
+  - The plan's reading: the backlog row, an owner decision file in `docs/`, or a `docs/decisions` entry, **explicitly naming the owner as the source of the ruling, with a date**.
+  - An unattributed statement by `ba`, `architect` or `lead` is not evidence. The spec itself names only `ba` and `architect`; this plan adds `lead` as the safer reading.
+- **N-3 (clarification, not a conflict).** Gated is not the same as dependent:
+  - AC-77 gates only the `stock_movements` DDL.
+  - Steps 9 to 11 and 13 to 18 are **not gated**, but their tests read or write that table, so they **depend on step 4 by construction**.
+  - Steps 0 to 3, 5's precision row for `stock_levels`, Chunk B and step 12 (the permission) can all run while the gate is closed.
+- **N-4 (a test addition).** AC-76 is a new observable. Steps 10 and 11 assert that the `audit_logs` row count is unchanged across a replay and across a 50-command batch.
+- **N-5 (a guard on the D-48 edit).** "Widens no customers exemption" is made checkable:
+  - the existing exemption map and the `Ledger`/`Loyalty` skip stay byte-identical;
+  - the new exclusion is a separate per-token directory list;
+  - it is matched on a realpath prefix **ending in a directory separator**, so a sibling such as `packages/inventory-x/src` is not excluded too.
 
 **Branch baseline (read this first).** This branch was cut from `main` at `4ece505`. That tree stops at T-013: there is no `packages/access`, `catalog`, `organization` or `customers`, and none of the T-009 to T-028 tenant migrations the work depends on (`locations`, `products`, `units`, `employees`). Every contract below was read on the `build-56f213` worktree, at the T-028 tip **`20ad316`** (`ai/T-028-customers`, DONE). The merge base of this branch and that tip is `e1c4602`, so the rebase replays two commits (`4ece505` T-013 and `96cbf18`, this task's spec) onto `20ad316`. Step 0 does that rebase, and nothing else starts before it.
 
 **Two hard gates.**
 1. **The rebase (step 0).** In this environment `git checkout`, `merge` and `rebase` need the user's permission. `lead` must get it **at task start**, not at the end.
-2. **FP-179 (gate G-179, immediately before step 4).** The backlog orders FP-179 "before FP-250 builds the ledger", and it is unresolved. D-21 argues that it need not block. That argument comes from `ba`; it is not a waiver. **Step 4, which creates `stock_movements`, does not start until FP-179 is resolved or the owner explicitly waives the ordering.** The evidence the dev must find is set out at the gate.
+2. **FP-179 (gate G-179, immediately before step 4; AC-77, D-32).** The backlog orders FP-179 "before FP-250 builds the ledger", and it is unresolved. D-21's original "need not block" argument has been withdrawn (D-32). **Step 4, which creates `stock_movements`, does not start until FP-179 is resolved or the owner explicitly waives the ordering.** Only that DDL step is gated. The evidence the dev must find is set out at the gate.
 
 ---
 
@@ -33,7 +73,9 @@ Design authority: `docs/database.md` §6.5 (the movement table, the key, the for
 
 ### 0.2 Findings
 
-**Serious** findings are F-1, F-2, F-6 and F-7. F-1 blocks step 4. F-2 would make the writer fail legitimate offline retries if built literally. F-6 turns the gate red on day one. F-7 decides whether the stand-in tests mean anything. The rest are wording, gaps or resolutions. Each finding states the reading this plan applies. **"Amend"** marks the ones that need a spec or decision edit, for `lead` to route to `ba`.
+*These are revision 1's record and cite revision-1 AC wording. All of F-1 to F-21 are now resolved in `71e4ed9`; the table at the head of this plan maps each one. Every "Amend" below has been done.*
+
+**Serious** findings are F-1, F-2, F-6 and F-7. F-1 blocks step 4. F-2 would make the writer fail legitimate offline retries if built literally. F-6 turns the gate red on day one. F-7 decides whether the stand-in tests mean anything. The rest are wording, gaps or resolutions. Each finding states the reading this plan applies. **"Amend"** marks the ones that needed a spec or decision edit.
 
 - **F-1 (serious, blocking step 4): the FP-179 ordering is not waived.**
   - D-21 builds the key as §6.5 designs it and leaves `stock_movements` unpartitioned. That is sound **on its own terms**: adding `created_at` to the idempotency key would let a replay at a later millisecond write a second row.
@@ -141,14 +183,16 @@ Design authority: `docs/database.md` §6.5 (the movement table, the key, the for
 
 ### 0.3 Answers to `ba`'s open questions that fall to the architect
 
-| Q | Answer |
-|---|---|
-| 4 (AC-56 ordering) | F-18: the clamped `created_at`, under the lock |
-| 5 (FP-179) | F-1: **not waived by this plan.** Gate G-179 |
-| 6 (schedule, 500 default) | F-19 |
-| Placement | F-20 |
-| Key spelling | F-21: `stock.view` |
-| Query budget (NFR) | Ruling 6.6 |
+Question numbers are revision 1's. Revision 2 renumbered them: FP-179 is now Open question 1, and old questions 4 and 6 are answered as question 5.
+
+| Q | Answer | Now |
+|---|---|---|
+| 4 (AC-56 ordering) | F-18: the clamped `created_at`, under the lock | AC-56, D-46 |
+| 5 (FP-179) | F-1: **not waived.** Gate G-179 | AC-77, D-32, Open question 1 |
+| 6 (schedule, 500 default) | F-19 | D-46 |
+| Placement | F-20 | D-46 |
+| Key spelling | F-21: `stock.view` | AC-9 |
+| Query budget (NFR) | Ruling 6.6 | NFR "the architect sets the budget" |
 
 ### 0.4 The T-028 review classes, ruled out by construction
 
@@ -176,7 +220,7 @@ Design authority: `docs/database.md` §6.5 (the movement table, the key, the for
 
 | Symbol | Shape |
 |---|---|
-| `StockLedger` | `post(StockMovementCommand $c): StockPosting` and `postBatch(list<StockMovementCommand> $cs): list<StockPosting>` (input order; an empty list returns `[]`). Both throw `StockLedgerRefused`. The docblock states: the **only** way to change `stock_levels`; quantities are base (stock unit) only; it joins the caller's open transaction on the tenant connection and never commits or rolls it back; lock order (levels before `customers`, §12.1); the replay fingerprint (F-2); **check `replayed`** (AC-49) |
+| `StockLedger` | `post(StockMovementCommand $c): StockPosting` and `postBatch(list<StockMovementCommand> $cs): list<StockPosting>` (input order; an empty list returns `[]`). Both throw `StockLedgerRefused`. The docblock states: the **only** way to change `stock_levels`; quantities are base (stock unit) only; it joins the caller's open transaction on the tenant connection and never commits or rolls it back; lock order (levels before `customers`, §12.1); the replay fingerprint (AC-42, D-33); **check `replayed`** (AC-49); no audit row is written (AC-76) |
 | `StockMovementCommand` | final, private constructor, `static fromArray(array $fields): self`. It refuses a non-string key and any key outside the 13 (`location_id`, `product_id`, `type`, `quantity`, `unit_cost`, `cost_quantity`, `value`, `reference_type`, `reference_id`, `reference_line_id`, `employee_id`, `notes`, `already_happened`) as `unknown_field`, naming it (AC-11). Every property is `mixed`, so a float or a wrong type becomes a **named refusal** in the writer and never a `TypeError` |
 | `MovementType` | backed enum, exactly §6.5's 18 values |
 | `StockPosting` | readonly: `movementId`, `locationId`, `productId`, `MovementType $type`, `quantity`, `?unitCost`, `value`, `balanceAfter`, `?avgCost` (canonical 4-place strings), `bool $replayed` |
@@ -235,8 +279,8 @@ Design authority: `docs/database.md` §6.5 (the movement table, the key, the for
    - `already_happened`;
    - notes.
 
-   Then `duplicate_in_batch` on the full key (AC-46).
-2. **Inside `$connection->transaction()`** (a savepoint when the caller already has one; AC-54), the **replay pre-check**: one plain read, `whereIn('reference_line_id', …)`, matched on the full key in PHP. A fingerprint match (F-2) gives that command's posting with `replayed = true`, and it **takes no further part**: no lookup, no level row, no update. A mismatch gives `replay_conflict`.
+   Then `duplicate_in_batch` on the full key (AC-46). This order, and the order of 2 and 3 below, is **AC-74's order of decision**.
+2. **Inside `$connection->transaction()`** (a savepoint when the caller already has one; AC-54), the **replay pre-check**: one plain read, `whereIn('reference_line_id', …)`, matched on the full key in PHP. A fingerprint match (AC-42, D-33) gives that command's posting with `replayed = true` and `avgCost = null`. It then **takes no further part**: no lookup, no level row, no update. A mismatch gives `replay_conflict` (AC-43).
 3. **Lookups for the rest, with `sharedLock()`, one query each:**
    - `products` joined to `units` on `stock_unit_id` (eligibility, `precision`, `cost_price`);
    - `locations`;
@@ -251,7 +295,7 @@ Design authority: `docs/database.md` §6.5 (the movement table, the key, the for
    - `LevelArithmetic::apply` on the pair's in-memory locked state;
    - `created_at = max(now, lastMovementAt + 1 ms)` (F-18);
    - `INSERT` the movement, with its id from an injected `MovementIds` (default `Str::ulid()`);
-   - on `UniqueConstraintViolationException`, re-read by the full key with **`sharedLock()`** and resolve by F-2. A replay **does not advance** the pair's state;
+   - on `UniqueConstraintViolationException`, re-read by the full key with **`sharedLock()`** and resolve by AC-42 and AC-43. A replay **does not advance** the pair's state;
    - otherwise advance the state.
 6. **One `UPDATE` per touched pair**, `WHERE id = :level_id`: `quantity_on_hand`, `total_value`, `avg_cost`, `last_movement_at`, `last_counted_at` (only when a `count` was written; AC-39) and `updated_at`. `quantity_reserved` and `quantity_incoming` are never written.
 
@@ -467,15 +511,20 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
       - the last tenant migration filename (it sets the prefix).
   - **0c. Baseline.** `composer check`: record passed, failed and skipped, the `test` seconds, and the process list. The reference is T-028's QA round 3: **13 failed (pre-existing) / 38 skipped / 3483 passed, `test` 1178.84 s**. A different failed set is a stop.
   - **0d. FP-179 status.** Record the backlog row's text and whether any owner decision about it exists (see G-179). This only records; it does not decide.
+  - **0e. Build from spec revision 2.** That is `71e4ed9`: AC-1 to AC-77, D-1 to D-49. Never build from the first draft (`96cbf18`) and never from this plan's paraphrase. Where an AC was reworded, the AC text wins.
+  - **0f. `RunnerClock` can step backwards (N-1).** Confirm that `advanceSeconds(-n)` on a fixed clock moves it back. If it cannot, step 11 builds a second fixed clock at an earlier instant. That is a test-side change only; no kernel edit.
 - [ ] **Step 1: package plumbing, and the F-6 scan scoping.** *(Groundwork; AC-59's instrument.)*
   - `composer.json`, an empty provider, `config/inventory.php`, the deptrac, PHPStan and `providers.php` edits (after `CustomersServiceProvider`), host `require` and `autoload-dev`, `composer update flexipos/inventory` (never `--lock`), `composer validate --no-check-publish`, and `'inventory'` in `QaToolchainRegistryCoverageTest`.
   - **`InventoryProviderTest`:** the provider is loaded and `BigDecimal` autoloads.
   - **Negative control:** a scratch class in `modules/demo/src` importing `Flexipos\Inventory\Ledger\StockLedgerWriter` fails deptrac, and one importing `Flexipos\Contracts\Inventory\StockLedger` passes. Delete both.
-  - **F-6:** in `QaCustomersSourceRulesTest`, exclude `packages/inventory/src` for `balance_after` only.
+  - **F-6, approved in D-48:** in `QaCustomersSourceRulesTest`, exclude `packages/inventory/src` for `balance_after` only.
+    - **The edit widens no customers exemption (N-5).** `QA_CUSTOMERS_MAINTAINED_COLUMN_EXEMPT` and the `Ledger`/`Loyalty` skip stay byte-identical; the diff shows only additions.
+    - The exclusion is a **new, separate** per-token directory list (`balance_after` maps to `packages/inventory/src`). It is matched on the realpath prefix **with a trailing directory separator**.
     - **Control 1:** a scratch `packages/inventory/src/Scratch.php` containing `'balance_after' => 1` is not reported by the customers scan.
-    - **Control 2:** the same file containing `'credit_balance' => 1` **is** reported.
+    - **Control 2:** the same file containing `'credit_balance' => 1`, `'loyalty_points' => 1` or `'loyalty_tier' => 1` **is** reported, for each of the three tokens.
     - **Control 3:** a scratch `packages/organization/src/Scratch.php` containing `'balance_after' => 1` **is** reported.
-    - Delete all three. `lead` signs off.
+    - **Control 4:** a file at a path under `packages/inventory-x/src`, containing `'balance_after' => 1`, **is** reported (the prefix guard). It is passed in memory through the offenders function's `$files` argument, so no directory is created.
+    - Delete the three scratch files. The lead's sign-off is recorded in D-48.
 - [ ] **Step 2: contracts.** *(Groundwork for AC-10 to AC-12 and AC-49.)*
   - Ruling 2's 6 files, after Ruling 12's sweep.
   - **`InventoryEnumsTest`:** `MovementType` is exactly the 18 values; `StockRefusal` is exactly the 24.
@@ -492,18 +541,26 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
   - `SourceRules::inspect()` reports nothing, and no `down`.
   - Host literals (section 8): schema version +1 for now, the catalogue republished, `tenantTreeTables`, the discipline count, the FK inventory.
   - **Predicted red:** section 8's schema rows.
-  - While G-179 is closed, run `composer check` here as an interim gate, then go to Chunk B.
+  - While G-179 is closed, run `composer check` here as an interim gate, then go on to Chunk B and step 12. Neither is gated, and neither needs `stock_movements` (N-3).
 
-> **GATE G-179: step 4 does not start until FP-179 is resolved or explicitly waived by the owner.**
+> **GATE G-179 (AC-77, D-32): step 4, the `stock_movements` DDL, does not start until FP-179 is resolved or the owner explicitly waives the ordering. Only this step is gated.**
 >
-> The dev must find **all** of the following recorded in the rebased tree, and quote them in the hand-back:
-> 1. **The backlog row has changed status.** `docs/backlog.md` FP-179 is no longer `TODO — before FP-250 builds the ledger`. It reads DONE or WAIVED-for-FP-250, with a one-line resolution.
-> 2. **The decision is the owner's.** It is recorded in an owner-authored decision file in `docs/` (the owner's convention of small decision files), or a `docs/decisions/` entry that explicitly attributes the ruling to the owner. **`T-031` D-21, any `ba`, `architect` or `lead` text, and this plan are not evidence.**
-> 3. **What the decision does to `stock_movements`:**
->    - **(a)** the `large` profile drops `stock_movements` from its partition list, or partitions only other tables, or the ordering is waived: step 4 proceeds **as written**. `docs/database.md` §11's constraint paragraph is updated in step 19 to cite the decision;
->    - **(b)** the decision changes this table's primary key, its unique key, or adds a column (for example a composite primary key with `created_at`, or a separate replay table): **stop.** `architect` re-plans steps 4, 9, 10 and 18 before any DDL is written.
+> The dev must find **all three** of the following in the rebased tree, and quote them in the hand-back:
+> 1. **The backlog row has changed status.** `docs/backlog.md` FP-179 is no longer `TODO`. It reads `DONE` or `WAIVED` for FP-250, with a one-line resolution.
+> 2. **The ruling is attributed to the owner (N-2).** It is recorded in the backlog row, an owner decision file in `docs/`, or a `docs/decisions/` entry. Whichever it is, it **names the owner as the source of the ruling, with a date**.
 >
-> If none of this exists, the dev reports `BLOCKED on FP-179` to `lead`. Pure Chunk B may still be done in the meantime. Nothing from step 4 onward is.
+>    Not evidence:
+>    - D-21 or D-32;
+>    - this plan;
+>    - any unattributed statement by `ba`, `architect` or `lead`. The spec names `ba` and `architect`; this plan adds `lead` as the safer reading.
+> 3. **A written statement of whether the ruling changes `stock_movements`' primary key, unique key or columns** (AC-77). A ruling silent on this point does **not** open the gate. Report it to `lead` as incomplete.
+>    - **(a)** "No change". The `large` profile drops this table from its partition list, or partitions only other tables, or the ordering is waived. Step 4 proceeds **as written**, and step 19 updates `docs/database.md` §11's constraint paragraph to cite the ruling.
+>    - **(b)** "It changes" (for example a composite primary key with `created_at`, or a separate replay table): **stop.** `architect` re-plans steps 4, 9, 10 and 18 before any DDL is written.
+>
+> If the gate stays closed, the dev reports `BLOCKED on FP-179` to `lead`.
+> - **May still be done:** steps 0 to 3, step 5's `stock_levels` rows, Chunk B, and step 12.
+> - **Waits:** steps 4, 9 to 11 and 13 to 18. They are not gated, but their tests read or write `stock_movements` (N-3).
+> - Step 5's `stock_movements` rows follow step 4.
 
 - [ ] **Step 4: the `stock_movements` migration, with `InventoryTenantSchemaTest` (movements half).** *(AC-2, AC-3, AC-4 and AC-5 on the stand-in, AC-8.)*
   - The sorted column list with nullability equals section 4 **exactly**, which proves the absence of `updated_at`, `deleted_at` and `journal_entry_id`. The `[SYNC]` defaults hold.
@@ -516,7 +573,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - migrating twice is a no-op;
     - **none** of `batches`, `serials`, `stock_batch_levels`, `stock_reservations`, `stock_adjustments`, `stock_adjustment_items`, `stock_counts`, `stock_count_items`, `stock_transfers`, `stock_transfer_items`, `stock_productions`, `stock_production_items` or `stock_conflicts` exists.
   - Host literals: schema version +1 (now +2), republish, counts, FK inventory +3.
-- [ ] **Step 5: static instruments.** *(AC-6, AC-7.)*
+- [ ] **Step 5: static instruments.** *(AC-6, AC-7.)* If G-179 is closed, add the `stock_levels` rows of both maps now and the `stock_movements` rows straight after step 4. The two halves are recorded separately in the hand-back.
   - `TenantDecimalPrecisionTest`: add the 9-column (18,4) map under a T-031 comment. The allow-list stays at four pairs. **Red-first:** a fixture `decimal('quantity', 18, 2)` is reported.
   - `UomColumnSetsTest` gains §6.5's **unitless roster**: `stock_movements`, `stock_levels`, `stock_batch_levels`, `batches`, `stock_reservations`, `purchase_price_history`, `journal_lines`. Each one present must carry no `unit_id`, no column ending `_unit_id`, no `unit_factor`, and no column beginning `base_`. Anti-vacuity: at least the two T-031 tables are present. **Red-first:** a scratch migration adding `unit_id` to `stock_levels` is reported.
   - **Gate: `composer check` (end of chunk A).**
@@ -554,7 +611,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - a negative production `value` gives `invalid_cost`;
     - a costless `sale_refund` is accepted.
   - AC-22 and F-11: notes are trimmed; 500 characters are accepted and 501 give `invalid_notes` (multibyte counted as one); invalid UTF-8 gives `invalid_notes`; a blank string is stored NULL.
-  - **F-9:** `already_happened` of `"true"` or `1` gives `invalid_flag`.
+  - **AC-73 (F-9):** `already_happened` of `"true"`, `"false"`, `1`, `0` or `null` (when supplied) gives `invalid_flag`. Only `true` and `false` are accepted. `"false"` is a named row, because a truthy string would bypass the guard (D-39).
   - **Order:** a command that is both `reference_type_mismatch` and `invalid_quantity` reports `reference_type_mismatch` (Ruling 6.1).
   - **Mutations:**
     - **T1:** swap `sale` and `grn` in the pairing map. AC-13 rows go red;
@@ -588,7 +645,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - **A7:** round the signed value instead of the magnitude. A -x.xxxx5 row goes red.
   - **Gate: `composer check` (end of chunk B).**
 
-### Chunk C: the writer (requires step 4)
+### Chunk C: the writer (not gated, but depends on step 4; N-3)
 
 - [ ] **Step 9: `StockLedgerWriter` for single commands, and `ContractStockLedger`.** *(AC-10, AC-15, AC-16, AC-20, AC-22, AC-23, AC-24, AC-25 to AC-41 end to end, AC-50's stand-in half, AC-53, AC-54.)*
   - **AC-10:** the posting fields; one row; the level created and updated; `replayed = false`.
@@ -599,6 +656,14 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - each location `type` is accepted.
   - **AC-20:** 1.5 on a precision-0 stock unit gives `fractional_base_quantity`, and the same on precision 3 is accepted.
   - **AC-22:** an unknown or soft-deleted employee gives `unknown_employee`.
+  - **AC-73 end to end:** an `invalid_flag` command writes nothing.
+  - **AC-75:** the stored `unit_cost` is checked for each branch:
+    - a `sale` stores the `avg_cost` used;
+    - a `transfer_in` stores the supplied cost;
+    - AC-25's `grn` stores `166.6667`;
+    - a `production_in` of 7 for 1000 stores `142.8571`;
+    - a value-only `correction` stores `NULL`;
+    - a derived figure that does not fit (quantity `0.0001`, value `99999999999.0000`) is refused `value_out_of_range` and writes nothing.
   - **AC-24, for every refusal reason reachable after a query:** both tables' row counts are unchanged, **no level row exists for a first-ever pair**, and every column of an existing level, `updated_at` and `last_movement_at` included, is byte-identical.
   - **AC-25 to AC-41 end to end**, the step 8 rows through the contract. AC-38: a `transfer_out` and a `transfer_in` on two locations, each with its own key.
   - **AC-39:** `last_movement_at` equals `created_at`; `last_counted_at` is set only by `count`; reserved and incoming are untouched.
@@ -617,7 +682,16 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - **W2:** read the level's figures with a plain `first()` before locking. The shape test goes red;
     - **W3:** create the zero row outside the closure. AC-24 goes red;
     - **W4:** drop `whereNull('deleted_at')` on locations. AC-16 goes red.
-- [ ] **Step 10: replay and the backstop.** *(AC-42 to AC-45, AC-47's stand-in half, AC-49; F-2, F-14.)*
+- [ ] **Step 10: replay and the backstop.** *(AC-42 to AC-45, AC-47's stand-in half, AC-49, AC-74, AC-76's replay half; D-33, D-44.)*
+  - **AC-76:** the `audit_logs` row count is unchanged across a write and across its replay.
+  - **AC-74, the full list:** an applied `sale` is retried after each of the following, and each retry gives `replayed = true`:
+    - the product is soft-deleted;
+    - the product is set `track_stock = false`;
+    - `tracking_mode` is changed;
+    - the location is deactivated;
+    - the location is soft-deleted.
+
+    **Control:** a **non-replay** command against the same ineligible product or location is refused as AC-15 and AC-16 state.
   - **AC-42:** the identical command twice gives one row, the original id, cost, value and balance, `replayed = true`, the level byte-identical, and `avgCost` null (F-4).
   - **AC-43:** a different location, quantity, caller value, `reference_type` or `reference_id` each gives `replay_conflict`, naming the existing id, with nothing written.
   - **F-2:**
@@ -625,7 +699,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
     - a quoted `grn` retried with a different `(unit_cost, cost_quantity)` of the same money is a replay, and with different money is a conflict.
   - AC-44: two `grn` lines of one product on one document are both written, and the level holds the sum.
   - AC-45: a null batch and serial still replay.
-  - **F-14:** soft-delete the product after an applied `sale`, then retry. The retry replays, and no `product_not_found`.
+  - **AC-43, the writer-costed case:** a `sale` whose key exists, with the same location, quantity and references, but whose average has since moved, is a replay and not a conflict (the F-2 row above).
   - **AC-47 (stand-in):**
     - seed the winning row by raw insert, and replace the pre-check through its seam with one that returns nothing;
     - the call returns `replayed = true`;
@@ -645,7 +719,9 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
   - **AC-56:**
     - with `RunnerClock::fixedAt(…)` and a `MovementIds` seam issuing **descending** ids, five movements on one pair read back in write order by `(created_at, id)`;
     - their `created_at` values are t, t+1 ms, … t+4 ms;
-    - invariant 2 (step 15) reports nothing on them.
+    - invariant 2 (step 15) reports nothing on them;
+    - **set back (N-1):** write at t, move the clock back 5 s, write two more. They are stored at t+1 ms and t+2 ms and read back in write order.
+  - **AC-76:** a 50-command batch adds zero `audit_logs` rows. The budget test's statement list also contains no `audit_logs` insert.
   - **Budget:** `4 + M + 2K + N + B` asserted **exactly** for three shapes: 50 commands on 50 existing pairs (one location, one employee); 50 commands on 1 pair; 10 first-ever pairs.
   - **`StockLedgerInvariantTest`:** a fixed 40-command mixed sequence over 3 pairs, through the **contract**. After every write, `quantity_on_hand` equals the last `balance_after`, equals `LevelArithmetic::fold`, equals `SUM(quantity)`; and `total_value` equals `SUM(value)`.
   - **Mutations:**
@@ -656,7 +732,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
 
 ### Chunk D: reads, permission, HTTP
 
-- [ ] **Step 12: `stock.view`.** *(AC-9.)*
+- [ ] **Step 12: `stock.view`.** *(AC-9. Not gated, and needs no stock table, so it may be done while G-179 is closed.)*
   - `InventoryPermissions`, and the provider implements `DeclaresPermissions`.
   - After the registry syncs, the key exists with module `inventory`, group `stock`, `is_branch_scoped = false`.
   - Any key-list literal found in step 0b is updated (section 8).
@@ -798,6 +874,11 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
 | 64 | step 14 |
 | 65 | step 16 |
 | 66 to 72 | step 15 |
+| 73 | steps 7 and 9 |
+| 74 | step 10 |
+| 75 | steps 8 and 9 |
+| 76 | steps 10 and 11 |
+| 77 | gate G-179 (evidence quoted in the hand-back), and step 19 (§11) |
 
 ## 7. Risks & rollback
 
@@ -805,7 +886,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
 2. **Rebase and parallel tasks.** T-029, T-030 and T-032 each add tenant migrations and bump `APP_REQUIRED_SCHEMA_VERSION`. Recompute at step 0, choose the filename prefix then, and republish the catalogue (never hand-merge). If another task lands after this branch's migrations, the later rebase renumbers by republishing, not by editing history.
 3. **Gate time.** T-028 closed at a 1178.84 s `test` step. Around 260 cases are added, mostly pure. Measure at every chunk boundary, and stop above 10 % (Ruling 11).
 4. **Stand-in and engine divergence.** On SQLite, `lockForUpdate()` and `sharedLock()` compile to nothing, NUMERIC is lossy (F-7), and collation is BINARY. No stand-in test can catch a writer that reads before it locks, which is why Ruling 6 fixes the order in code and step 9 asserts the SQL shape. The real proofs are step 18's.
-5. **Editing a qa-accountable T-028 instrument (F-6).** Narrow by token and by directory, with three controls. `lead` signs off.
+5. **Editing a qa-accountable T-028 instrument (F-6, D-48).** The exclusion is narrowed by token and by directory, with four controls. The existing exemptions stay byte-identical (N-5). The lead's sign-off is recorded in D-48.
 6. **Deadlocks the design does not remove.** Three or more concurrent first writers of one brand-new pair can still deadlock in the duplicate-key S-to-X upgrade. This is rare, it is an InnoDB property, and step 18 measures the two-writer case. FP-234 must expect `40001` and `1213` like any InnoDB client.
 7. **`created_at` drift.** The clamp can run ahead of the wall clock under a burst on one pair: 1 ms per movement in the same millisecond. It is documented in §6.5 "As built". Nothing reads `created_at` as a business date.
 8. **Stranding through shipped code (F-16).** A location deactivated or a product un-stocked while holding stock blocks its own correction. This is a follow-up, not built.
@@ -821,7 +902,7 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
 | `modules/host/deptrac.yaml`, `phpstan.neon.dist`, `bootstrap/providers.php` | Ruling 1 | 1 |
 | `modules/host/config/inventory.php` *(new)* | F-19 | 1 |
 | `tests/Feature/QaToolchainRegistryCoverageTest.php` | `'inventory'` | 1 |
-| `tests/Feature/QaCustomersSourceRulesTest.php` | F-6 scoping (`lead` signs off) | 1 |
+| `tests/Feature/QaCustomersSourceRulesTest.php` | F-6 scoping, additions only (D-48, N-5) | 1 |
 | `database/catalogue/tenant_schema_versions.json` | republished | 3, 4 |
 | `.env.example` | `APP_REQUIRED_SCHEMA_VERSION` +2 | 3, 4 |
 | `tests/Helpers.php` `tenantTreeTables()` | the two names, under a T-031 comment | 3, 4 |
@@ -838,22 +919,14 @@ Mutations are run once, reverted, and recorded in `dev`'s hand-back with the red
 
 Anything red that is not in this table means stop and report to `architect`.
 
-## 9. Spec amendments for `lead` to route to `ba`
+## 9. Spec amendments
 
-These are not blocking. The plan applies the reading stated in each.
-- **F-2:** AC-42 and AC-43, the replay fingerprint.
-- **F-3:** AC-10 and AC-21, the stored `unit_cost`.
-- **F-4:** AC-1, AC-10 and AC-42, nullable `avg_cost`.
-- **F-5:** AC-50's wording.
-- **F-8:** AC-21, the `value` and `cost_quantity` sign and zero rules.
-- **F-9:** the reason list gains `invalid_flag`.
-- **F-10:** AC-2's "closed enum" wording.
-- **F-11:** AC-4's index list; `notes` UTF-8.
-- **F-12:** AC-14's ULID definition.
-- **F-13:** confirm no audit row.
-- **F-14:** state that a replay precedes eligibility.
-- **F-15:** confirm the guard on a quantity-carrying correction and on `production_out`.
-- **Stale line:** the spec's "Assumptions" says `created_at` is server time. Under F-18 it is server time clamped per pair. Reword.
+**Revision 1's list is done.** `71e4ed9` applied every item, the stale "Assumptions" line about server time included (it now says the time is clamped per pair). The mapping is the table at the head of this plan.
+
+**Open from revision 2, for `lead`:**
+- **N-2:** say where an owner attribution for FP-179 must be recorded, and whether a `lead`-recorded note naming the owner and a date is enough. The plan accepts one if it names the owner and a date, and refuses an unattributed one.
+
+N-1, N-3, N-4 and N-5 need no spec edit.
 
 ## 10. Follow-ups for `lead` (backlog rows or notes, not built here)
 
@@ -883,6 +956,6 @@ These are not blocking. The plan applies the reading stated in each.
 
 ## Questions for the human
 
-1. **Blocking step 4:** FP-179. Does the owner (a) drop `stock_movements` from the `large` profile, (b) choose another partitioning that leaves this table's keys as designed, (c) explicitly waive the "before FP-250" ordering, or (d) change this table's keys? With (a) to (c), step 4 proceeds as written. With (d), it is re-planned.
+1. **Blocking step 4 only** (spec Open question 1, AC-77): FP-179. Does the owner (a) drop `stock_movements` from the `large` profile, (b) choose another partitioning that leaves this table's keys as designed, (c) explicitly waive the "before FP-250" ordering, or (d) change this table's keys? With (a) to (c), step 4 proceeds as written. With (d), it is re-planned.
 2. **Not blocking**, carried from the spec for the owner: weighted average for 1.0 (Q-3); holding the last cost when the derived average would be non-positive (D-7); whether `tracking_mode = none` with `track_stock = true` should be possible (D-10).
-3. **For `lead`:** sign off on the F-6 edit to `QaCustomersSourceRulesTest`, and obtain the user's permission for the step 0 rebase at task start.
+3. **For `lead`:** obtain the user's permission for the step 0 rebase at task start. Rule on N-2. The F-6 sign-off is already recorded in D-48.
