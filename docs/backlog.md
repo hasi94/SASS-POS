@@ -32,6 +32,7 @@
 
 | ID | Title | Covers | Branch | Status |
 |---|---|---|---|---|
+| T-031 | Stock levels and the append-only stock ledger | FP-250 | `ai/T-031-stock-ledger` (from main) | SPEC — started spec-ahead while T-029/T-030 are blocked. Spec/plan only: **FP-179 ("the `large` profile cannot partition the stock ledger as designed") is marked "before FP-250 builds the ledger" and is unresolved** — spec D-21 argues it need not block, but that ordering is not waived here, so the chunk that creates the ledger table does not start until FP-179 is resolved or the owner waives it. Also needs a rebase onto the T-028 tip (this branch's main stops at T-013: no catalog, organization or access packages). This worktree's `docs/backlog.md` is forked from a stale main tip and is reconciled at merge time like the other worktree forks |
 | T-001 | Monorepo, backend toolchain and module host skeleton | old FP-003 to FP-005 | `ai/T-001-monorepo-service-host` | **DONE** — QA 32/32, review APPROVE, commit `741307c` |
 | T-002 | Host hardening from the T-001 review | old FP-146 to FP-153 | `ai/T-002-service-host-hardening` | **DONE** — QA 19/19, review APPROVE, commit `ad7fb27` |
 | T-003 | Convert the skeleton to master plus tenant connections | FP-201 | `ai/T-003-tenant-connections` (from T-002) | **DONE** — QA PASS 25/25, review APPROVE |
