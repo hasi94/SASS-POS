@@ -599,13 +599,13 @@ Rules carried from T-032 §6:
 
 ### Chunk F: sweeps, engine, documents, close-out
 
-- [ ] **Step 22: `HrAuditSweepTest`** (AC-88).
+- [x] **Step 22: `HrAuditSweepTest`** (AC-88).
   - Each operation is enumerated and run once in its success shape. It writes exactly one action from the list of eighteen, or none for reads other than the two audited ones (sensitive view only with the flag true and both keys), with `module = hr`, the actor and the subject.
   - `HrAuditActions::ALL` equals the spec's eighteen (printed).
   - **Mutation:** a scratch handler writing `employee_profile_xyz` is refused by the writer and reported.
   - The AC-104 sweep runs in the same file: every list operation, enumerated, refuses page size 0/201 and a malformed cursor (printed).
   - *(AC-87, AC-88, AC-104.)*
-- [ ] **Step 23: `HrScenarioTest`, `HrSentinelTest` and `HrQueryLogTest`** (Ruling 12, D-50).
+- [x] **Step 23: `HrScenarioTest`, `HrSentinelTest` and `HrQueryLogTest`** (Ruling 12, D-50).
   - **`HrScenarioTest`:** the scenario's guard: every enumerated operation has a script with a success and a refusal path (printed). **Mutation:** a scratch slice with no script entry is reported.
   - **AC-59** over the scenario:
     - a baseline run first;
@@ -617,7 +617,7 @@ Rules carried from T-032 §6:
   - **AC-2, AC-91, AC-98, AC-99, AC-101:** query-log rules over the scenario with their mutation fixtures and the D-44 positive control; `perm_version` of every fixture employee unchanged and no `access_log` row written (AC-91); fixtures A/B with the same ids run A, then B, then A; a mis-keyed cache fixture is detected (HR has no cache, which is stated).
   - **AC-63:** a stated, non-test note in the file docblock.
   - *(AC-2, AC-59, AC-61, AC-63, AC-91, AC-98, AC-99, AC-101.)*
-- [ ] **Step 24: `QaHrSourceRulesTest` (host).** Code only, through `SourceRules::codeOnly`.
+- [x] **Step 24: `QaHrSourceRulesTest` (host).** Code only, through `SourceRules::codeOnly`.
   - **Locked reads:** no terminal read in write slices; `*Rows` terminal reads outside `*Unlocked` carry a lock; the whole-table lock in `MoveDepartment`; `holdLive` in every write that sets an employee reference; `lockForUpdate` in `ReportsToChain`.
   - **Boundaries:**
     - no `table('employees')` / `'employees'` identifier in `packages/hr/src`;
@@ -629,11 +629,11 @@ Rules carried from T-032 §6:
     - contracts are pure.
   - **Red-first:** a scratch `->first()` in a write handler, `table('employees')` in HR, and `table('employee_profiles')` in `packages/sales/src` are each reported. Delete all three.
   - *(AC-8, AC-59 sink 5, AC-81, AC-101 construction halves; M7.)*
-- [ ] **Step 25: documents.** Describe, never quote retired vocabulary (the gate sweeps the tree).
+- [x] **Step 25: documents.** Describe, never quote retired vocabulary (the gate sweeps the tree).
   - `docs/database.md` §6.12: Ruling 2's annotation.
   - `docs/architecture.md` §3: HR joins the as-built `packages/` list; the kernel document store is one sentence.
   - Section 10's backlog notes are for `lead`.
-- [ ] **Step 26: `HrSchemaEngineTest`** (database `flexipos_t8test_t038_tenant`, created and dropped by **exact name** through `EngineDatabase`, never a `LIKE` sweep). Under the hold only the "refuses to reach the engine" case runs. Written for G-1:
+- [x] **Step 26: `HrSchemaEngineTest`** (database `flexipos_t8test_t038_tenant`, created and dropped by **exact name** through `EngineDatabase`, never a `LIKE` sweep). Under the hold only the "refuses to reach the engine" case runs. Written for G-1:
   - AC-1 live listing; AC-4 `information_schema` types and collations; AC-6 the two-engine comparison;
   - AC-7 case and pad collation on the unique `code`;
   - AC-18 / AC-33 two simultaneous same-name creates;
