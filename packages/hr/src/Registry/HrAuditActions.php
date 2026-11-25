@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Registry;
 
+use Flexipos\Hr\Features\AddEmployeeDocument\AddEmployeeDocumentHandler;
 use Flexipos\Hr\Features\CreateDepartment\CreateDepartmentHandler;
 use Flexipos\Hr\Features\CreateDesignation\CreateDesignationHandler;
 use Flexipos\Hr\Features\CreateEmployeeProfile\CreateEmployeeProfileHandler;
@@ -11,12 +12,15 @@ use Flexipos\Hr\Features\DeactivateDepartment\DeactivateDepartmentHandler;
 use Flexipos\Hr\Features\DeactivateDesignation\DeactivateDesignationHandler;
 use Flexipos\Hr\Features\DeleteDepartment\DeleteDepartmentHandler;
 use Flexipos\Hr\Features\DeleteDesignation\DeleteDesignationHandler;
+use Flexipos\Hr\Features\DeleteEmployeeDocument\DeleteEmployeeDocumentHandler;
+use Flexipos\Hr\Features\DownloadEmployeeDocument\DownloadEmployeeDocumentHandler;
 use Flexipos\Hr\Features\GetEmployeeProfile\GetEmployeeProfileHandler;
 use Flexipos\Hr\Features\MoveDepartment\MoveDepartmentHandler;
 use Flexipos\Hr\Features\ReactivateDepartment\ReactivateDepartmentHandler;
 use Flexipos\Hr\Features\ReactivateDesignation\ReactivateDesignationHandler;
 use Flexipos\Hr\Features\UpdateDepartment\UpdateDepartmentHandler;
 use Flexipos\Hr\Features\UpdateDesignation\UpdateDesignationHandler;
+use Flexipos\Hr\Features\UpdateEmployeeDocument\UpdateEmployeeDocumentHandler;
 use Flexipos\Hr\Features\UpdateEmployeeProfile\UpdateEmployeeProfileHandler;
 
 /**
@@ -25,8 +29,8 @@ use Flexipos\Hr\Features\UpdateEmployeeProfile\UpdateEmployeeProfileHandler;
  *
  * **Built from each handler's own `ACTION` constant, so no literal is
  * copied** (the finance precedent): this list cannot drift from what the
- * handlers actually pass. It grows with each slice; the plan's full set of
- * eighteen is complete when the profile and document slices land.
+ * handlers actually pass. The plan's full set of eighteen is complete: the
+ * department, designation, profile and document slices have all landed.
  */
 final class HrAuditActions
 {
@@ -59,6 +63,10 @@ final class HrAuditActions
         CreateEmployeeProfileHandler::ACTION,
         UpdateEmployeeProfileHandler::ACTION,
         GetEmployeeProfileHandler::ACTION,
+        AddEmployeeDocumentHandler::ACTION,
+        UpdateEmployeeDocumentHandler::ACTION,
+        DeleteEmployeeDocumentHandler::ACTION,
+        DownloadEmployeeDocumentHandler::ACTION,
     ];
 
     private function __construct() {}

@@ -552,7 +552,7 @@ Rules carried from T-032 §6:
 
 ### Chunk E: documents
 
-- [ ] **Step 19: `AddEmployeeDocument`** (with `InMemoryDocumentStore` and `CountingStagedFileReader` bound).
+- [x] **Step 19: `AddEmployeeDocument`** (with `InMemoryDocumentStore` and `CountingStagedFileReader` bound).
   - **AC-65:** row fields; the server key; the measured size; the SHA-256 equals `hash` of the bytes; `created_by` the actor and `updated_by` null (D-39); one `employee_document_added` row with `original_name`.
   - **AC-66:** each refusal leaves no row and no stored file (store counters); an unknown or soft-deleted employee is `not_found`; `file_path`/`checksum` in the input give `validation`; a past or equal expiry is accepted.
   - **AC-67:** end to end: `file_too_large` and `file_empty` with zero reads recorded; D-51 cases; exactly max accepted.
@@ -568,7 +568,7 @@ Rules carried from T-032 §6:
   - `Http::preventStrayRequests()` is on for the file.
   - **Mutation M12:** skip compensation (the AC-69 row goes red).
   - *(AC-65 to AC-70, AC-75, AC-78, AC-79.)*
-- [ ] **Step 20: `ListEmployeeDocuments`, `GetEmployeeDocument`, `DownloadEmployeeDocument`.**
+- [x] **Step 20: `ListEmployeeDocuments`, `GetEmployeeDocument`, `DownloadEmployeeDocument`.**
   - **AC-71:**
     - bytes, name, mime and size are returned, with `disposition = attachment`; the checksum is verified (stream hashed, then rewound);
     - a tampered byte and a missing file each give `document_corrupt` plus an error-level log line, and no bytes;
@@ -578,7 +578,7 @@ Rules carried from T-032 §6:
   - **AC-73:** list fields (never `file_path` or `checksum`), order, paging, the `type` filter; `notes` only in the detail and only with `hr.employees.view_sensitive`.
   - **AC-76 (read half):** soft-deleted documents are excluded.
   - *(AC-58 document cells, AC-70 to AC-73.)*
-- [ ] **Step 21: `UpdateEmployeeDocument`, `DeleteEmployeeDocument`, `ListExpiringDocuments`.**
+- [x] **Step 21: `UpdateEmployeeDocument`, `DeleteEmployeeDocument`, `ListExpiringDocuments`.**
   - **AC-74:**
     - visible-only: an invisible document is `not_found`; manage without view is `not_found` for every document (D-47);
     - `updated_by` is the actor and `updated_at` moves (D-39);
