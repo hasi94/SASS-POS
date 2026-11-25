@@ -6,15 +6,18 @@ namespace Flexipos\Hr\Registry;
 
 use Flexipos\Hr\Features\CreateDepartment\CreateDepartmentHandler;
 use Flexipos\Hr\Features\CreateDesignation\CreateDesignationHandler;
+use Flexipos\Hr\Features\CreateEmployeeProfile\CreateEmployeeProfileHandler;
 use Flexipos\Hr\Features\DeactivateDepartment\DeactivateDepartmentHandler;
 use Flexipos\Hr\Features\DeactivateDesignation\DeactivateDesignationHandler;
 use Flexipos\Hr\Features\DeleteDepartment\DeleteDepartmentHandler;
 use Flexipos\Hr\Features\DeleteDesignation\DeleteDesignationHandler;
+use Flexipos\Hr\Features\GetEmployeeProfile\GetEmployeeProfileHandler;
 use Flexipos\Hr\Features\MoveDepartment\MoveDepartmentHandler;
 use Flexipos\Hr\Features\ReactivateDepartment\ReactivateDepartmentHandler;
 use Flexipos\Hr\Features\ReactivateDesignation\ReactivateDesignationHandler;
 use Flexipos\Hr\Features\UpdateDepartment\UpdateDepartmentHandler;
 use Flexipos\Hr\Features\UpdateDesignation\UpdateDesignationHandler;
+use Flexipos\Hr\Features\UpdateEmployeeProfile\UpdateEmployeeProfileHandler;
 
 /**
  * The audit actions this package's handlers write through
@@ -53,6 +56,9 @@ final class HrAuditActions
         DeactivateDesignationHandler::ACTION,
         ReactivateDesignationHandler::ACTION,
         DeleteDesignationHandler::ACTION,
+        CreateEmployeeProfileHandler::ACTION,
+        UpdateEmployeeProfileHandler::ACTION,
+        GetEmployeeProfileHandler::ACTION,
     ];
 
     private function __construct() {}

@@ -33,7 +33,9 @@ interface EmployeeIdentities
      * `$nameContains` matches `display_name`, `first_name`, `last_name` and
      * `code`, case-insensitively, with `\`, `%` and `_` taken literally.
      * `$afterCode` and `$afterId` are the previous page's last row, passed
-     * together or not at all.
+     * together or not at all. `$limit` is from 1 to 250 (half the chunk the
+     * implementation reads per statement); outside it the call is refused
+     * with an `InvalidArgumentException`.
      *
      * @param  list<string>  $among
      * @return list<EmployeeIdentity>

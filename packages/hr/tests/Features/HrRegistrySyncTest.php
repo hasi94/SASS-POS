@@ -152,5 +152,7 @@ it('declares its audit actions to the catalogue through the provider (AC-9)', fu
 
     expect($provider)->toBeInstanceOf(DeclaresAuditActions::class);
     expect($provider->auditActions())->toBe(['hr' => HrAuditActions::ALL]);
-    expect(HrAuditActions::ALL)->toHaveCount(11);
+    // Grows with each slice: the plan's full set of eighteen is complete
+    // when the document slices land. 11 in chunk C, 14 with the profiles.
+    expect(HrAuditActions::ALL)->toHaveCount(14);
 });

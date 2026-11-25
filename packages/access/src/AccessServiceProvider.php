@@ -19,6 +19,7 @@ use Flexipos\Access\Support\AuditWriter;
 use Flexipos\Access\Support\ClientIp;
 use Flexipos\Access\Support\ClientUserAgent;
 use Flexipos\Access\Support\DatabaseEmployeeDirectory;
+use Flexipos\Access\Support\DatabaseEmployeeIdentities;
 use Flexipos\Access\Support\DatabaseRoleHolders;
 use Flexipos\Access\Support\EmployeeStatus;
 use Flexipos\Access\Support\PinPolicy;
@@ -26,6 +27,7 @@ use Flexipos\Access\Support\TerminalLoginLogWriter;
 use Flexipos\Contracts\Access\DeclaresPermissions;
 use Flexipos\Contracts\Access\EmployeeClaimSource;
 use Flexipos\Contracts\Access\EmployeeDirectory;
+use Flexipos\Contracts\Access\EmployeeIdentities;
 use Flexipos\Contracts\Access\EmployeeStalenessCheck;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Access\PermissionResolver;
@@ -35,6 +37,7 @@ use Flexipos\Contracts\Access\TenantAccessBootstrap;
 use Flexipos\Contracts\Access\TerminalLoginLog;
 use Flexipos\Contracts\Audit\AuditTrail;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
+use Flexipos\Contracts\Audit\RedactingAuditTrail;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\ServiceProvider;
 
@@ -130,7 +133,18 @@ final class AccessServiceProvider extends ServiceProvider implements DeclaresAud
         // Both are readers or writers of access's own tables, so organization
         // never queries them (T-010 AC-11's stated limit).
         $this->app->singleton(AuditTrail::class, AuditWriter::class);
+
+        // T-038 D-42. The same writer, through the contract that masks: one
+        // object answers both, so the actor snapshot, the clock and the
+        // derived `changed_fields` stay decided in one place.
+        $this->app->singleton(RedactingAuditTrail::class, static fn ($app): object => $app->make(AuditTrail::class));
         $this->app->singleton(EmployeeDirectory::class, DatabaseEmployeeDirectory::class);
+
+        // T-038 Ruling 3, D-44. The bulk and paged identity reads an HR page
+        // needs, and the shared lock on a live employee a write takes. A
+        // separate contract from EmployeeDirectory, whose test doubles a
+        // widened interface would break.
+        $this->app->singleton(EmployeeIdentities::class, DatabaseEmployeeIdentities::class);
         $this->app->singleton(TerminalLoginLog::class, TerminalLoginLogWriter::class);
 
         // T-020 Ruling 6a. What the workflow engine asks of access through

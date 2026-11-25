@@ -35,6 +35,12 @@ class DesignationRows
         return $this->query()->where('id', $id)->lockForUpdate()->first();
     }
 
+    /** A row of any liveness under a shared lock: the designation a profile is about to hold. */
+    public function anySharedLock(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->sharedLock()->first();
+    }
+
     /** The row holding a code, live or soft-deleted: a deleted designation keeps its code reserved. */
     public function byCodeSharedLock(string $code): ?object
     {

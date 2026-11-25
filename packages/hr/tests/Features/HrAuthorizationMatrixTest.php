@@ -58,8 +58,8 @@ afterAll(function () {
  * Run a slice and return every SQL statement it issued on the tenant
  * connection.
  *
- * @param  callable(?string, array{department: string, other: string, designation: string}): mixed  $slice
- * @param  array{department: string, other: string, designation: string}  $targets
+ * @param  callable(?string, array{department: string, other: string, designation: string, employee: string, branch: string}): mixed  $slice
+ * @param  array{department: string, other: string, designation: string, employee: string, branch: string}  $targets
  * @return array{0: ?HrRefused, 1: list<string>, 2: int} the refusal, the statements, and how many transactions began
  */
 function hrRunRecorded(callable $slice, ?string $actor, array $targets): array

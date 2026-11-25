@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Departments;
 
-use Flexipos\Contracts\Access\EmployeeDirectory;
+use Flexipos\Contracts\Access\EmployeeIdentities;
 use Flexipos\Contracts\Organization\BranchDirectory;
 use Flexipos\Contracts\Organization\BranchState;
 use Flexipos\Hr\Exceptions\HrRefused;
@@ -17,14 +17,17 @@ use Flexipos\Hr\Support\Refusals;
  * The head and the branch are read through the published contracts of
  * access and organization and never by table (D-17). The head is accepted
  * when the employee exists and is not soft-deleted, whatever their status
- * (D-23). The ancestor walk takes each row under a shared lock, so a parent
+ * (D-23), and the employee row is **held under a shared lock** for the rest
+ * of the transaction: access's soft delete takes the same row exclusively,
+ * so a head assignment and the head's deletion serialise (D-48, race 2;
+ * `[ENGINE]`, NOT VERIFIED on the stand-in). The ancestor walk takes each row under a shared lock, so a parent
  * deleted, deactivated or moved by a concurrent request cannot gain a child
  * between the check and the write.
  */
 final class DepartmentReferences
 {
     public function __construct(
-        private readonly EmployeeDirectory $employees,
+        private readonly EmployeeIdentities $employees,
         private readonly BranchDirectory $branches,
         private readonly DepartmentRows $rows,
     ) {}
@@ -34,7 +37,7 @@ final class DepartmentReferences
      */
     public function assertHead(string $employeeId): void
     {
-        if (! $this->employees->isLive($employeeId)) {
+        if (! $this->employees->holdLive($employeeId)) {
             throw Refusals::referenceNotFound('department head', 'manager_employee_id');
         }
     }

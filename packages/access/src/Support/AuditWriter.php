@@ -6,6 +6,7 @@ namespace Flexipos\Access\Support;
 
 use Flexipos\Contracts\Audit\ActorType;
 use Flexipos\Contracts\Audit\AuditTrail;
+use Flexipos\Contracts\Audit\RedactingAuditTrail;
 use Flexipos\Kernel\Http\RequestId;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Illuminate\Database\Connection;
@@ -33,13 +34,20 @@ use LogicException;
  * whose meaning changes when somebody edits a name is not an audit line, so
  * the name is copied at write time and never joined to.
  *
+ * **Masking is this class's job too, and only when asked (T-038 D-42).**
+ * {@see self::recordRedacted()} hands the writer the REAL `before` and
+ * `after`; it derives `changed_fields` from them first and masks second, so
+ * a changed sensitive field is still named. {@see self::record()} and
+ * {@see self::write()} never mask: they pass an empty list down the one
+ * insert, and an empty list leaves both sides exactly as they came.
+ *
  * **It takes the connection rather than resolving one.** Every caller is
  * inside the transaction that carries its change, and an audit row written
  * on another connection would survive a rollback that took the change away
  * (AC-71) - which is the worst possible audit defect: a record of something
  * that did not happen.
  */
-final class AuditWriter implements AuditTrail
+final class AuditWriter implements AuditTrail, RedactingAuditTrail
 {
     /**
      * The module every row this writer produces belongs to.
@@ -120,8 +128,36 @@ final class AuditWriter implements AuditTrail
     }
 
     /**
+     * {@see RedactingAuditTrail::recordRedacted()}: the row of {@see self::record()}
+     * with the named fields masked on both sides (T-038 D-42, AC-60).
+     *
+     * The catalogue check, then `changed_fields` from the real values, then
+     * the mask, then the insert. A `null` value stays `null`; any other value
+     * becomes {@see RedactingAuditTrail::MARKER} whole; a key a side does not
+     * hold is not injected; a side that is `null` stays `null`.
+     *
      * @param  array<string, mixed>|null  $before
      * @param  array<string, mixed>|null  $after
+     * @param  list<string>  $redact
+     */
+    public function recordRedacted(
+        string $module,
+        ?string $actorId,
+        string $action,
+        string $subjectType,
+        string $subjectId,
+        ?array $before,
+        ?array $after,
+        array $redact,
+        ?string $branchId = null,
+    ): void {
+        $this->insert($this->tenant->get(), $module, $actorId, $action, $subjectType, $subjectId, $before, $after, $branchId, $redact);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
+     * @param  list<string>  $redact  fields masked on both sides; empty for every existing caller
      *
      * @throws LogicException when the catalogue has never declared this
      *                        (module, action) pair (T-017 Ruling 3, AC-4
@@ -137,6 +173,7 @@ final class AuditWriter implements AuditTrail
         ?array $before,
         ?array $after,
         ?string $branchId,
+        array $redact = [],
     ): void {
         if (! $this->catalogue->knows($module, $action)) {
             throw new LogicException(
@@ -154,8 +191,10 @@ final class AuditWriter implements AuditTrail
             'action' => $action,
             'subject_type' => $subjectType,
             'subject_id' => $subjectId,
-            'before' => $before === null ? null : self::encode($before),
-            'after' => $after === null ? null : self::encode($after),
+            // The names are derived from the REAL values; only then are the
+            // two sides masked (D-42), so a masked field is still named.
+            'before' => $before === null ? null : self::encode(self::masked($before, $redact)),
+            'after' => $after === null ? null : self::encode(self::masked($after, $redact)),
             'changed_fields' => self::encode(self::changedFields($before, $after)),
             // AC-70 names `ip` among the fields the row carries. It comes
             // from the request the container holds, packed by the one
@@ -170,6 +209,26 @@ final class AuditWriter implements AuditTrail
             'request_id' => $this->requestId->current(),
             'created_at' => $this->clock->timestamp(),
         ]);
+    }
+
+    /**
+     * One side with the named fields masked: a `null` stays `null`, any
+     * other value becomes the marker whole, an absent key stays absent.
+     * An empty list returns the side untouched.
+     *
+     * @param  array<string, mixed>  $side
+     * @param  list<string>  $redact
+     * @return array<string, mixed>
+     */
+    private static function masked(array $side, array $redact): array
+    {
+        foreach ($redact as $field) {
+            if (isset($side[$field])) {
+                $side[$field] = RedactingAuditTrail::MARKER;
+            }
+        }
+
+        return $side;
     }
 
     /**

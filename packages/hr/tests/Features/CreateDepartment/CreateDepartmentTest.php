@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Flexipos\Hr\Tests\Features\CreateDepartment;
 
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
+use Flexipos\Hr\Departments\DepartmentReferences;
 use Flexipos\Hr\Departments\DepartmentRows;
 use Flexipos\Hr\Exceptions\HrRefusal;
+use Flexipos\Hr\Exceptions\HrRefused;
 use Flexipos\Hr\Features\CreateDepartment\CreateDepartment;
 use Flexipos\Hr\Features\CreateDepartment\CreateDepartmentHandler;
 use Flexipos\Hr\Registry\HrPermissions;
 use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Support\HrRefusals;
 use Flexipos\Hr\Tests\Support\HrSeed;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -221,4 +224,37 @@ it('requires an existing active branch, and succeeds once the branch is reactiva
     $id = createDepartment(['code' => 'B2', 'name' => 'b', 'branch_id' => $inactive]);
 
     expect(HrSeed::row('departments', $id)['branch_id'])->toBe($inactive);
+});
+
+it('holds the head under a shared lock for the rest of the transaction (D-48 race 2, the stand-in half)', function () {
+    $head = HrSeed::employee('lock-head');
+    $connection = HrSeed::connection();
+
+    // The stand-in compiles no lock clause; with MySQL's grammar under
+    // pretend() the statement the engine would be sent is logged. Nothing
+    // executes, so the hold finds nobody and the check refuses: the point is
+    // the statement, which is access's, inside the caller's transaction.
+    $standIn = $connection->getQueryGrammar();
+    $connection->setQueryGrammar(new MySqlGrammar($connection));
+
+    try {
+        $log = $connection->transaction(fn (): array => $connection->pretend(function () use ($head): void {
+            try {
+                app(DepartmentReferences::class)->assertHead($head);
+            } catch (HrRefused) {
+                // pretend() returns no rows: the refusal is expected.
+            }
+        }));
+    } finally {
+        $connection->setQueryGrammar($standIn);
+    }
+
+    $reads = array_values(array_filter(
+        array_map(static fn (array $entry): string => (string) $entry['query'], $log),
+        static fn (string $sql): bool => str_contains($sql, 'from `employees`'),
+    ));
+
+    expect($reads)->toHaveCount(1)
+        ->and($reads[0])->toEndWith(' lock in share mode')
+        ->and($reads[0])->toContain($head);
 });

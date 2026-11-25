@@ -484,7 +484,7 @@ Rules carried from T-032 §6:
 
 ### Chunk D: profiles, identity contract, personal data, org chart, delete guard
 
-- [ ] **Step 14: access's `DatabaseEmployeeIdentities`.**
+- [x] **Step 14: access's `DatabaseEmployeeIdentities`.**
   - `identitiesOf`: live only, omits unknown and soft-deleted ids.
   - `pageAmong`:
     - order `code, id`; status filter; `name` contains over code and the three names, case-insensitive, with `%`/`_` escaped;
@@ -494,7 +494,7 @@ Rules carried from T-032 §6:
   - `holdLive` throws outside a transaction; inside it, the `sharedLock` call is observed on the builder seam.
   - **Mutation M9:** sort each chunk but not the merge (the chunk-merge row goes red).
   - *(AC-50/51 enablers, AC-101 via D-44.)*
-- [ ] **Step 15: `RedactingAuditTrail` on `AuditWriter`** (D-42).
+- [x] **Step 15: `RedactingAuditTrail` on `AuditWriter`** (D-42).
   - **First, before touching `AuditWriter`:** write `AuditWriterCharacterisationTest` and run it green on the base. Under a frozen clock and fixed ids it runs a fixed set of access operations that audit (create, update, suspend and delete an employee; grant a role) and pins each full `audit_logs` row (every column, `before`/`after`/`changed_fields` as stored bytes). It is not edited afterwards.
   - Then the edit, and `AuditWriterRedactionTest`:
     - changing `nic` from A to B: `changed_fields` contains `nic`, `before.nic` and `after.nic` are `"[redacted]"`, and neither A nor B appears anywhere in the row;
@@ -507,7 +507,7 @@ Rules carried from T-032 §6:
   - `AuditWriterCharacterisationTest` and the existing access audit tests are green, unedited.
   - **Mutations:** M10 mask before deriving (the `changed_fields` row goes red); M10b mask null as `"[redacted]"` (the null row goes red); M10c route `record()` through the mask with a non-empty list (the characterisation test goes red).
   - *(AC-60 mechanism and its byte-identical clause, AC-89 mechanism.)*
-- [ ] **Step 16: `CreateEmployeeProfile`, `UpdateEmployeeProfile`.**
+- [x] **Step 16: `CreateEmployeeProfile`, `UpdateEmployeeProfile`.**
   - **AC-39:** a hash of the `employees` row is identical before and after (all columns, including `perm_version` and `updated_at`).
   - **AC-40:** `not_found` for an unknown or soft-deleted employee; `profile_exists` from the pre-check and from the PK backstop; a no-profile employee still resolves permissions.
   - **AC-41 to AC-47** end to end.
@@ -518,7 +518,7 @@ Rules carried from T-032 §6:
   - **AC-60:** the create row shows `null` for unsupplied and `"[redacted]"` for supplied sensitive fields; an update of a sensitive field names it in `changed_fields` with `"[redacted]"` on non-null sides.
   - **AC-91:** `perm_version` for every fixture employee is unchanged across the step's operations.
   - *(AC-39 to AC-49, AC-57 stand-in half, AC-60, AC-91 profiles.)*
-- [ ] **Step 17: `ListEmployeeProfiles`, `GetEmployeeProfile`, `ListDirectReports`.**
+- [x] **Step 17: `ListEmployeeProfiles`, `GetEmployeeProfile`, `ListDirectReports`.**
   - **AC-50:** item keys exactly the 13 directory names. No sensitive key, even as null; no internal key; none of `pin_hash`, `pin_failed_attempts`, `pin_locked_until`, `perm_version`, `user_id`.
   - **AC-51:** each filter narrows; the intersection; a sensitive filter is `validation`, refused before any statement (query listener) and without the value in the refusal.
   - **AC-52, AC-53, D-49:** the cells
@@ -533,7 +533,7 @@ Rules carried from T-032 §6:
   - **AC-56 sweep (D-45):** every live column of `employee_profiles` is in exactly one of sensitive, directory and internal (printed per class); no HR read result contains an internal column. **Mutations:** a scratch column added to a test copy of the table is reported unclassified; `nic` moved to `DIRECTORY` turns AC-50 and the sweep red; `updated_by` moved to `DIRECTORY` turns the internal assertion red.
   - **AC-62:** an employee reading their own profile needs the same keys.
   - *(AC-50 to AC-56, AC-58 profile cells, AC-62, AC-90.)*
-- [ ] **Step 18: `DatabaseOrgChart`, `HrEmployeeDependents`, the access delete guard.**
+- [x] **Step 18: `DatabaseOrgChart`, `HrEmployeeDependents`, the access delete guard.**
   - **AC-82:** each answer, and each flips when its cause is removed (clear the manager, delete the head by raw soft delete). Not inherited. The head may be the employee asked about. `directReportsOf` is truncated at 1000 (a fixture of 1001).
   - **AC-85 (`DeleteEmployeeDependentsTest`, a new file in access's `DeleteEmployee` test directory; D-43):**
     - a head of a live department gives `has_dependents` with `AccessRefused::$detail` `['department_head']`;

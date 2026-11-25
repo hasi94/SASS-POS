@@ -8,6 +8,8 @@ use Flexipos\Hr\Features\CreateDepartment\CreateDepartment;
 use Flexipos\Hr\Features\CreateDepartment\CreateDepartmentHandler;
 use Flexipos\Hr\Features\CreateDesignation\CreateDesignation;
 use Flexipos\Hr\Features\CreateDesignation\CreateDesignationHandler;
+use Flexipos\Hr\Features\CreateEmployeeProfile\CreateEmployeeProfile;
+use Flexipos\Hr\Features\CreateEmployeeProfile\CreateEmployeeProfileHandler;
 use Flexipos\Hr\Features\DeactivateDepartment\DeactivateDepartment;
 use Flexipos\Hr\Features\DeactivateDepartment\DeactivateDepartmentHandler;
 use Flexipos\Hr\Features\DeactivateDesignation\DeactivateDesignation;
@@ -22,10 +24,16 @@ use Flexipos\Hr\Features\GetDepartmentTree\GetDepartmentTree;
 use Flexipos\Hr\Features\GetDepartmentTree\GetDepartmentTreeHandler;
 use Flexipos\Hr\Features\GetDesignation\GetDesignation;
 use Flexipos\Hr\Features\GetDesignation\GetDesignationHandler;
+use Flexipos\Hr\Features\GetEmployeeProfile\GetEmployeeProfile;
+use Flexipos\Hr\Features\GetEmployeeProfile\GetEmployeeProfileHandler;
 use Flexipos\Hr\Features\ListDepartments\ListDepartments;
 use Flexipos\Hr\Features\ListDepartments\ListDepartmentsHandler;
 use Flexipos\Hr\Features\ListDesignations\ListDesignations;
 use Flexipos\Hr\Features\ListDesignations\ListDesignationsHandler;
+use Flexipos\Hr\Features\ListDirectReports\ListDirectReports;
+use Flexipos\Hr\Features\ListDirectReports\ListDirectReportsHandler;
+use Flexipos\Hr\Features\ListEmployeeProfiles\ListEmployeeProfiles;
+use Flexipos\Hr\Features\ListEmployeeProfiles\ListEmployeeProfilesHandler;
 use Flexipos\Hr\Features\MoveDepartment\MoveDepartment;
 use Flexipos\Hr\Features\MoveDepartment\MoveDepartmentHandler;
 use Flexipos\Hr\Features\ReactivateDepartment\ReactivateDepartment;
@@ -36,6 +44,8 @@ use Flexipos\Hr\Features\UpdateDepartment\UpdateDepartment;
 use Flexipos\Hr\Features\UpdateDepartment\UpdateDepartmentHandler;
 use Flexipos\Hr\Features\UpdateDesignation\UpdateDesignation;
 use Flexipos\Hr\Features\UpdateDesignation\UpdateDesignationHandler;
+use Flexipos\Hr\Features\UpdateEmployeeProfile\UpdateEmployeeProfile;
+use Flexipos\Hr\Features\UpdateEmployeeProfile\UpdateEmployeeProfileHandler;
 
 /**
  * One callable per slice for the authorization matrix (T-038 AC-14, plan
@@ -51,7 +61,7 @@ final class HrMatrix
     /**
      * Seed the targets every callable may name.
      *
-     * @return array{department: string, other: string, designation: string}
+     * @return array{department: string, other: string, designation: string, employee: string, branch: string}
      */
     public static function targets(): array
     {
@@ -59,11 +69,13 @@ final class HrMatrix
             'department' => HrSeed::department('T1'),
             'other' => HrSeed::department('T2'),
             'designation' => HrSeed::designation('G1', ['is_active' => false]),
+            'employee' => HrSeed::employee('target-emp'),
+            'branch' => HrSeed::branch(),
         ];
     }
 
     /**
-     * @return array<string, callable(?string, array{department: string, other: string, designation: string}): mixed>
+     * @return array<string, callable(?string, array{department: string, other: string, designation: string, employee: string, branch: string}): mixed>
      */
     public static function slices(): array
     {
@@ -84,6 +96,11 @@ final class HrMatrix
             'DeleteDesignation' => fn (?string $a, array $t) => app(DeleteDesignationHandler::class)->handle(new DeleteDesignation($t['designation'], $a)),
             'ListDesignations' => fn (?string $a, array $t) => app(ListDesignationsHandler::class)->handle(new ListDesignations([], null, null, $a)),
             'GetDesignation' => fn (?string $a, array $t) => app(GetDesignationHandler::class)->handle(new GetDesignation($t['designation'], $a)),
+            'CreateEmployeeProfile' => fn (?string $a, array $t) => app(CreateEmployeeProfileHandler::class)->handle(new CreateEmployeeProfile($t['employee'], ['branch_id' => $t['branch'], 'employment_type' => 'permanent', 'joining_date' => '2024-01-01'], $a)),
+            'UpdateEmployeeProfile' => fn (?string $a, array $t) => app(UpdateEmployeeProfileHandler::class)->handle(new UpdateEmployeeProfile($t['employee'], ['gender' => 'f'], $a)),
+            'ListEmployeeProfiles' => fn (?string $a, array $t) => app(ListEmployeeProfilesHandler::class)->handle(new ListEmployeeProfiles([], null, null, $a)),
+            'GetEmployeeProfile' => fn (?string $a, array $t) => app(GetEmployeeProfileHandler::class)->handle(new GetEmployeeProfile($t['employee'], false, $a)),
+            'ListDirectReports' => fn (?string $a, array $t) => app(ListDirectReportsHandler::class)->handle(new ListDirectReports($t['employee'], null, null, $a)),
         ];
     }
 }

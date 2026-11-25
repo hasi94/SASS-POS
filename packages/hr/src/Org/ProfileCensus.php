@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Org;
 
-use Flexipos\Contracts\Access\EmployeeDirectory;
+use Flexipos\Contracts\Access\EmployeeIdentities;
 use Flexipos\Hr\Support\TenantConnection;
 
 /**
@@ -17,19 +17,16 @@ use Flexipos\Hr\Support\TenantConnection;
  *
  * HR never reads `employees` (D-17, AC-101): it takes the employee ids of
  * the profiles from its own table and asks access's published
- * {@see EmployeeDirectory} whether each is live, so every statement that
- * names `employees` is issued by access. The read of the profile ids is a
- * locking read on the write path (the caller passes `$lock`), a plain one on
- * the read slices.
- *
- * **One seam, on purpose.** Step 14 adds the bulk `EmployeeIdentities`
- * contract; the loop below is then replaced there and nowhere else.
+ * {@see EmployeeIdentities} which of them are live in one bulk read, so every
+ * statement that names `employees` is issued by access. The read of the
+ * profile ids is a locking read on the write path (the caller passes `$lock`),
+ * a plain one on the read slices.
  */
 final class ProfileCensus
 {
     public function __construct(
         private readonly TenantConnection $tenant,
-        private readonly EmployeeDirectory $employees,
+        private readonly EmployeeIdentities $employees,
     ) {}
 
     /**
@@ -57,18 +54,9 @@ final class ProfileCensus
             $query->sharedLock();
         }
 
-        $live = 0;
+        $ids = array_map('strval', $query->pluck('employee_id')->all());
 
-        foreach ($query->pluck('employee_id') as $employeeId) {
-            if ($this->employees->isLive((string) $employeeId)) {
-                $live++;
-
-                if ($live >= $atLeast) {
-                    break;
-                }
-            }
-        }
-
-        return $live;
+        // `identitiesOf` is live-only and chunks its own statements.
+        return min(count($this->employees->identitiesOf($ids)), $atLeast);
     }
 }

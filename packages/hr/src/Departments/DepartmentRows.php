@@ -78,6 +78,15 @@ class DepartmentRows
         ));
     }
 
+    /**
+     * How many live departments name this employee as head, under a shared
+     * lock (the employee-delete census, D-35).
+     */
+    public function liveHeadCountSharedLock(string $employeeId): int
+    {
+        return (int) $this->query()->where('manager_employee_id', $employeeId)->whereNull('deleted_at')->sharedLock()->count();
+    }
+
     /** Live children of a department. */
     public function liveChildCountSharedLock(string $id): int
     {
