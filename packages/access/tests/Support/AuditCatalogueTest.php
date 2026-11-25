@@ -46,7 +46,7 @@ function auditCatalogue(): AuditCatalogue
 }
 
 it('knows exactly the modules access, catalog, customers, finance, organization, pricing and sales declare today', function () {
-    expect(auditCatalogue()->modules())->toBe(['access', 'catalog', 'customers', 'finance', 'organization', 'pricing', 'sales']);
+    expect(auditCatalogue()->modules())->toBe(['access', 'catalog', 'customers', 'finance', 'hr', 'organization', 'pricing', 'sales']);
 });
 
 it('holds access s sixteen actions and organization s sixteen, printed', function () {
@@ -89,7 +89,7 @@ it('sees a fixture provider declaring a fourth module, with no memo', function (
 
     FixtureAuditActionProvider::declaring(app(), 'fixture', ['fixture.did_a_thing']);
 
-    expect(auditCatalogue()->modules())->toBe(['access', 'catalog', 'customers', 'finance', 'fixture', 'organization', 'pricing', 'sales'])
+    expect(auditCatalogue()->modules())->toBe(['access', 'catalog', 'customers', 'finance', 'fixture', 'hr', 'organization', 'pricing', 'sales'])
         ->and(auditCatalogue()->knows('fixture', 'fixture.did_a_thing'))->toBeTrue()
         ->and(auditCatalogue()->actions())->toContain('fixture.did_a_thing');
 });

@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Flexipos\Hr\Support;
+
+use Flexipos\Contracts\Access\PermissionResolver;
+use Flexipos\Hr\Exceptions\HrRefusal;
+use Flexipos\Hr\Exceptions\HrRefused;
+
+/**
+ * The first statement of every HR handler (T-038 AC-14, plan Ruling 10).
+ *
+ * There is no route layer, so authorization is the handler's own, and it
+ * runs **before any transaction opens and before any read of the target**:
+ * a caller without the key learns nothing about whether a row exists. A null
+ * actor is refused outright, and the resolver refuses a soft-deleted one.
+ *
+ * The refusal names the key and nothing finer: the resolver knows whether
+ * the employee was unavailable, explicitly denied or never held the key,
+ * and none of that reaches the caller. No `access_log` row is written here
+ * (AC-91).
+ *
+ * {@see self::holds()} is the non-throwing variant the second-tier checks
+ * use (`view_sensitive`, `view_confidential`): a tier is not an operation
+ * key and its absence is not a refusal.
+ */
+final class Authorize
+{
+    public function __construct(private readonly PermissionResolver $resolver) {}
+
+    /**
+     * @throws HrRefused not_permitted
+     */
+    public function require(?string $actorId, string $key): void
+    {
+        if ($this->holds($actorId, $key)) {
+            return;
+        }
+
+        throw HrRefused::because(
+            HrRefusal::NotPermitted,
+            "The permission [{$key}] is required.",
+            null,
+            ['permission' => $key],
+        );
+    }
+
+    public function holds(?string $actorId, string $key): bool
+    {
+        return $actorId !== null && $this->resolver->decide($actorId, $key, null)->allowed;
+    }
+}

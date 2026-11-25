@@ -423,7 +423,7 @@ Rules carried from T-032 §6:
 
 ### Chunk C: departments and designations on the database
 
-- [ ] **Step 9: registry, `Authorize`, seed, the matrix.**
+- [x] **Step 9: registry, `Authorize`, seed, the matrix.**
   - `HrPermissions` and `HrAuditActions` (the provider declares both). `HrSeed`: one employee per key, one with every key except a given one, and one with none.
   - `AuditCatalogueTest` gains `'hr'` in both literals (AC-9).
   - **`HrAuthorizationMatrixTest`** (every slice, growing with each step):
@@ -443,7 +443,7 @@ Rules carried from T-032 §6:
     - a custom-role holder is not bumped.
   - **Mutation M6:** move `Authorize` inside the transaction (the "no statement" assertion goes red).
   - *(AC-9 `AuditCatalogueTest`, AC-11 to AC-14, AC-64.)*
-- [ ] **Step 10: `CreateDepartment`, `UpdateDepartment`, `MoveDepartment`.**
+- [x] **Step 10: `CreateDepartment`, `UpdateDepartment`, `MoveDepartment`.**
   - **Create:** AC-15, AC-16 end to end; AC-17 `code_in_use` including a soft-deleted holder; the unique backstop seeded past the pre-check maps to `code_in_use`.
   - **AC-18:** `name_in_use` on create, rename and move.
   - **AC-19:** through the handler, including the 10/11-level control.
@@ -459,7 +459,7 @@ Rules carried from T-032 §6:
   - **AC-30:** a forced failure after the change and the audit row persists neither (handler seam); the control persists both.
   - **Mutation M7:** skip the whole-table lock (the source scan of step 24 must catch it).
   - *(AC-15 to AC-23, AC-30.)*
-- [ ] **Step 11: `Deactivate`/`Reactivate`/`DeleteDepartment`, and the `HrReferrers` census.**
+- [x] **Step 11: `Deactivate`/`Reactivate`/`DeleteDepartment`, and the `HrReferrers` census.**
   - **AC-24:** `already_inactive`, `already_active`; reactivation under an inactive parent is `reference_inactive`; while deactivated the department is refused `reference_inactive` as a parent (AC-19) and as a designation's department (AC-34), then allowed again after reactivation. Its refusal as a profile's department is **AC-44**, proved in step 16.
   - **AC-25:** `has_children`; `in_use` from a designation, from a live profile (D-46: a profile whose employee is live; a retained profile of a soft-deleted employee does not block), and from a bound `FakeHrReferrers`.
   - **Delete success:** `deleted_at` set, the code stays reserved, the row is absent from the list and is `not_found`.
@@ -467,12 +467,12 @@ Rules carried from T-032 §6:
   - **AC-86:** the bound fake reports one referrer, the result is `in_use` and the row is unchanged; with no fake, the delete proceeds.
   - **Mutation M8:** count profiles without the liveness filter (the D-46 row goes red).
   - *(AC-24, AC-25, AC-86, AC-87 departments.)*
-- [ ] **Step 12: department reads.**
+- [x] **Step 12: department reads.**
   - **AC-26:** order, page size, cursor round trip over 3 rows at size 2, each filter, `name` contains with `%` literal; detail child count and **live profile count** (D-46: a profile of a soft-deleted employee is not counted).
   - **AC-27:** the tree is nested in code order; a fixture with a soft-deleted parent is returned at the top with `orphaned: true`; the query count is constant across 10 and 100 departments.
   - **AC-54 (department half):** the head is an id only.
   - *(AC-26, AC-27, AC-54.)*
-- [ ] **Step 13: designations (all seven slices).** AC-31 to AC-38, end to end:
+- [x] **Step 13: designations (all seven slices).** AC-31 to AC-38, end to end:
   - own code namespace (the same code as a department is accepted); the D-41 code rule applies;
   - level 0/255 accepted, -1/256 and `"5"` refused;
   - `name_in_use` per department group (null is a group);
