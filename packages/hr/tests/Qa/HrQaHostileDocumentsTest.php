@@ -227,7 +227,7 @@ it('answers document_corrupt for a forged file_path of any shape and never asks 
 
 // ---- known item (c): a file swapped after it was measured -----------------------------
 
-it('never serves bytes that do not match the recorded checksum, even when the staged file was swapped mid-add (known item c)', function () {
+it('refuses the add whole when the staged file was swapped mid-add: validation on file, no row, no audit, empty store (known item c, W-3)', function () {
     $store = new InMemoryDocumentStore;
     $genuine = HrDocs::pdf('original');
     $swapped = HrDocs::pdf('swapped-after-hashing');
@@ -270,14 +270,14 @@ it('never serves bytes that do not match the recorded checksum, even when the st
     $actor = qaManager();
     $employee = HrSeed::employee('qa-emp-7');
 
-    $id = HrDocs::add($actor, $employee, [], HrDocs::staged($genuine, 'c.pdf'));
+    // W-3: the store reports the size and checksum of the bytes it wrote; they
+    // differ from what was checked, so the add is refused whole.
+    $refused = HrRefusals::expect(HrRefusal::Validation, fn () => HrDocs::add($actor, $employee, [], HrDocs::staged($genuine, 'c.pdf')));
 
-    // The add records the checksum of what it measured, not of what it stored:
-    // reported, not hidden. The safety property is that a read refuses it.
-    $row = HrSeed::row('employee_documents', $id);
-    expect($row['checksum'])->toBe(hash('sha256', $genuine));
-
-    HrRefusals::expect(HrRefusal::DocumentCorrupt, fn () => app(DownloadEmployeeDocumentHandler::class)->handle(new DownloadEmployeeDocument($id, $actor)));
+    expect($refused->field)->toBe('file')
+        ->and(qaDocCount())->toBe(0)
+        ->and(HrSeed::connection()->table('audit_logs')->where('action', 'employee_document_added')->count())->toBe(0)
+        ->and($store->keys())->toBe([]);
 });
 
 // ---- AC-64: a caller that is no employee -----------------------------------------------

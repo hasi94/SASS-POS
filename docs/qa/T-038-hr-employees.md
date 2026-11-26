@@ -81,3 +81,54 @@ Known items: (a) dependents-guard ordering is a lock-order matter, equivalent on
 - Files qa created: `packages/hr/tests/Qa/HrQaHostileDocumentsTest.php`, `packages/hr/tests/Qa/HrQaBoundariesTest.php`. No production file, `.env`, spec, plan or migration touched.
 
 Run 1: FAIL (BUG-1).
+
+---
+
+# Round 2 (tip `6d77b2d`: BUG-1 fix `6229750`, review round 1 fixes)
+
+## Verdict: FAIL
+
+BUG-1 is fixed. One new defect (BUG-2, a test registry row missing) turns the closing gate red.
+
+## What was re-tested
+- BUG-1: the long-name test passes; mutant R08 (truncate before the extension check) is killed by it and by the developers' file-rules test.
+- Item (c) swap test updated to the W-3 contract: the add is refused `validation` on `file`, no document row, no audit row, empty store. Passes. All other QA cases still stage in the system temp directory, which is the default staging directory, and pass.
+- W-1 mitigation pinned in a new file, `packages/hr/tests/Qa/HrQaDocumentWriterRuleTest.php`: a scan of 1378 production files (packages/*/src, modules/*/src, modules/host/app, comments stripped) finds no document-table write outside `DocumentRows` and no call of its insert outside the add handler, and the add handler's insert names `is_confidential`. Planted controls: a second writer, a raw table write and an insert missing the column are each caught. The first draft of the writer-call regex missed `$this->documents->insert(`; the planted control caught that, and the pattern was fixed.
+
+## Mutation of the fixes (11 mutants, restored by copy + md5 compare; production tree clean)
+| Mutant | Result |
+|---|---|
+| R01 document-root refusal removed | KILLED |
+| R02 staging-directory refusal removed | KILLED |
+| R03 written-bytes comparison skipped | KILLED |
+| R04 size-only comparison | KILLED |
+| R05 checksum-only comparison | SURVIVED, equivalent (a size change always changes the SHA-256) |
+| R06 contains-web-root clause dropped (root around a web root) | KILLED |
+| R07 real-path comparison dropped | KILLED |
+| R08 extension judged after truncation | KILLED |
+| R09 key back in the compensation log (S-1) | KILLED |
+| R10 store returns a wrong checksum | KILLED |
+| R11 in-memory store returns a wrong size | KILLED |
+
+## Runs
+- Targeted Pest (hr tests, kernel Files tests, all access tests, QaHrSourceRulesTest, HrEmployeeDeleteHttpTest, HrSchemaEngineTest, QaVocabularyRenameSweepTest, TenantBaselineBuildsTest): 1 failed, 1060 warnings, 1 skipped, 249 passed (6760 assertions). The one failure is the baseline sweep with exactly 2 hits.
+- Lint rc 0, PHPStan (after clear-result-cache) rc 0, Deptrac rc 0.
+- Closing full gate (`composer test`, 2667 s): **13 failed, 5293 warnings, 1 skipped, 1223 passed (40975 assertions)**.
+  - 9 env-only (known list; QaGeneratedModuleTestDiscoveryTest this time by a 60 s timeout, same cause).
+  - 1 baseline: QaVocabularyRenameSweepTest, exactly 2 hits.
+  - 1 load flake: QaCacheGuardBranchesTest (`artisan config:cache` exceeded its 60 s process timeout); passes when run alone.
+  - 2 NEW: ToolchainGroupCoverageTest (both cases), see BUG-2.
+
+## Defects
+### BUG-2 (major for the gate, trivial to fix)
+- BUG-2 | AC-10 | failing test: `modules/host/tests/Feature/ToolchainGroupCoverageTest.php` ("keeps the registry equal to the set of test files that really spawn a child process", and "reports a file that spawns a child process and is in no list")
+- Expected: every test file that spawns a child process is listed in `toolchainGroupFiles()`.
+- Actual: `packages/hr/tests/Documents/HrStagedFileReaderLocationTest.php` and `packages/kernel/tests/Files/LocalDocumentStoreTest.php` (added in `6d77b2d`) call `exec('cmd /c mklink /J ...')` and are in no list, so `composer test:fast` pays for them and `composer check` is red.
+- Suspected location: the toolchain group registry used by that test; add the two files (rows only, never loosen). I did not edit it; the lead routes it to dev.
+
+## NOT VERIFIED (additions to Run 1's list)
+- S-2 file modes 0750/0640: the tests skip on Windows and never ran on this machine.
+- W-4: reliance on gap locks and deadlock retry for the document-limit and name-uniqueness checks; engine-only, not exercisable on the stand-in.
+- Everything in Run 1's engine list still stands.
+
+Run 2: FAIL (BUG-1 fixed; BUG-2 new, registry rows missing).
