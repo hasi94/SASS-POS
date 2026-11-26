@@ -778,7 +778,8 @@ These rules carry over from T-032 §6:
   - generated-column uniqueness on `active_channel`; JSON validity; migrating twice is a no-op.
   - **Targeted tests:** `H/Engine/NotificationsSchemaEngineTest.php` (skips under `ENGINE_HOLD`).
   - *(The `[ENGINE]` clauses of AC-17, AC-26, AC-57, AC-72 and AC-117: NOT VERIFIED under ENGINE_HOLD.)*
-- [ ] **Step 21: documents and the final gate for part 1.**
+- [x] **Step 21: documents and the final gate for part 1.**
+  - *(2026-11-26, closed at `4cc88f8`: QA PASS after one fix round (`9601faf`), review APPROVE. Caveats: no clean full gate with a `.env` present has run on this branch (the worktree has none, so the nine env-only child-process cases stay red and the gate is judged against that baseline); every `[ENGINE]` clause is NOT VERIFIED under ENGINE_HOLD; the formatting fix in `4cc88f8` was verified by lint and the targeted tests of the three touched files only, not by a full `composer check` after it.)*
   - `architect` applies section 4.3's **§6.16** text (the table rows and the "As built (T-040)" paragraph) and the **§3.3** `SET NULL` bullet to `docs/database.md`, exactly as written there; **not** the §6.9 note (T-040b, step 28). `docs/architecture.md` row 84 ("Notification") gains the as-built sentence; backlog notes (section 10).
   - *(Build-time status: `architect`'s share is applied (§6.16 rows and "As built (T-040)", the §3.3 bullet, row 84 of `docs/architecture.md`, the build-time corrections in this plan); the backlog notes went to `lead` as text. The box stays open for the gate.)*
   - **AC-111, provisioning half:** `H/Feature/NotificationsProvisioningSeedsNothingTest.php` asserts zero templates, configs and consents after `tenant:provision` on the fixture.
@@ -789,6 +790,8 @@ These rules carry over from T-032 §6:
 ### PART 2: T-040b (new row)
 
 Every criterion here is T-040b's (B1 to B17). Nothing in part 2 edits a T-040 table, slice or permission; it adds one audit action.
+
+*(2026-11-26: `docs/plans/T-040b-notification-inbox-retention-routes.md` supersedes this part wherever the two differ. It regroups the steps as chunk F (22 to 24) and chunk G (25 to 28), and its section 1 corrects the steps below against the code after `4cc88f8`. In particular, the purge deletes through `DeliveryWriter`, the catalogue versions are 82 and 83, both "to the top" contract-run tests gain a stop, the scope guard's migration list grows to seven, and the routes declare every reason code.)*
 
 #### Chunk F: inbox and retention
 
