@@ -175,6 +175,21 @@ it('truncates the original name to 255 characters, counted in characters', funct
         ->and(FileRules::originalName(str_repeat('a', 255)))->toBe(str_repeat('a', 255));
 });
 
+it('judges the extension on the untruncated name (AC-67)', function () {
+    $bytes = hrSampleBytes();
+    $pdf = hrStage($bytes['pdf'], str_repeat('n', 400).'.pdf');
+    $pathy = hrStage($bytes['pdf'], str_repeat('n', 400)."/\x00.pdf");
+    $wrong = hrStage($bytes['pdf'], str_repeat('n', 400).'.png');
+    $none = hrStage($bytes['pdf'], str_repeat('n', 400));
+
+    expect(FileRules::check($pdf, new FilesystemStagedFileReader, HR_MAX, HR_ALLOWED)['mime'])->toBe('application/pdf')
+        ->and(FileRules::check($pathy, new FilesystemStagedFileReader, HR_MAX, HR_ALLOWED)['mime'])->toBe('application/pdf')
+        ->and(mb_strlen(FileRules::originalName($pdf->originalName)))->toBe(255);
+
+    HrRefusals::expect(HrRefusal::FileTypeNotAllowed, fn () => FileRules::check($wrong, new FilesystemStagedFileReader, HR_MAX, HR_ALLOWED));
+    HrRefusals::expect(HrRefusal::FileTypeNotAllowed, fn () => FileRules::check($none, new FilesystemStagedFileReader, HR_MAX, HR_ALLOWED));
+});
+
 it('scrubs invalid UTF-8 from the original name instead of failing', function () {
     expect(FileRules::originalName("bad\xC3\x28name.pdf"))->not->toBe('')
         ->and(preg_match('//u', FileRules::originalName("bad\xC3\x28name.pdf")))->toBe(1);

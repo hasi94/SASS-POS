@@ -71,7 +71,8 @@ final class FileRules
             throw self::notAllowed('The type of the file is not allowed.');
         }
 
-        $extension = self::extensionOf(self::originalName($file->originalName));
+        // Judged on the cleaned but untruncated name: truncating first would cut the extension off.
+        $extension = self::extensionOf(self::cleanName($file->originalName));
 
         // No extension, or one outside the detected type's own, is refused (D-51).
         if ($extension === null || ! in_array($extension, $extensions, true)) {
@@ -88,9 +89,13 @@ final class FileRules
      */
     public static function originalName(string $name): string
     {
-        $clean = preg_replace('#[/\\\\\p{Cc}]#u', '', mb_scrub($name, 'UTF-8')) ?? '';
+        return mb_substr(self::cleanName($name), 0, Limits::ORIGINAL_NAME);
+    }
 
-        return mb_substr($clean, 0, Limits::ORIGINAL_NAME);
+    /** The name with separators and control characters removed and UTF-8 scrubbed, not truncated. */
+    private static function cleanName(string $name): string
+    {
+        return preg_replace('#[/\\\\\p{Cc}]#u', '', mb_scrub($name, 'UTF-8')) ?? '';
     }
 
     /**
