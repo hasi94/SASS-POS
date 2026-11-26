@@ -72,19 +72,29 @@ final class TemplateInput
             throw NotificationRefused::because(NotificationRefusal::ChannelNotSupported, 'The channel is not supported yet.', 'channel');
         }
 
-        $locale = $body['locale'] ?? null;
-
-        if (! is_string($locale) || preg_match(self::LOCALE, $locale) !== 1) {
-            throw NotificationRefused::validation('locale', 'The locale must look like "en" or "en-GB".');
-        }
-
         return new TemplateDraft(
             $key,
             $channel,
-            $locale,
+            self::locale($body['locale'] ?? null),
             array_key_exists('is_active', $body) ? Input::flag($body['is_active'], 'is_active') : true,
             self::content($channel, $body['subject'] ?? null, $body['body'] ?? null, $body['variables'] ?? null),
         );
+    }
+
+    /**
+     * A locale: `en` or `en-GB`, exactly (AC-28). Also the strict parser the
+     * template list filter uses, so a value refused on a create is refused
+     * there too.
+     *
+     * @throws NotificationRefused
+     */
+    public static function locale(mixed $value): string
+    {
+        if (! is_string($value) || preg_match(self::LOCALE, $value) !== 1) {
+            throw NotificationRefused::validation('locale', 'The locale must look like "en" or "en-GB".');
+        }
+
+        return $value;
     }
 
     /**

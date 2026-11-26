@@ -2,7 +2,10 @@
 
 namespace Flexipos\Notifications\Tests\Support;
 
+use Flexipos\Access\Registry\PermissionRegistry;
+use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Notifications\NotificationsServiceProvider;
+use Flexipos\Notifications\Registry\NotificationsPermissions;
 use Flexipos\Notifications\Support\NotificationsSettings;
 use LogicException;
 use Tests\TestCase;
@@ -119,4 +122,38 @@ it('refuses a back-off cap below its base and a largest page below the default p
 
     expect(fn () => app(NotificationsSettings::class)->all())
         ->toThrow(LogicException::class, '[notifications.max_page_size]');
+});
+
+it('declares exactly the ten permission keys, none branch-scoped, all in the notifications module (AC-104)', function () {
+    $declarations = NotificationsPermissions::declarations();
+    $keys = array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations);
+
+    expect($keys)->toBe([
+        'notifications.channels.view',
+        'notifications.channels.manage',
+        'notifications.templates.view',
+        'notifications.templates.manage',
+        'notifications.deliveries.view',
+        'notifications.deliveries.view_content',
+        'notifications.deliveries.retry',
+        'notifications.consents.view',
+        'notifications.consents.manage',
+        'notifications.inbox.read',
+    ])->and(NotificationsPermissions::KEYS)->toBe($keys);
+
+    foreach ($declarations as $declaration) {
+        expect($declaration->module)->toBe('notifications')
+            ->and($declaration->isBranchScoped)->toBeFalse();
+    }
+});
+
+it('is found by the permission registry sweep through the booted provider', function () {
+    /** @var PermissionRegistry $registry */
+    $registry = app(PermissionRegistry::class);
+
+    $keys = NotificationsPermissions::KEYS;
+    sort($keys);
+
+    expect($registry->providerNames())->toContain(NotificationsServiceProvider::class)
+        ->and($registry->keysByProvider()[NotificationsServiceProvider::class])->toBe($keys);
 });

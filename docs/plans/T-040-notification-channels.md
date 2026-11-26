@@ -554,7 +554,7 @@ These rules carry over from T-032 §6:
 
 #### Chunk C: secrets, drivers, configs, templates and consents on the database
 
-- [ ] **Step 9: permissions, `Authorize`, audit registry, authorization matrix.**
+- [x] **Step 9: permissions, `Authorize`, audit registry, authorization matrix.**
   - Files: `src/Registry/NotificationsPermissions.php` (ten keys, declared by the provider), `src/Registry/NotificationsAuditActions.php` (empty `ALL` now; it grows with each slice to **twelve** by step 17), `src/Support/Authorize.php`, `tests/Support/NotificationsSeed.php` (one employee per key, plus one with none).
   - **`NotificationsAuthorizationMatrixTest`** is one dataset, grown by every later slice:
     - without the key the slice is `not_permitted`, and a query listener proves **no** notification-table statement ran;
@@ -564,7 +564,7 @@ These rules carry over from T-032 §6:
   - **Mutation N9:** move `Authorize` after the target read, making "no statement ran" go red.
   - **Targeted tests:** `N/Security/NotificationsAuthorizationMatrixTest.php`, `N/Support/NotificationsProviderTest.php` (ten keys, none branch-scoped).
   - *(AC-104.)*
-- [ ] **Step 10: `CredentialVault`, `LogDriver`, `NullDriver`, `DriverRegistry`.**
+- [x] **Step 10: `CredentialVault`, `LogDriver`, `NullDriver`, `DriverRegistry`.**
   - Tests set `config(['app.key' => 'base64:'.base64_encode(random_bytes(32))])` and `app()->forgetInstance('encrypter')` in `beforeEach` (the `PluginSettingsStoreTest` shape). They **never** read `.env`.
   - **AC-19:** seal the sentinel `SANDBOX-T040-NOT-A-SECRET-…`; the stored string lacks it; `open` round-trips.
   - **AC-21:**
@@ -580,7 +580,7 @@ These rules carry over from T-032 §6:
   - **Mutation N10:** log the unmasked address, which makes the AC-8 row go red.
   - **Targeted tests:** `N/Channels/NotificationsCredentialVaultTest.php`, `N/Drivers/NotificationsLogDriverTest.php`, `N/Drivers/NotificationsNullDriverTest.php`, `N/Drivers/NotificationsDriverRegistryTest.php`.
   - *(AC-6 to AC-10, AC-19, AC-21 vault half, AC-112 vault half.)*
-- [ ] **Step 11: the channel config slices** (`Create`, `Update`, `Activate`, `Deactivate`, `Delete`, `List`, `Get`).
+- [x] **Step 11: the channel config slices** (`Create`, `Update`, `Activate`, `Deactivate`, `Delete`, `List`, `Get`).
   - **AC-12:** defaults (inactive, `sent_today` 0); a duplicate (channel, provider) is `channel_config_exists` naming the first.
   - **AC-113:** a create for `in_app` is `channel_not_configurable`, nothing written.
   - **AC-17 on the stand-in:**
@@ -598,7 +598,7 @@ These rules carry over from T-032 §6:
   - **Mutation N11:** put `credentials` into the audit `after`, which makes the scan in step 18 go red (that proves the scan).
   - **Targeted tests:** `N/Features/{CreateChannelConfig,UpdateChannelConfig,ActivateChannelConfig,DeactivateChannelConfig,DeleteChannelConfig,ListChannelConfigs,GetChannelConfig}/<X>Test.php`, `N/Security/NotificationsAuthorizationMatrixTest.php`, `packages/access/tests/Support/AuditCatalogueTest.php`.
   - *(AC-12 to AC-23, AC-25, AC-103 channel actions, AC-112, AC-113, AC-118 configs.)*
-- [ ] **Step 12: the template slices** (`Create`, `Update`, `Activate`, `Deactivate`, `List`, `Get`).
+- [x] **Step 12: the template slices** (`Create`, `Update`, `Activate`, `Deactivate`, `List`, `Get`).
   - **AC-26:** `plugin_name` is null; `is_active` defaults to `true`; a duplicate is `template_exists` naming the id.
   - **AC-35:** stored-plus-supplied re-validation. For example, updating `variables` to drop a used name gives `undeclared_variable`.
   - **AC-36 and AC-118:** deactivate twice gives `already_inactive`; reactivate is allowed; `already_active` applies too; an update naming `is_active` is `not_updatable_here`.
@@ -606,7 +606,7 @@ These rules carry over from T-032 §6:
   - **AC-38:** no delete operation exists. A reflection test over `Features/` finds no `Delete*Template*`.
   - **Targeted tests:** `N/Features/{CreateTemplate,UpdateTemplate,ActivateTemplate,DeactivateTemplate,ListTemplates,GetTemplate}/<X>Test.php`, `N/Security/NotificationsAuthorizationMatrixTest.php`.
   - *(AC-26 to AC-38, AC-103 template actions, AC-118 templates.)*
-- [ ] **Step 13: `ContractCustomerContacts` (customers) and the consent slices** (`RecordConsent`, `ListConsents`).
+- [x] **Step 13: `ContractCustomerContacts` (customers) and the consent slices** (`RecordConsent`, `ListConsents`).
   - **Files (customers, AC-115):** `packages/customers/src/Customers/ContractCustomerContacts.php`; `packages/customers/src/CustomersServiceProvider.php` gains `$this->app->singleton(CustomerContacts::class, ContractCustomerContacts::class)` beside lines 35 to 36, and its class docblock gains one line naming the third binding. No other customers file changes.
   - **Contacts (`ContractCustomerContactsTest`):** live, merged (soft-deleted with `merged_into_id`), soft-deleted without merge, blocked, and unknown ids each give the right snapshot (unknown gives null); email and phone are returned as stored (null stays null); the container resolves `CustomerContacts` to the class. The customers package suite still passes unchanged.
   - **AC-61:**
