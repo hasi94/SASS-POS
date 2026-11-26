@@ -11,6 +11,7 @@ use Flexipos\Contracts\Notifications\NotificationRefused;
 use Flexipos\Notifications\Support\Fields;
 use Flexipos\Notifications\Support\Input;
 use Flexipos\Notifications\Support\Limits;
+use SensitiveParameter;
 
 /**
  * Pure parsing of a channel-config create or update body (T-040 plan step 5;
@@ -38,15 +39,15 @@ final class ChannelConfigInput
     /** A bound on one stored credential value; the spec names none, and the column is TEXT. */
     public const CREDENTIAL_MAX_VALUE = 2000;
 
-    /** A settings key containing any of these, in any case, names a secret (AC-16). */
-    private const SECRET_WORDS = '/secret|password|token|key|credential/i';
+    /** A settings key containing any of these, in any case, names a secret (AC-16, widened by review S-4: pass, pwd, auth, bearer, sid, api). A heuristic: it also refuses an innocent key such as `capital` or `inside`. */
+    private const SECRET_WORDS = '/secret|password|token|key|credential|pass|pwd|auth|bearer|sid|api/i';
 
     /**
      * @param  array<array-key, mixed>  $body
      *
      * @throws NotificationRefused
      */
-    public static function create(array $body): ChannelConfigDraft
+    public static function create(#[SensitiveParameter] array $body): ChannelConfigDraft
     {
         Fields::only($body, self::CREATE_FIELDS);
 
@@ -94,7 +95,7 @@ final class ChannelConfigInput
      *
      * @throws NotificationRefused
      */
-    public static function update(array $body, Channel $channel): ChannelConfigPatch
+    public static function update(#[SensitiveParameter] array $body, Channel $channel): ChannelConfigPatch
     {
         if ($body === []) {
             throw NotificationRefused::because(NotificationRefusal::Validation, 'The update names no field.');
@@ -250,7 +251,7 @@ final class ChannelConfigInput
      * @throws NotificationRefused credentials_not_supported, credential_field_unknown,
      *                             credential_field_missing, validation
      */
-    public static function credentials(mixed $value, array $declared): array
+    public static function credentials(#[SensitiveParameter] mixed $value, array $declared): array
     {
         if ($declared === []) {
             throw NotificationRefused::because(
@@ -271,11 +272,13 @@ final class ChannelConfigInput
         ));
 
         if ($unknown !== []) {
+            // The caller's key names are never echoed: a secret pasted as a key would
+            // reach the response and the logs. The count and the declared names are enough.
             throw NotificationRefused::because(
                 NotificationRefusal::CredentialFieldUnknown,
-                'These credential fields are not declared by the provider: '.implode(', ', $unknown).'.',
+                count($unknown).' credential field(s) are not declared by the provider; the declared fields are: '.implode(', ', $names).'.',
                 'credentials',
-                ['fields' => $unknown],
+                ['count' => count($unknown), 'declared' => $names],
             );
         }
 

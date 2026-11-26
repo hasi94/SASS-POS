@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Channels;
 
+use SensitiveParameter;
+
 /**
  * A parsed update body for a channel config (T-040 plan step 5, AC-22).
  *
@@ -22,6 +24,6 @@ final readonly class ChannelConfigPatch
     public function __construct(
         public array $changes,
         public bool $credentialsGiven,
-        public mixed $credentials,
+        #[SensitiveParameter] public mixed $credentials,
     ) {}
 }

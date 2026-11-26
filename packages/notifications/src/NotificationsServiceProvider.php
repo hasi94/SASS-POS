@@ -61,7 +61,9 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
 
     /**
      * The sweep that wakes retries, deferrals and lost events (T-040 AC-59):
-     * every minute, without overlapping a run that is still going. **No
+     * every minute, without overlapping a run that is still going. The overlap
+     * lock expires after 10 minutes, not the 24-hour default, so a run killed
+     * mid-way cannot silence the sweep for a day. **No
      * scheduler runs in production yet (FP-319)**, so this inherits that: until
      * one does, it fires only in tests and when the command is run by hand.
      */
@@ -73,7 +75,7 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
 
             $schedule->command(DispatchDueDeliveriesCommand::class)
                 ->everyMinute()
-                ->withoutOverlapping();
+                ->withoutOverlapping(10);
         });
     }
 

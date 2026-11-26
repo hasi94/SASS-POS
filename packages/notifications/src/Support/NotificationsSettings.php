@@ -70,6 +70,30 @@ final class NotificationsSettings
     }
 
     /**
+     * The three values one delivery attempt needs, validated, and no others:
+     * an attempt must not fail on a setting it never reads. The cap is never
+     * below its base, as in {@see self::all()}.
+     *
+     * @return array{max_attempts: int, backoff_base_seconds: int, backoff_cap_seconds: int}
+     *
+     * @throws LogicException
+     */
+    public function retryLimits(): array
+    {
+        $limits = [
+            'max_attempts' => $this->int('max_attempts'),
+            'backoff_base_seconds' => $this->int('backoff_base_seconds'),
+            'backoff_cap_seconds' => $this->int('backoff_cap_seconds'),
+        ];
+
+        if ($limits['backoff_cap_seconds'] < $limits['backoff_base_seconds']) {
+            throw new LogicException('Configuration [notifications.backoff_cap_seconds] must not be below [notifications.backoff_base_seconds].');
+        }
+
+        return $limits;
+    }
+
+    /**
      * Every value, validated, plus the two cross-key rules: the back-off cap
      * is never below its base, and the largest page is never below the
      * default page.

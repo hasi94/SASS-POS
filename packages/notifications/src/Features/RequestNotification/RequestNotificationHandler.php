@@ -45,7 +45,9 @@ use LogicException;
  * 6. the variables, and the render (so the snapshot is taken once, now);
  * 7. an active channel config, for the outbound channels;
  * 8. consent (customers): a `suppressed` row, returned as a receipt;
- * 9. the address (customers): a `failed` row, returned as a receipt;
+ * 9. the address (customers): a `failed` row, returned as a receipt, whether
+ *    it is missing (`recipient_address_missing`) or holds a control character
+ *    (`recipient_address_invalid`, never stored);
  * 10. otherwise one `queued` row and one outbox row, in the same transaction.
  *
  * Steps 1 to 7 refuse with an exception and write nothing; only steps 8 and 9
@@ -69,6 +71,13 @@ use LogicException;
  * finds the winner. The rule therefore relies on the **unique index plus
  * deadlock retry**, not on any row lock taken here. Not verified on a real
  * engine (no engine).
+ *
+ * **The retry exists only when this request opens the outermost transaction.**
+ * When the caller already holds one, this joins it as a savepoint and Laravel
+ * does not retry a nested transaction: a deadlock aborts the caller's whole
+ * transaction, the error reaches the caller (as a `DeadlockException`), and
+ * the caller must retry its own unit of work. The same `idempotency_key`
+ * makes that retry a replay, not a second delivery.
  */
 final class RequestNotificationHandler
 {
@@ -135,6 +144,10 @@ final class RequestNotificationHandler
         $contact = $check->contact;
         $address = $contact === null ? null : RecipientRules::address($contact, $parsed->channel);
 
+        // An address with a control character is never snapshotted (review S-3).
+        $addressInvalid = $address !== null && RecipientRules::addressIsInvalid($address);
+        $address = $addressInvalid ? null : $address;
+
         $new = new NewDelivery(
             strtoupper((string) Str::ulid()),
             $parsed->channel,
@@ -172,9 +185,10 @@ final class RequestNotificationHandler
 
                 // 9. The address, customers only.
                 if ($address === null) {
-                    $id = $this->writer->createFailed($new, NotificationRefusal::RecipientAddressMissing, $now);
+                    $reason = $addressInvalid ? NotificationRefusal::RecipientAddressInvalid : NotificationRefusal::RecipientAddressMissing;
+                    $id = $this->writer->createFailed($new, $reason, $now);
 
-                    return new DeliveryReceipt($id, DeliveryStatus::Failed, NotificationRefusal::RecipientAddressMissing->value, false);
+                    return new DeliveryReceipt($id, DeliveryStatus::Failed, $reason->value, false);
                 }
             }
 

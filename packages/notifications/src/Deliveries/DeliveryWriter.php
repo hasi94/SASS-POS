@@ -143,6 +143,27 @@ class DeliveryWriter
     }
 
     /**
+     * `queued` to `failed` for a row that can never be attempted: a stored
+     * `channel`, `recipient_type` or `category` this version does not know, or a
+     * driver registry that cannot answer for the pair. Without this the attempt
+     * would throw on every redispatch, forever. No attempt is counted. `$part` is a
+     * fixed word naming what is unreadable, never a stored value, so the stored
+     * `error` carries no address and no credential.
+     *
+     * The state machine is consulted with a fixed channel: the channel only
+     * matters to the move to `delivered`, and this row's own may be the corrupt
+     * value.
+     */
+    public function markCorrupt(object $row, string $part, CarbonImmutable $now): void
+    {
+        $this->move($row, DeliveryStatus::Failed, [
+            'error_code' => NotificationRefusal::DeliveryCorrupt->value,
+            'error' => "The stored {$part} cannot be read.",
+            'updated_at' => self::at($now),
+        ], channel: Channel::Email);
+    }
+
+    /**
      * `queued` to `suppressed`: consent refused at the attempt. Attempts
      * unchanged, driver never called (AC-66).
      */
@@ -254,12 +275,12 @@ class DeliveryWriter
     /**
      * @param  array<string, mixed>  $values
      */
-    private function move(object $row, DeliveryStatus $to, array $values, bool $manualRetry = false): void
+    private function move(object $row, DeliveryStatus $to, array $values, bool $manualRetry = false, ?Channel $channel = null): void
     {
         DeliveryStateMachine::assertMove(
             DeliveryStatus::from((string) $row->status),
             $to,
-            Channel::from((string) $row->channel),
+            $channel ?? Channel::from((string) $row->channel),
             $manualRetry,
         );
 

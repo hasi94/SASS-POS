@@ -92,6 +92,17 @@ it('reads an omitted locale as the default locale, so omitting it and saying en 
         ->and(PayloadHash::of(notificationsHashRequest(['locale' => null])))->not->toBe(PayloadHash::of(notificationsHashRequest(['locale' => 'si'])));
 });
 
+it('reads an omitted in-app priority as the default, so omitting it and saying normal are the same request (AC-56, RULING-1)', function () {
+    expect(PayloadHash::of(notificationsHashRequest(['priority' => null])))->toBe(PayloadHash::of(notificationsHashRequest(['priority' => 'normal'])))
+        ->and(PayloadHash::of(notificationsHashRequest(['priority' => null])))->not->toBe(PayloadHash::of(notificationsHashRequest(['priority' => 'high'])));
+});
+
+it('leaves an omitted priority omitted on a channel that takes none', function () {
+    $omitted = ['channel' => 'email', 'recipientType' => 'customer', 'priority' => null, 'data' => null, 'actionUrl' => null];
+
+    expect(PayloadHash::of(notificationsHashRequest($omitted)))->not->toBe(PayloadHash::of(notificationsHashRequest(['priority' => 'normal'] + $omitted)));
+});
+
 it('tells an empty data object from no data at all', function () {
     expect(PayloadHash::of(notificationsHashRequest(['data' => []])))->not->toBe(PayloadHash::of(notificationsHashRequest(['data' => null])));
 });

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Deliveries;
 
+use Flexipos\Contracts\Notifications\Channel;
 use Flexipos\Contracts\Notifications\NotificationRequest;
+use Flexipos\Contracts\Notifications\Priority;
 
 /**
  * The two digests behind idempotency (T-040 AC-56, D-39, D-43).
@@ -52,7 +54,8 @@ final class PayloadHash
             'channel' => $request->channel,
             'data' => self::canonical($request->data),
             'locale' => $request->locale ?? self::DEFAULT_LOCALE,
-            'priority' => $request->priority,
+            // An omitted priority is the default for an in-app request, as an omitted locale is 'en' (AC-56).
+            'priority' => $request->priority ?? ($request->channel === Channel::InApp->value ? Priority::Normal->value : null),
             'recipient_id' => $request->recipientId,
             'recipient_type' => $request->recipientType,
             'template_key' => $request->templateKey,

@@ -52,3 +52,20 @@ it('never carries the original local part or the middle digits into the mask', f
 it('masks by the last at sign, so a quoted at sign cannot move the domain', function () {
     expect(Masking::address('a@b@example.com'))->toBe('a***@example.com');
 });
+
+it('drops every control character before it masks, so none reaches a log line (S-3)', function (string $address, string $masked) {
+    expect(Masking::address($address))->toBe($masked);
+})->with([
+    'CR LF and an injected header' => ["x@b.test\r\nBcc: z", 'x***@b.testBcc: z'],
+    'NUL' => ["a\0b@example.com", 'a***@example.com'],
+    'DEL' => ["a@example.com\x7F", 'a***@example.com'],
+    'a C1 control' => ["a@exa\u{0085}mple.com", 'a***@example.com'],
+    'a leading line break' => ["\nalice@example.com", 'a***@example.com'],
+    'a phone with a tab' => ["+9477\t1234567", '***67'],
+]);
+
+it('never returns a control character, whatever it is given (S-3)', function () {
+    foreach (["x@b.test\r\nBcc: z", "\x00\x01\x02", "bad\xFF\n@utf.test", "+1 555\r\n0100"] as $input) {
+        expect(preg_match('/[\x00-\x1F\x7F]/', (string) Masking::address($input)))->toBe(0);
+    }
+});

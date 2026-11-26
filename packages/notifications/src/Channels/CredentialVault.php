@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Channels;
 
+use SensitiveParameter;
+
 use Flexipos\Contracts\Notifications\DriverCredentials;
 use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Contracts\Notifications\NotificationRefused;
@@ -61,7 +63,7 @@ final class CredentialVault
      *
      * @throws NotificationRefused encryption_unavailable when no usable key is configured
      */
-    public function seal(array $credentials): string
+    public function seal(#[SensitiveParameter] array $credentials): string
     {
         try {
             return $this->encrypter()->encryptString(json_encode($credentials, JSON_THROW_ON_ERROR));

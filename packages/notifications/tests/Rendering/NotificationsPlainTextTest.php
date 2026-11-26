@@ -66,7 +66,21 @@ it('keeps the neighbours of the removed ranges', function (string $character) {
     'U+2065' => ["\u{2065}"],
     'U+206A' => ["\u{206A}"],
     'U+00A0' => ["\u{00A0}"],
-    'U+200F, the right-to-left mark' => ["\u{200F}"],
+    'U+2010, a hyphen' => ["\u{2010}"],
+    'U+061B, the Arabic semicolon' => ["\u{061B}"],
+    'U+FEFE' => ["\u{FEFE}"],
+]);
+
+it('removes every zero-width character, direction mark and byte-order mark (S-2)', function (string $character) {
+    expect(PlainText::clean("a{$character}b"))->toBe('ab');
+})->with([
+    'U+200B' => ["\u{200B}"],
+    'U+200C' => ["\u{200C}"],
+    'U+200D' => ["\u{200D}"],
+    'U+200E' => ["\u{200E}"],
+    'U+200F' => ["\u{200F}"],
+    'U+061C' => ["\u{061C}"],
+    'U+FEFF' => ["\u{FEFF}"],
 ]);
 
 it('does not escape anything: an ampersand and angle brackets stay as they are', function () {

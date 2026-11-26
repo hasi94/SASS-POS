@@ -10,8 +10,9 @@ namespace Flexipos\Notifications\Rendering;
  *
  * An e-mail address shows its first character, three stars and its domain;
  * anything else is read as a phone number and shows three stars and its last
- * two digits. Null stays null, because "no address" is itself information a
- * reader needs. The middle of an address never survives.
+ * two digits. Control characters are dropped first, so a CR or LF can never
+ * reach a log line through a mask. Null stays null, because "no address" is
+ * itself information a reader needs. The middle of an address never survives.
  */
 final class Masking
 {
@@ -20,6 +21,10 @@ final class Masking
         if ($address === null) {
             return null;
         }
+
+        // The byte pass takes C0 and DEL whatever the encoding; the Unicode pass takes C1 too.
+        $address = preg_replace('/[\x00-\x1F\x7F]/', '', $address) ?? '';
+        $address = preg_replace('/\p{Cc}/u', '', $address) ?? $address;
 
         $at = strrpos($address, '@');
 

@@ -17,6 +17,7 @@ use Flexipos\Notifications\Features\AttemptDelivery\AttemptDeliveryHandler;
 use Flexipos\Notifications\Features\AttemptDelivery\AttemptOutcome;
 use Flexipos\Notifications\Support\TenantConnection;
 use Flexipos\Notifications\Tests\Support\FixtureDriverProvider;
+use Flexipos\Notifications\Tests\Support\FixtureEmailLogDriver;
 use Flexipos\Notifications\Tests\Support\NotificationsSeed;
 use Flexipos\Notifications\Tests\Support\ScriptedDriver;
 use Flexipos\Notifications\Tests\Support\SpyLogger;
@@ -24,6 +25,7 @@ use Flexipos\Notifications\Tests\Support\ThrowingDriver;
 use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Psr\Log\LoggerInterface;
+use LogicException;
 use RuntimeException;
 use Tests\TestCase;
 use TypeError;
@@ -198,7 +200,7 @@ it('sends through the shipped null driver without a trace (AC-6, AC-74)', functi
 
 // -- AC-72: the lock -----------------------------------------------------
 
-it('reads the delivery under a lock before any driver call (AC-72, stand-in half)', function () {
+it('takes the delivery lock, then the config lock, before any driver call (AC-72, stand-in half)', function () {
     attemptConfig();
     ['id' => $id] = attemptQueued();
 
@@ -214,18 +216,36 @@ it('reads the delivery under a lock before any driver call (AC-72, stand-in half
 
         public function forUpdate(int $id): ?object
         {
-            $this->trace->append('lock');
+            $this->trace->append('delivery-lock');
 
             return parent::forUpdate($id);
         }
     });
 
+    app()->instance(ChannelConfigRows::class, new class(app(TenantConnection::class), $trace) extends ChannelConfigRows
+    {
+        /** @param  ArrayObject<int, string>  $trace */
+        public function __construct(TenantConnection $tenant, private readonly ArrayObject $trace)
+        {
+            parent::__construct($tenant);
+        }
+
+        public function activeHolderForUpdate(string $channel, ?string $exceptId = null): ?object
+        {
+            $this->trace->append('config-lock');
+
+            return parent::activeHolderForUpdate($channel, $exceptId);
+        }
+    });
+
+    // The driver appends to the same trace while it runs, so the order is observed.
+    ScriptedDriver::$onSend = static function () use ($trace): void {
+        $trace->append('driver');
+    };
     ScriptedDriver::script(SendResult::accepted('x'));
     attemptRun($id);
 
-    $trace->append('driver-called-'.count(ScriptedDriver::$calls));
-
-    expect($trace->getArrayCopy())->toBe(['lock', 'driver-called-1']);
+    expect($trace->getArrayCopy())->toBe(['delivery-lock', 'config-lock', 'driver']);
 
     // And the lock clause itself, under the engine's grammar (executed on no engine).
     $connection = NotificationsSeed::connection();
@@ -745,4 +765,82 @@ it('keeps the address snapshot within 191 characters, the error within 500 and s
         ->and(attemptRow($failed)['delivered_at'])->toBeNull()
         ->and(attemptRow($sent)['sent_at'])->not->toBeNull()
         ->and(attemptRow($sent)['delivered_at'])->toBeNull();
+});
+
+// -- Review W-1: the settings an attempt reads ----------------------------
+
+it('is not disturbed by an invalid setting the attempt never reads (W-1)', function () {
+    attemptConfig();
+    ['id' => $id] = attemptQueued();
+
+    config(['notifications.retention_days' => 0, 'notifications.page_size' => 'x', 'notifications.max_page_size' => 1]);
+    ScriptedDriver::script(SendResult::transient('e1', 'try again'));
+
+    expect(attemptRun($id))->toBe(AttemptOutcome::RetryScheduled)
+        ->and(attemptRow($id))->toMatchArray(['status' => 'queued', 'attempts' => 1, 'error_code' => 'e1'])
+        ->and(ScriptedDriver::$calls)->toHaveCount(1);
+});
+
+it('refuses an attempt on an invalid needed setting before the driver is called (W-1)', function (string $key, mixed $value) {
+    attemptConfig();
+    ['id' => $id] = attemptQueued();
+
+    config(['notifications.'.$key => $value]);
+
+    expect(fn () => attemptRun($id))->toThrow(LogicException::class, 'notifications.');
+
+    expect(ScriptedDriver::$calls)->toBe([])
+        ->and(attemptRow($id))->toMatchArray(['status' => 'queued', 'attempts' => 0]);
+})->with([
+    'max attempts out of range' => ['max_attempts', 0],
+    'back-off base not a number' => ['backoff_base_seconds', 'soon'],
+    'back-off cap below its base' => ['backoff_cap_seconds', 1],
+]);
+
+// -- Review W-2: a row that can never succeed ------------------------------
+
+it('fails a row with an unreadable stored value for good and counts no attempt (W-2)', function (array $stored, string $part) {
+    attemptConfig();
+    ['id' => $id] = attemptQueued($stored);
+
+    expect(attemptRun($id))->toBe(AttemptOutcome::Failed);
+
+    $row = attemptRow($id);
+
+    expect($row)->toMatchArray(['status' => 'failed', 'attempts' => 0, 'error_code' => 'delivery_corrupt', 'error' => "The stored {$part} cannot be read."])
+        ->and($row['provider'])->toBeNull()
+        ->and(ScriptedDriver::$calls)->toBe([]);
+
+    // Failed is not due again, so the dispatcher never emits it twice.
+    expect(attemptRun($id))->toBe(AttemptOutcome::NotDue);
+})->with([
+    'channel' => [['channel' => 'carrier_pigeon'], 'channel'],
+    'recipient type' => [['recipient_type' => 'robot'], 'recipient type'],
+    'category' => [['category' => 'gossip'], 'category'],
+]);
+
+it('fails every row of a channel whose driver registry holds a duplicate pair, naming no address (W-2)', function () {
+    attemptConfig('log', ['credentials' => null, 'from_address' => null]);
+    ['id' => $id] = attemptQueued();
+
+    // The fixture declares the shipped e-mail log pair a second time.
+    FixtureDriverProvider::declaring(app(), [FixtureEmailLogDriver::class]);
+
+    expect(attemptRun($id))->toBe(AttemptOutcome::Failed)
+        ->and(attemptRow($id))->toMatchArray(['status' => 'failed', 'attempts' => 0, 'error_code' => 'delivery_corrupt', 'error' => 'The stored driver registry entry cannot be read.'])
+        ->and(ScriptedDriver::$calls)->toBe([]);
+
+    expect(json_encode(attemptRow($id)))->not->toContain(ATTEMPT_SENTINEL);
+});
+
+// -- Review S-5: an unknown stored consent status fails closed ---------------
+
+it('suppresses at the attempt when the stored consent status is one this version does not know (S-5)', function () {
+    attemptConfig();
+    ['id' => $id, 'customer' => $customer] = attemptQueued();
+    NotificationsSeed::consent($customer, 'email', 'transactional', 'paused', NotificationsSeed::employee('recorder'));
+
+    expect(attemptRun($id))->toBe(AttemptOutcome::Suppressed)
+        ->and(attemptRow($id))->toMatchArray(['status' => 'suppressed', 'error_code' => 'consent_opted_out', 'attempts' => 0])
+        ->and(ScriptedDriver::$calls)->toBe([]);
 });

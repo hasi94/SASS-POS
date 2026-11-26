@@ -41,6 +41,13 @@ it('boots the notifications provider after the sales provider, last in the list'
     expect(end($providers))->toBe(NotificationsServiceProvider::class);
 });
 
+it('runs the application in UTC, which every stored due time assumes (S-6)', function () {
+    // `next_attempt_at`, `dispatched_at` and the daily-limit date are written and compared
+    // as UTC wall-clock text: a different application timezone would shift them silently.
+    expect(config('app.timezone'))->toBe('UTC')
+        ->and(date_default_timezone_get())->toBe('UTC');
+});
+
 it('ships every number at the documented default and inside its own range', function () {
     $shipped = [
         'max_attempts' => 5,

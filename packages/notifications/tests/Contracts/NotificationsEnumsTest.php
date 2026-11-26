@@ -99,10 +99,10 @@ function notificationsSpecReasonCodes(): array
         // Recipients and consent.
         'recipient_type_unsupported', 'channel_not_supported_for_recipient', 'category_not_allowed_for_recipient',
         'recipient_not_found', 'recipient_merged', 'recipient_inactive', 'recipient_not_eligible',
-        'recipient_address_missing', 'consent_missing', 'consent_opted_out',
+        'recipient_address_missing', 'recipient_address_invalid', 'consent_missing', 'consent_opted_out',
         // Delivery lifecycle.
         'invalid_transition', 'delivery_not_found', 'delivery_expired', 'driver_not_registered',
-        'driver_error', 'max_attempts_exceeded', 'expired',
+        'driver_error', 'max_attempts_exceeded', 'delivery_corrupt', 'expired',
     ];
 }
 

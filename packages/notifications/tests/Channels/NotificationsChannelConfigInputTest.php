@@ -6,9 +6,16 @@ use Flexipos\Contracts\Notifications\Channel;
 use Flexipos\Contracts\Notifications\CredentialField;
 use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Contracts\Notifications\NotificationRefused;
+use Flexipos\Notifications\Channels\ChannelConfigDraft;
 use Flexipos\Notifications\Channels\ChannelConfigInput;
+use Flexipos\Notifications\Channels\ChannelConfigPatch;
+use Flexipos\Notifications\Channels\CredentialVault;
 use Flexipos\Notifications\Channels\ProviderPolicy;
+use Flexipos\Notifications\Features\CreateChannelConfig\CreateChannelConfig;
+use Flexipos\Notifications\Features\UpdateChannelConfig\UpdateChannelConfig;
+use ReflectionMethod;
 use RuntimeException;
+use SensitiveParameter;
 
 /*
 |--------------------------------------------------------------------------
@@ -263,7 +270,17 @@ it('refuses a settings key that names a secret, in any case, as secret_in_settin
     'credential' => ['credential'],
     'monkey' => ['monkey'],
     'a secret' => ['client_secret'],
+    'pass' => ['smtp_pass'],
+    'pwd' => ['DB_PWD'],
+    'auth' => ['oauth_url'],
+    'bearer' => ['Bearer'],
+    'sid' => ['account_sid'],
+    'api' => ['apiUser'],
 ]);
+
+it('still lets the settings keys the spec and the fixtures use through the widened word list (S-4)', function () {
+    expect(ChannelConfigInput::settings(['region' => 'eu', 'retries' => 3, 'dry_run' => true, 'reply_to' => 'a', 'timeout_seconds' => 5, 'sender_name' => 'x']))->toHaveCount(6);
+});
 
 it('lets an ordinary settings key through', function () {
     expect(ChannelConfigInput::settings(['region' => 'eu']))->toBe(['region' => 'eu']);
@@ -291,14 +308,18 @@ it('accepts the declared credential field of the log driver', function () {
     expect(ChannelConfigInput::credentials(['sandbox_token' => 'FAKE'], notificationsLogFields()))->toBe(['sandbox_token' => 'FAKE']);
 });
 
-it('refuses an undeclared credential key, naming every one', function () {
+it('refuses an undeclared credential key, reporting the count and the declared names only (W-7)', function () {
+    $sentinel = 'SANDBOX-T040-PASTED-AS-A-KEY-NOT-A-SECRET';
     $refused = notificationsConfigRefusalOf(
-        fn () => ChannelConfigInput::credentials(['sandbox_token' => 'FAKE', 'x' => '1', 'y' => '2'], notificationsLogFields()),
+        fn () => ChannelConfigInput::credentials(['sandbox_token' => 'FAKE', $sentinel => '1', 'y' => '2'], notificationsLogFields()),
     );
 
     expect($refused->reason)->toBe(NotificationRefusal::CredentialFieldUnknown)
         ->and($refused->field)->toBe('credentials')
-        ->and($refused->context)->toBe(['fields' => ['x', 'y']]);
+        ->and($refused->context)->toBe(['count' => 2, 'declared' => ['sandbox_token']])
+        ->and($refused->getMessage())->toContain('2 credential field(s)')->toContain('sandbox_token')
+        ->and($refused->getMessage())->not->toContain($sentinel)
+        ->and(json_encode($refused->context))->not->toContain($sentinel);
 });
 
 it('refuses a missing required credential field, naming it', function () {
@@ -399,3 +420,27 @@ it('hands a create body credentials back raw, to be checked against the driver f
         ->and($draft->credentials)->toBe(['sandbox_token' => 'x'])
         ->and($none->hasCredentials)->toBeFalse();
 });
+
+// ---- plaintext credentials stay out of stack traces (review S-1) -------------
+
+it('marks every parameter that can hold a plaintext credential as sensitive', function (string $class, string $method, string $parameter) {
+    $found = null;
+
+    foreach ((new ReflectionMethod($class, $method))->getParameters() as $candidate) {
+        if ($candidate->getName() === $parameter) {
+            $found = $candidate;
+        }
+    }
+
+    expect($found)->not->toBeNull()
+        ->and($found?->getAttributes(SensitiveParameter::class))->toHaveCount(1);
+})->with([
+    'the vault seal' => [CredentialVault::class, 'seal', 'credentials'],
+    'the credentials check' => [ChannelConfigInput::class, 'credentials', 'value'],
+    'the create body' => [ChannelConfigInput::class, 'create', 'body'],
+    'the update body' => [ChannelConfigInput::class, 'update', 'body'],
+    'the create draft' => [ChannelConfigDraft::class, '__construct', 'credentials'],
+    'the update patch' => [ChannelConfigPatch::class, '__construct', 'credentials'],
+    'the create command' => [CreateChannelConfig::class, '__construct', 'fields'],
+    'the update command' => [UpdateChannelConfig::class, '__construct', 'fields'],
+]);

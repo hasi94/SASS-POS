@@ -69,6 +69,7 @@ enum NotificationRefusal: string
     case RecipientInactive = 'recipient_inactive';
     case RecipientNotEligible = 'recipient_not_eligible';
     case RecipientAddressMissing = 'recipient_address_missing';
+    case RecipientAddressInvalid = 'recipient_address_invalid';
     case ConsentMissing = 'consent_missing';
     case ConsentOptedOut = 'consent_opted_out';
 
@@ -79,5 +80,6 @@ enum NotificationRefusal: string
     case DriverNotRegistered = 'driver_not_registered';
     case DriverError = 'driver_error';
     case MaxAttemptsExceeded = 'max_attempts_exceeded';
+    case DeliveryCorrupt = 'delivery_corrupt';
     case Expired = 'expired';
 }

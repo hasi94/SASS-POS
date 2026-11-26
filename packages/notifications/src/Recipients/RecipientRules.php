@@ -120,4 +120,15 @@ final class RecipientRules
 
         return $address === null || trim($address) === '' ? null : $address;
     }
+
+    /**
+     * Whether an address is unusable as a snapshot: it holds a control character
+     * (CR, LF, NUL, DEL, any \p{Cc}) or is not valid UTF-8. Such an address
+     * could add a header or a line downstream, so it is never stored (review
+     * S-3); the request is recorded `failed` with `recipient_address_invalid`.
+     */
+    public static function addressIsInvalid(string $address): bool
+    {
+        return preg_match('/\p{Cc}/u', $address) !== 0;
+    }
 }

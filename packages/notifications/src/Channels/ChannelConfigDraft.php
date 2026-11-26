@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Channels;
 
+use SensitiveParameter;
+
 use Flexipos\Contracts\Notifications\Channel;
 
 /**
@@ -28,6 +30,6 @@ final readonly class ChannelConfigDraft
         public bool $isActive,
         public ?int $dailyLimit,
         public bool $hasCredentials,
-        public mixed $credentials,
+        #[SensitiveParameter] public mixed $credentials,
     ) {}
 }

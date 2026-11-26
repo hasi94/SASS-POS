@@ -33,8 +33,12 @@ final class ScriptedDriver implements ChannelDriver
     /** @var list<array{message: OutboundMessage, credentials: DriverCredentials}> */
     public static array $calls = [];
 
+    /** Called at the start of every send, so a test can trace the order of events. */
+    public static ?\Closure $onSend = null;
+
     public static function reset(): void
     {
+        self::$onSend = null;
         self::$queue = [];
         self::$calls = [];
     }
@@ -66,6 +70,10 @@ final class ScriptedDriver implements ChannelDriver
 
     public function send(OutboundMessage $message, DriverCredentials $credentials): SendResult
     {
+        if (self::$onSend !== null) {
+            (self::$onSend)();
+        }
+
         self::$calls[] = ['message' => $message, 'credentials' => $credentials];
 
         $next = array_shift(self::$queue);

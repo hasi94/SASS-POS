@@ -289,7 +289,7 @@ it('fails to start, naming the key, for a redispatch window outside 1 to 86,400 
         ->and(Artisan::output())->toContain('notifications.redispatch_after_seconds');
 })->with([[0], [86401]]);
 
-it('schedules the command every minute, without overlapping (AC-59)', function () {
+it('schedules the command every minute, without overlapping, the lock expiring after 10 minutes (AC-59, W-4)', function () {
     $events = array_values(array_filter(
         app(Schedule::class)->events(),
         static fn ($event): bool => str_contains((string) $event->command, 'notifications:dispatch-due'),
@@ -297,5 +297,6 @@ it('schedules the command every minute, without overlapping (AC-59)', function (
 
     expect($events)->toHaveCount(1)
         ->and($events[0]->expression)->toBe('* * * * *')
-        ->and($events[0]->withoutOverlapping)->toBeTrue();
+        ->and($events[0]->withoutOverlapping)->toBeTrue()
+        ->and($events[0]->expiresAt)->toBe(10);
 });

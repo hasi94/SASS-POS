@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Tests\Features\RequestNotification;
 
+use ArrayObject;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Contracts\Notifications\DeliveryReceipt;
 use Flexipos\Contracts\Notifications\DeliveryStatus;
@@ -17,6 +18,9 @@ use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
 use Flexipos\Notifications\Support\TenantConnection;
 use Flexipos\Notifications\Tests\Support\NotificationsRefusals;
 use Flexipos\Notifications\Tests\Support\NotificationsSeed;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\QueryException;
+use PDOException;
 use ReflectionClass;
 use Tests\TestCase;
 use TypeError;
@@ -879,3 +883,139 @@ it('lets the first failing step of the fixed order decide, and fixes the kind of
         ->and(requestCounts()[0])->toBe($before[0] + 1)
         ->and(requestCounts()[1])->toBe($before[1]);
 })->with(array_keys(requestOrderCases()));
+
+// -- Review W-3: the deadlock retry belongs to the outermost transaction ----
+
+/**
+ * A request whose idempotency pre-check throws a deadlock-class error on its
+ * first call, and answers normally afterwards. Returns the call counter.
+ *
+ * @return ArrayObject<string, int>
+ */
+function requestDeadlockOnce(): ArrayObject
+{
+    $counter = new ArrayObject(['calls' => 0]);
+
+    app()->instance(DeliveryRows::class, new class(app(TenantConnection::class), $counter) extends DeliveryRows
+    {
+        /** @param  ArrayObject<string, int>  $counter */
+        public function __construct(TenantConnection $tenant, private readonly ArrayObject $counter)
+        {
+            parent::__construct($tenant);
+        }
+
+        public function byKeyHashUnlocked(string $hash): ?object
+        {
+            $this->counter['calls']++;
+
+            if ($this->counter['calls'] === 1) {
+                throw new QueryException('tenant', 'select 1', [], new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction'));
+            }
+
+            return parent::byKeyHashUnlocked($hash);
+        }
+    });
+
+    return $counter;
+}
+
+it('retries a deadlock once when the request opens the transaction itself (W-3)', function () {
+    $world = requestWorld();
+    $counter = requestDeadlockOnce();
+
+    $receipt = requestSend(requestFor($world['customer']));
+
+    expect($receipt->deliveryId)->toBeGreaterThan(0)
+        ->and($counter['calls'])->toBe(2)
+        ->and(requestCounts())->toBe([1, 1]);
+});
+
+it('does not retry a deadlock when the caller already holds a transaction: it propagates (W-3)', function () {
+    $world = requestWorld();
+    $counter = requestDeadlockOnce();
+    $connection = NotificationsSeed::connection();
+
+    $connection->beginTransaction();
+
+    try {
+        expect(fn () => requestSend(requestFor($world['customer'])))->toThrow(DeadlockException::class);
+
+        // One attempt only: the retry loop is the outermost transaction's, and that is the caller's.
+        expect($counter['calls'])->toBe(1);
+    } finally {
+        $connection->rollBack();
+    }
+
+    expect(requestCounts())->toBe([0, 0]);
+
+    // What this does not prove: SQLite never deadlocks, so nothing here shows
+    // that the engine aborts the caller's whole transaction. It pins only that
+    // the retry is not attempted, so the exception reaches the caller.
+});
+
+// -- Review S-3: an address with a control character is never snapshotted ----
+
+it('records an address holding a control character as failed recipient_address_invalid and stores no address (S-3)', function (string $channel, string $address) {
+    $column = $channel === 'email' ? 'email' : 'phone';
+    $world = requestWorld([$column => $address]);
+
+    if ($channel !== 'email') {
+        NotificationsSeed::template('order.receipt', $channel, 'en');
+        NotificationsSeed::config($channel, 'log', ['is_active' => true]);
+    }
+
+    $receipt = requestSend(requestFor($world['customer'], ['channel' => $channel]));
+
+    $row = (array) NotificationsSeed::connection()->table('deliveries')->where('id', $receipt->deliveryId)->first();
+
+    expect($receipt->status)->toBe(DeliveryStatus::Failed)
+        ->and($receipt->errorCode)->toBe('recipient_address_invalid')
+        ->and($row['status'])->toBe('failed')
+        ->and($row['error_code'])->toBe('recipient_address_invalid')
+        ->and($row['recipient'])->toBeNull()
+        ->and($row['attempts'])->toBe(0)
+        ->and($row['next_attempt_at'])->toBeNull()
+        ->and(requestCounts())->toBe([1, 0])
+        ->and(json_encode($row))->not->toContain('Bcc');
+})->with([
+    'CR LF injected header' => ['email', "x@b.test\r\nBcc: z"],
+    'LF only' => ['email', "x@b.test\nBcc: z"],
+    'NUL' => ['email', "x@b.test\0"],
+    'DEL' => ['email', "x@b.test\x7F"],
+    'a C1 control' => ['email', "x@b.test\u{0085}"],
+    'a phone with a tab' => ['sms', "+1555\t0100"],
+]);
+
+it('still queues an ordinary address next to one that is refused (S-3)', function () {
+    $world = requestWorld(['email' => 'jane@example.test']);
+
+    expect(requestSend(requestFor($world['customer']))->status)->toBe(DeliveryStatus::Queued);
+});
+
+// -- Review S-5: an unknown stored consent status fails closed ---------------
+
+it('treats a stored consent status this version does not know as an opt-out at the request (S-5)', function () {
+    $world = requestWorld();
+    NotificationsSeed::consent($world['customer'], 'email', 'transactional', 'paused', $world['recorder']);
+
+    $receipt = requestSend(requestFor($world['customer']));
+
+    expect($receipt->status)->toBe(DeliveryStatus::Suppressed)
+        ->and($receipt->errorCode)->toBe('consent_opted_out');
+});
+
+// -- Review RULING-1: an omitted in-app priority hashes as the default -------
+
+it('answers an in-app replay that names the default priority with the same delivery (AC-56, RULING-1)', function () {
+    ['request' => $omitted] = requestInApp(['idempotencyKey' => 'prio-1']);
+
+    $first = requestSend($omitted);
+    $again = requestSend(requestFor($omitted->recipientId, [
+        'templateKey' => 'alert.note', 'channel' => 'in_app', 'recipientType' => 'employee', 'category' => 'system',
+        'variables' => ['name' => 'Ann'], 'idempotencyKey' => 'prio-1', 'priority' => 'normal',
+    ]));
+
+    expect($again->deliveryId)->toBe($first->deliveryId)
+        ->and($again->replayed)->toBeTrue()
+        ->and(requestCounts())->toBe([1, 1]);
+});

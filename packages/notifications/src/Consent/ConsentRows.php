@@ -69,7 +69,13 @@ class ConsentRows
             ->where('category', $category)
             ->value('status');
 
-        return is_string($status) ? ConsentStatus::tryFrom($status) : null;
+        if (! is_string($status)) {
+            return null;
+        }
+
+        // A stored status this version does not know fails closed: it is read as an
+        // opt-out, never as "no row" (which a transactional send would pass).
+        return ConsentStatus::tryFrom($status) ?? ConsentStatus::OptedOut;
     }
 
     /**

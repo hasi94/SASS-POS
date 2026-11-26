@@ -30,6 +30,7 @@ use Flexipos\Notifications\Rendering\Masking;
 use Flexipos\Notifications\Support\Limits;
 use Flexipos\Notifications\Support\NotificationsSettings;
 use Flexipos\Notifications\Support\TenantConnection;
+use LogicException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -109,9 +110,26 @@ final class AttemptDeliveryHandler
             return AttemptOutcome::NotDue;
         }
 
-        $channel = Channel::from((string) $row->channel);
-        $type = RecipientType::from((string) $row->recipient_type);
-        $category = Category::from((string) $row->category);
+        // A stored value this version cannot read can never succeed: fail the row
+        // for good (in this same transaction, which commits) instead of throwing on
+        // every redispatch forever.
+        $channel = Channel::tryFrom((string) $row->channel);
+
+        if ($channel === null) {
+            return $this->corrupt($row, 'channel', $now);
+        }
+
+        $type = RecipientType::tryFrom((string) $row->recipient_type);
+
+        if ($type === null) {
+            return $this->corrupt($row, 'recipient type', $now);
+        }
+
+        $category = Category::tryFrom((string) $row->category);
+
+        if ($category === null) {
+            return $this->corrupt($row, 'category', $now);
+        }
 
         // 2a. The recipient, again (AC-73).
         $check = $this->recipients->check($type, (string) $row->recipient_id, $category);
@@ -173,7 +191,12 @@ final class AttemptDeliveryHandler
         }
 
         // 4b. The driver, then the credentials. Neither failure counts an attempt.
-        $driver = $this->drivers->resolve($channel, $provider);
+        try {
+            $driver = $this->drivers->resolve($channel, $provider);
+        } catch (LogicException) {
+            // A duplicate pair, or a declared class that is not a driver: the same on every attempt.
+            return $this->corrupt($row, 'driver registry entry', $now);
+        }
 
         if ($driver === null) {
             $this->writer->markFailed($row, NotificationRefusal::DriverNotRegistered->value, null, false, $provider, $now);
@@ -197,6 +220,11 @@ final class AttemptDeliveryHandler
             return AttemptOutcome::Failed;
         }
 
+        // The retry limits are read, and validated, before the driver runs: a bad
+        // value must refuse the attempt while nothing has been sent, never after
+        // the driver call has rolled back uncounted (the message would go again).
+        $limits = $this->settings->retryLimits();
+
         // 5. The call, inside the lock; any Throwable is a transient failure.
         $message = new OutboundMessage(
             (string) $row->id,
@@ -213,10 +241,13 @@ final class AttemptDeliveryHandler
             $result = SendResult::transient(NotificationRefusal::DriverError->value, $thrown->getMessage());
         }
 
-        return $this->apply($row, $config, $provider, $result, $credentials, $address, $sentToday, $sentDate, $now);
+        return $this->apply($row, $config, $provider, $result, $credentials, $address, $sentToday, $sentDate, $limits, $now);
     }
 
-    private function apply(object $row, object $config, string $provider, SendResult $result, DriverCredentials $credentials, string $address, int $sentToday, ?string $sentDate, CarbonImmutable $now): AttemptOutcome
+    /**
+     * @param  array{max_attempts: int, backoff_base_seconds: int, backoff_cap_seconds: int}  $limits
+     */
+    private function apply(object $row, object $config, string $provider, SendResult $result, DriverCredentials $credentials, string $address, int $sentToday, ?string $sentDate, array $limits, CarbonImmutable $now): AttemptOutcome
     {
         if ($result->outcome === SendOutcome::Accepted) {
             $this->writer->markSent($row, $provider, $result->providerRef === null ? null : $this->safe($result->providerRef, $credentials, $address), $now);
@@ -237,8 +268,6 @@ final class AttemptDeliveryHandler
         }
 
         $attempts = (int) $row->attempts + 1;
-        $limits = $this->settings->all();
-
         if (Backoff::exhausted($attempts, $limits['max_attempts'])) {
             $this->writer->markFailed($row, NotificationRefusal::MaxAttemptsExceeded->value, $code, true, $provider, $now);
 
@@ -255,6 +284,14 @@ final class AttemptDeliveryHandler
         );
 
         return AttemptOutcome::RetryScheduled;
+    }
+
+    private function corrupt(object $row, string $part, CarbonImmutable $now): AttemptOutcome
+    {
+        $this->writer->markCorrupt($row, $part, $now);
+        $this->logger->warning('A delivery holds data this version cannot read; marked failed.', ['delivery_id' => (int) $row->id, 'part' => $part]);
+
+        return AttemptOutcome::Failed;
     }
 
     /**
