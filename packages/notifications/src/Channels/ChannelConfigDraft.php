@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Channels;
 
-use SensitiveParameter;
-
 use Flexipos\Contracts\Notifications\Channel;
+use SensitiveParameter;
 
 /**
  * A parsed create body for a channel config (T-040 plan step 5).

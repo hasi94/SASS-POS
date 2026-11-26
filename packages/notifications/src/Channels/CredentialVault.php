@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Flexipos\Notifications\Channels;
 
-use SensitiveParameter;
-
 use Flexipos\Contracts\Notifications\DriverCredentials;
 use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Contracts\Notifications\NotificationRefused;
@@ -13,6 +11,7 @@ use Flexipos\Notifications\Support\Limits;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use SensitiveParameter;
 use Throwable;
 
 /**
