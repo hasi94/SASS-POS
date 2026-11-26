@@ -227,23 +227,6 @@ it('reports the size and SHA-256 of the bytes it actually wrote (W-3)', function
     });
 });
 
-/**
- * A directory link: a symbolic link, or on Windows a junction, which needs no
- * privilege. False when neither could be made.
- */
-function localDocumentStoreLink(string $target, string $link): bool
-{
-    if (PHP_OS_FAMILY !== 'Windows') {
-        return @symlink($target, $link);
-    }
-
-    $native = static fn (string $path): string => str_replace('/', chr(92), $path);
-
-    exec('cmd /c mklink /J '.escapeshellarg($native($link)).' '.escapeshellarg($native($target)).' 2>&1', $output, $code);
-
-    return $code === 0 && is_dir($link);
-}
-
 it('refuses a root that contains a web-served directory (W-5)', function () {
     $parent = localDocumentStoreRoot();
 
@@ -259,31 +242,6 @@ it('refuses a root that contains a web-served directory (W-5)', function () {
         expect(new LocalDocumentStore($parent.'/documents', [$web]))->toBeInstanceOf(LocalDocumentStore::class);
     } finally {
         localDocumentStoreRemove($parent);
-    }
-});
-
-it('compares the real paths when the directories exist, so a link cannot hide a web root (W-5)', function () {
-    $base = localDocumentStoreRoot();
-
-    try {
-        $web = $base.'/public';
-        $link = $base.'/innocent';
-        mkdir($web, 0775, true);
-
-        if (! localDocumentStoreLink($web, $link)) {
-            $this->markTestSkipped('This platform or account cannot create a link.');
-        }
-
-        // The root names the link; its real path is inside the web root.
-        expect(fn () => new LocalDocumentStore($link.'/documents', [$web]))->toThrow(DocumentStoreFailed::class)
-            ->and(fn () => new LocalDocumentStore($link, [$web]))->toThrow(DocumentStoreFailed::class);
-
-        // And the other way: the web root is named by the link, the root is the real directory.
-        expect(fn () => new LocalDocumentStore($web.'/documents', [$link]))->toThrow(DocumentStoreFailed::class);
-    } finally {
-        // A directory link is removed as a directory, never followed (a junction on Windows).
-        is_link($base.'/innocent') ? @unlink($base.'/innocent') : @rmdir($base.'/innocent');
-        localDocumentStoreRemove($base);
     }
 });
 

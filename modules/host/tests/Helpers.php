@@ -78,6 +78,10 @@ function toolchainGroupFiles(): array
         // sibling ToolchainGroupCoverageTest.php spawns nothing and is therefore
         // deliberately absent, so the registry lint runs in test:fast too.
         'modules/host/tests/Feature/ToolchainGroupBindingTest.php',
+        // T-038 review round 1: the two cases that make a directory link, which on
+        // Windows starts a child process. Split out so their files' other cases stay fast.
+        'packages/hr/tests/Documents/HrStagedFileReaderLinkTest.php',
+        'packages/kernel/tests/Files/LocalDocumentStoreLinkTest.php',
     ];
 }
 

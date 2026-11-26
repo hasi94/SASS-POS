@@ -76,19 +76,6 @@ function hrLocationRemove(string $path): void
     @unlink($path);
 }
 
-function hrLocationLink(string $target, string $link): bool
-{
-    if (PHP_OS_FAMILY !== 'Windows') {
-        return @symlink($target, $link);
-    }
-
-    $native = static fn (string $path): string => str_replace('/', chr(92), $path);
-
-    exec('cmd /c mklink /J '.escapeshellarg($native($link)).' '.escapeshellarg($native($target)).' 2>&1', $output, $code);
-
-    return $code === 0 && is_dir($link);
-}
-
 afterEach(function () {
     $scratch = &hrLocationScratch();
 
@@ -159,21 +146,6 @@ it('refuses the same stored document named through a dot-dot segment (W-2)', fun
     file_put_contents($root.'/tenant-a/stored', HrDocs::pdf('stored'));
 
     hrLocationRefused($reader, new StagedFile($root.'/tenant-a/other/../stored', 'x.pdf'));
-});
-
-it('refuses the same stored document named through a link into the document root (W-2)', function () {
-    $root = hrLocationDirectory('root');
-    $staging = hrLocationDirectory('staging');
-    $reader = hrLocationReader($staging, $root);
-
-    file_put_contents($root.'/stored', HrDocs::pdf('stored'));
-
-    if (! hrLocationLink($root, $staging.'/alias')) {
-        $this->markTestSkipped('This platform or account cannot create a link.');
-    }
-
-    // The path is inside the staging directory by name; its real path is inside the root.
-    hrLocationRefused($reader, new StagedFile($staging.'/alias/stored', 'x.pdf'));
 });
 
 it('refuses a staged path outside the staging directory, including a dot-dot climb out (W-2)', function () {
