@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Flexipos\Notifications\Deliveries;
 
 use Carbon\CarbonImmutable;
+use Flexipos\Contracts\Notifications\DeliveryStatus;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Flexipos\Notifications\Support\TenantConnection;
 use Illuminate\Database\Query\Builder;
@@ -76,51 +77,87 @@ class DeliveryRows
     }
 
     /**
-     * The ids of the `queued` deliveries created before the cutoff, oldest
-     * first, at most `$limit`, **locked**: the retention purge's first phase
-     * (T-040b C-9). Ids only: the purge never decodes a row it expires.
+     * The `queued` deliveries created before the cutoff, oldest first, at most
+     * `$limit`, **locked**: the retention purge's first phase (T-040b C-9,
+     * review S-2). Only `id` and `status` are selected, which is everything
+     * `DeliveryWriter::markExpired()` reads, so the caller needs no second
+     * locking read per row and the purge never decodes a row it expires.
      *
-     * @return list<int>
+     * **Order is the index order.** The filter is `status` plus `created_at`,
+     * served by the `(status, created_at)` index, whose entries end in the
+     * primary key; `ORDER BY created_at, id` is therefore the order of the
+     * range scan itself and `LIMIT` stops it after `$limit` entries. Sorting
+     * by `id` alone invites a primary-key scan that filters and locks rows
+     * outside the range (review W-1). Not verified on an engine here (no
+     * engine); a held engine case pins the plan and the lock footprint.
+     *
+     * @return list<object{id: int|string, status: string}>
      */
-    public function expirableIdsForUpdate(string $cutoff, int $limit): array
+    public function expirableForUpdate(string $cutoff, int $limit): array
     {
-        $ids = $this->query()
-            ->where('status', 'queued')
+        return $this->query()
+            ->where('status', DeliveryStatus::Queued->value)
             ->where('created_at', '<', $cutoff)
+            ->orderBy('created_at')
             ->orderBy('id')
             ->limit($limit)
             ->lockForUpdate()
-            ->pluck('id');
-
-        return array_values(array_map(static fn (mixed $id): int => (int) $id, $ids->all()));
+            ->get(['id', 'status'])
+            ->all();
     }
 
     /**
-     * The ids of the deliveries the purge may delete, oldest first, at most
-     * `$limit`, **locked** (T-040b C-3, C-4, C-9): a status in
+     * The ids of the deliveries the purge may delete, at most `$limit`,
+     * **locked** (T-040b C-3, C-4, C-9): a status in
      * {@see self::PURGEABLE_STATUSES}, created before the cutoff, and **not**
      * a row this very run expired (`error_code = expired` with `updated_at` at
      * or after `$now`), so that row is deleted by a later run. A status this
      * code does not know matches nothing and survives. Ids only.
      *
+     * **One select per status, merged up to the batch size** (review W-1).
+     * Each select has an equality on `status` and a range on `created_at`, so
+     * `ORDER BY created_at, id` is the `(status, created_at)` index order and
+     * the scan stops at its `LIMIT`. A single `status IN (...)` read cannot be
+     * answered in `created_at` order from that index (five ranges, so a sort)
+     * and would read and lock every matching entry before the limit applies.
+     * The cost is one to five short selects per batch; the result is oldest
+     * first within a status, in the order of {@see self::PURGEABLE_STATUSES},
+     * which the delete does not depend on. Not verified on an engine here (no
+     * engine); a held engine case pins the plan and the lock footprint.
+     *
      * @return list<int>
      */
     public function purgeableIdsForUpdate(string $cutoff, string $now, int $limit): array
     {
-        $ids = $this->query()
-            ->whereIn('status', self::PURGEABLE_STATUSES)
-            ->where('created_at', '<', $cutoff)
-            ->where(static function (Builder $notJustExpired) use ($now): void {
-                $notJustExpired->whereNull('error_code')
-                    ->orWhere('error_code', '!=', 'expired')
-                    ->orWhere('updated_at', '<', $now);
-            })
-            ->orderBy('id')
-            ->limit($limit)
-            ->lockForUpdate()
-            ->pluck('id');
+        $found = [];
 
-        return array_values(array_map(static fn (mixed $id): int => (int) $id, $ids->all()));
+        foreach (self::PURGEABLE_STATUSES as $status) {
+            $room = $limit - count($found);
+
+            if ($room <= 0) {
+                break;
+            }
+
+            $ids = $this->query()
+                ->where('status', $status)
+                ->where('created_at', '<', $cutoff)
+                ->where(static function (Builder $notJustExpired) use ($now): void {
+                    $notJustExpired->whereNull('error_code')
+                        ->orWhere('error_code', '!=', 'expired')
+                        ->orWhere('updated_at', '<', $now);
+                })
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->limit($room)
+                ->lockForUpdate()
+                ->pluck('id');
+
+            foreach ($ids as $id) {
+                $found[] = (int) $id;
+            }
+        }
+
+        return $found;
     }
 
     // -- Plain reads ------------------------------------------------------

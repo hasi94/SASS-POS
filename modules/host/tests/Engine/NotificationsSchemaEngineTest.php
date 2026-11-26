@@ -8,6 +8,7 @@ use Flexipos\Contracts\Notifications\NotificationRequest;
 use Flexipos\Contracts\Notifications\NotificationSender;
 use Flexipos\Customers\Features\LogCustomerCommunication\LogCustomerCommunication;
 use Flexipos\Customers\Features\LogCustomerCommunication\LogCustomerCommunicationHandler;
+use Flexipos\Notifications\Deliveries\DeliveryRows;
 use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfig;
 use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfigHandler;
 use Flexipos\Notifications\Features\AttemptDelivery\AttemptDelivery;
@@ -534,6 +535,72 @@ it('T-040b B5, B7: customer_communications.delivery_id has a key to deliveries.i
             'channel' => 'email', 'direction' => 'out', 'occurred_at' => now(), 'delivery_id' => 987654,
         ]))->toThrow(QueryException::class);
     } finally {
+        $db->drop(notificationsEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('T-040b W-1: the purge selects walk the (status, created_at) index in order, and lock only the entries they return', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(notificationsEngineTenantName());
+
+    try {
+        $s = notificationsEngineSessions();
+        $row = static fn (int $id, string $status, string $createdAt): array => [
+            'id' => $id, 'ref' => notificationsEngineId(), 'channel' => 'email', 'template_key' => 'order.receipt', 'locale' => 'en',
+            'category' => 'transactional', 'recipient_type' => 'customer', 'recipient_id' => notificationsEngineId(), 'status' => $status,
+            'idempotency_key' => 'engine-w1-'.$id, 'idempotency_key_hash' => str_pad((string) $id, 64, '0'), 'payload_hash' => str_repeat('a', 64),
+            'created_at' => $createdAt, 'updated_at' => $createdAt,
+        ];
+
+        // Lowest id: not a candidate (another status), old. A primary-key scan would reach and lock it first.
+        $s['first']->table('deliveries')->insert($row(9201, 'delivered', now()->subDays(500)->format('Y-m-d H:i:s.v')));
+        // Three stale queued rows whose age grows as the id grows: a limit of two takes 9204 and 9203.
+        $s['first']->table('deliveries')->insert($row(9202, 'queued', now()->subDays(300)->format('Y-m-d H:i:s.v')));
+        $s['first']->table('deliveries')->insert($row(9203, 'queued', now()->subDays(400)->format('Y-m-d H:i:s.v')));
+        $s['first']->table('deliveries')->insert($row(9204, 'queued', now()->subDays(450)->format('Y-m-d H:i:s.v')));
+        // Fresh queued row: past the cutoff, outside the range.
+        $s['first']->table('deliveries')->insert($row(9205, 'queued', now()->format('Y-m-d H:i:s.v')));
+
+        $cutoff = now()->subDays(90)->format('Y-m-d H:i:s.v');
+        $s['first']->enableQueryLog();
+        $s['first']->beginTransaction();
+
+        // Relies on the engine's record locks under REPEATABLE READ (not verified on an engine here).
+        $found = notificationsEngineAs($s['firstName'], fn () => app(DeliveryRows::class)->expirableForUpdate($cutoff, 2));
+        $locking = collect($s['first']->getQueryLog())->first(static fn (array $q): bool => str_contains($q['query'], 'for update'));
+
+        expect(array_map(static fn (object $r): int => (int) $r->id, $found))->toBe([9204, 9203]);
+
+        // The plan: the (status, created_at) index, and no sort on top of it.
+        $plan = $s['first']->select('explain '.$locking['query'], $locking['bindings'])[0];
+        expect($plan->key)->toBe('deliveries_status_created_at_index')
+            ->and((string) ($plan->Extra ?? ''))->not->toContain('filesort');
+
+        // The footprint: the two returned entries are locked (control) and nothing else is.
+        $touch = static fn (int $id) => fn () => $s['second']->table('deliveries')->where('id', $id)->update(['attempts' => 1]);
+        expect($touch(9204))->toThrow(QueryException::class)
+            ->and($touch(9203))->toThrow(QueryException::class);
+
+        foreach ([9201, 9202, 9205] as $untouched) {
+            expect($touch($untouched)())->toBe(1);
+        }
+
+        $s['first']->rollBack();
+
+        // The delete phase, the same footprint: one status's index range, ids only.
+        $s['first']->table('deliveries')->where('id', 9201)->update(['created_at' => now()->subDays(600)->format('Y-m-d H:i:s.v')]);
+        $s['first']->table('deliveries')->where('id', 9202)->update(['status' => 'failed']);
+        $s['first']->beginTransaction();
+        $ids = notificationsEngineAs($s['firstName'], fn () => app(DeliveryRows::class)->purgeableIdsForUpdate($cutoff, now()->format('Y-m-d H:i:s.v'), 1));
+
+        expect($ids)->toBe([9201])
+            ->and($touch(9201))->toThrow(QueryException::class)
+            ->and($touch(9202)())->toBe(1)
+            ->and($touch(9203)())->toBe(1);
+
+        $s['first']->rollBack();
+    } finally {
+        DB::purge('t040_second');
         $db->drop(notificationsEngineTenantName());
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');

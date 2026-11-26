@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\RequireTenantPermission;
 use App\Http\Middleware\RequireTenantToken;
+use App\Http\Requests\NotificationsInput;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Notifications\Registry\NotificationsErrorCodes;
@@ -239,12 +240,9 @@ it('B13: an employee holding no notification key is refused not_permitted on eve
 
         $response = nrtCall($method, nrtPath($uri), $holders[$permission]);
 
-        // Past the middleware: whatever the handler says (404 for ids nothing holds, 422, 200), never 401 or the middleware's 403 body.
-        expect($response->getStatusCode())->not->toBe(401, $key);
-
-        if ($response->getStatusCode() === 403) {
-            expect($response->json('errors.0.code'))->toBe('notifications.not_permitted', $key);
-        }
+        // Past the middleware and the handler's own check: whatever else the handler says (404 for ids nothing holds, 422, 200), never 401 and never 403.
+        expect($response->getStatusCode())->not->toBe(401, $key)
+            ->and($response->getStatusCode())->not->toBe(403, $key.' '.$response->getContent());
     }
 });
 
@@ -424,7 +422,19 @@ it('C-25: a delivery id in the URL is converted only when it is a plain whole nu
 
     nrtExpectRefusal(nrtCall('GET', '/api/v1/notifications/deliveries/'.$segment, $token), 422, 'validation', 'delivery_id');
     nrtExpectRefusal(nrtCall('POST', '/api/v1/notifications/deliveries/'.$segment.'/retry', $token), 422, 'validation', 'delivery_id');
-})->with(['abc', '0', '05', '1.5', '-3', '1e3', '99999999999999999999']);
+})->with(['abc', '0', '05', '1.5', '-3', '1e3', '99999999999999999999', '9999999999999999999', '9223372036854775808']);
+
+it('S-1: a 19 digit id above the integer maximum is left a string, never capped to the maximum, and the maximum itself is a plain missing id', function () {
+    expect(NotificationsInput::integer('9223372036854775808'))->toBe('9223372036854775808')
+        ->and(NotificationsInput::integer('9999999999999999999'))->toBe('9999999999999999999')
+        ->and(NotificationsInput::integer('9223372036854775807'))->toBe(PHP_INT_MAX)
+        ->and(NotificationsInput::integer('987654'))->toBe(987654);
+
+    $token = nrtOwnerToken();
+
+    nrtExpectRefusal(nrtCall('GET', '/api/v1/notifications/deliveries/9999999999999999999', $token), 422, 'validation', 'delivery_id');
+    nrtExpectRefusal(nrtCall('GET', '/api/v1/notifications/deliveries/9223372036854775807', $token), 404, 'delivery_not_found', 'delivery_id');
+});
 
 it('C-25: a missing delivery is 404 delivery_not_found, and counts are not captured by the by-id route', function () {
     $token = nrtOwnerToken();
@@ -645,6 +655,38 @@ it('the inbox actor is the token\'s employee: the same request under another tok
 
     expect($content)->toContain('for mine');
     expect($content)->not->toContain('for other');
+});
+
+it('W-3: a token holding every key still reaches only its own inbox: another employee\'s notification is not_found and stays unread, a recipient filter shows nothing of theirs, and read-all leaves theirs unread', function () {
+    $world = orgHttpWorld();
+    $other = orgHttpEmployeeHolding('other', [NotificationsPermissions::INBOX_READ]);
+    $owner = orgHttpToken($world, $world['owner']);
+
+    [$theirs, $theirsToo] = nrtSeed(static fn (): array => [
+        NotificationsSeed::notification($other, ['title' => 'for other one']),
+        NotificationsSeed::notification($other, ['title' => 'for other two']),
+    ]);
+
+    expect($world['owner'])->not->toBe($other);
+
+    nrtExpectRefusal(nrtCall('POST', '/api/v1/notifications/inbox/'.$theirs.'/read', $owner), 404, 'not_found');
+
+    foreach (['/api/v1/notifications/inbox?recipient_employee_id='.$other, '/api/v1/notifications/inbox'] as $uri) {
+        $listed = nrtCall('GET', $uri, $owner);
+
+        expect($listed->getStatusCode())->toBe(200, $listed->getContent())
+            ->and($listed->json('data.items'))->toBe([])
+            ->and($listed->getContent())->not->toContain('for other');
+    }
+
+    $all = nrtCall('POST', '/api/v1/notifications/inbox/read-all', $owner);
+
+    expect($all->getStatusCode())->toBe(200)
+        ->and($all->json('data.marked'))->toBe(0)
+        ->and(nrtSeed(static fn (): array => [
+            NotificationsSeed::row('notifications', $theirs)['read_at'],
+            NotificationsSeed::row('notifications', $theirsToo)['read_at'],
+        ]))->toBe([null, null]);
 });
 
 // ---------------------------------------------------------------------------

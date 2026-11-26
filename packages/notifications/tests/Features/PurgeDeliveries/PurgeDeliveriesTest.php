@@ -7,6 +7,7 @@ namespace Flexipos\Notifications\Tests\Features\PurgeDeliveries;
 use Carbon\CarbonImmutable;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
+use Flexipos\Notifications\Deliveries\DeliveryRows;
 use Flexipos\Notifications\Deliveries\DeliveryWriter;
 use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveries;
 use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesHandler;
@@ -455,6 +456,111 @@ it('schedules the command daily, without overlapping, with an explicit 60 minute
         ->and($events[0]->expression)->toBe('0 0 * * *')
         ->and($events[0]->withoutOverlapping)->toBeTrue()
         ->and($events[0]->expiresAt)->toBe(60);
+});
+
+/**
+ * The purge's two locking selects, as the SQL they ran (review W-1).
+ *
+ * @return list<string>
+ */
+function purgeSelectsDuring(callable $run): array
+{
+    $selects = [];
+    NotificationsSeed::connection()->listen(static function ($query) use (&$selects): void {
+        if (preg_match('/\Aselect /i', ltrim($query->sql)) === 1 && str_contains($query->sql, 'created_at" <')) {
+            $selects[] = $query->sql;
+        }
+    });
+
+    $run();
+
+    return $selects;
+}
+
+it('selects what it purges in (created_at, id) order, the order of the (status, created_at) index (W-1)', function () {
+    config(['notifications.purge_batch' => 10]);
+
+    purgeSeed('delivered', 100);
+    purgeSeed('queued', 100);
+
+    $selects = purgeSelectsDuring(static fn () => purgeRun());
+
+    expect($selects)->not->toBe([]);
+
+    foreach ($selects as $sql) {
+        expect($sql)->toContain('order by "created_at" asc, "id" asc')
+            ->and($sql)->not->toContain('order by "id"');
+    }
+});
+
+it('returns the expirable rows oldest created_at first, id breaking ties, however the ids run (W-1)', function () {
+    $newest = purgeSeed('queued', 100);
+    $oldest = purgeSeed('queued', 120);
+    $tieA = purgeSeed('queued', 110);
+    $tieB = purgeSeed('queued', 110);
+    purgeSeed('queued', 5);
+    purgeSeed('delivered', 200);
+
+    /** @var DeliveryRows $rows */
+    $rows = app(DeliveryRows::class);
+    $found = $rows->expirableForUpdate(purgeCutoff(), 10);
+
+    expect(array_map(static fn (object $row): int => (int) $row->id, $found))->toBe([$oldest, $tieA, $tieB, $newest])
+        ->and(array_map(static fn (object $row): string => (string) $row->status, $found))->toBe(['queued', 'queued', 'queued', 'queued'])
+        ->and(array_map(static fn (object $row): int => (int) $row->id, $rows->expirableForUpdate(purgeCutoff(), 2)))->toBe([$oldest, $tieA]);
+});
+
+it('returns the purgeable ids oldest first within a status, one status after another, up to the limit (W-1)', function () {
+    $deliveredNew = purgeSeed('delivered', 100);
+    $deliveredOld = purgeSeed('delivered', 130);
+    $sentOnly = purgeSeed('sent', 95);
+    $failedOld = purgeSeed('failed', 140);
+    $failedNew = purgeSeed('failed', 92);
+    purgeSeed('delivered', 10);
+    purgeSeed('queued', 200);
+
+    /** @var DeliveryRows $rows */
+    $rows = app(DeliveryRows::class);
+    $all = $rows->purgeableIdsForUpdate(purgeCutoff(), PURGE_NOW, 100);
+
+    expect($all)->toHaveCount(5)
+        ->and(array_slice($all, 0, 2))->toBe([$sentOnly, $deliveredOld])
+        ->and(array_slice($all, 2, 1))->toBe([$deliveredNew])
+        ->and(array_slice($all, 3))->toBe([$failedOld, $failedNew])
+        ->and($rows->purgeableIdsForUpdate(purgeCutoff(), PURGE_NOW, 3))->toBe([$sentOnly, $deliveredOld, $deliveredNew])
+        ->and($rows->purgeableIdsForUpdate(purgeCutoff(), PURGE_NOW, 4))->toBe([$sentOnly, $deliveredOld, $deliveredNew, $failedOld]);
+});
+
+it('keeps the boundary, the same-run exclusion and the batch count when the delete spans several statuses (W-1)', function () {
+    config(['notifications.purge_batch' => 2]);
+
+    $expiredNow = purgeSeed('failed', 100, ['error_code' => 'expired', 'updated_at' => PURGE_NOW]);
+    $expiredBefore = purgeSeed('failed', 100, ['error_code' => 'expired', 'updated_at' => purgeAgo(1)]);
+    $exact = purgeSeed('sent', 0, ['created_at' => purgeCutoff()]);
+
+    foreach (['delivered', 'bounced', 'suppressed', 'sent'] as $status) {
+        purgeSeed($status, 100);
+    }
+
+    /** @var DeliveryRows $rows */
+    $rows = app(DeliveryRows::class);
+    $ids = $rows->purgeableIdsForUpdate(purgeCutoff(), PURGE_NOW, 100);
+
+    expect($ids)->toHaveCount(5)
+        ->and($ids)->not->toContain($expiredNow)
+        ->and($ids)->not->toContain($exact)
+        ->and($ids)->toContain($expiredBefore);
+
+    $deletes = 0;
+    NotificationsSeed::connection()->listen(static function ($query) use (&$deletes): void {
+        if (preg_match('/\Adelete from "deliveries"/i', ltrim($query->sql)) === 1) {
+            $deletes++;
+        }
+    });
+
+    expect(purgeRun()->deleted)->toBe(5)
+        ->and($deletes)->toBe(3)
+        ->and(purgeSurvivors())->toBe([$expiredNow, $exact]);
 });
 
 it('B5, stand-in half: purging a delivery clears the communication\'s reference and keeps the communication (T-040b step 26)', function () {

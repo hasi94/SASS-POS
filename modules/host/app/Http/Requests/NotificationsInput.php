@@ -26,18 +26,20 @@ use Illuminate\Http\Request;
 final class NotificationsInput
 {
     /**
-     * The largest whole number the pattern accepts is 19 digits, so the cast
-     * cannot overflow on a 64-bit build; a longer string is passed through.
+     * The shape of a whole number: at most 19 digits, no leading zero. A 19
+     * digit string can still exceed the integer maximum, and a cast would cap
+     * it there silently, so {@see self::integer()} also checks the round trip.
      */
     private const WHOLE_NUMBER = '/\A[1-9][0-9]{0,18}\z/';
 
     /**
-     * A digit-only string without a leading zero becomes an int; any other
-     * value is returned as it came.
+     * A digit-only string without a leading zero, within the integer range,
+     * becomes an int; any other value, including a digit string above the
+     * integer maximum, is returned as it came, so the handler refuses it.
      */
     public static function integer(mixed $value): mixed
     {
-        if (is_string($value) && preg_match(self::WHOLE_NUMBER, $value) === 1) {
+        if (is_string($value) && preg_match(self::WHOLE_NUMBER, $value) === 1 && (string) (int) $value === $value) {
             return (int) $value;
         }
 

@@ -6,7 +6,6 @@ namespace Flexipos\Notifications\Features\PurgeDeliveries;
 
 use Carbon\CarbonImmutable;
 use Flexipos\Contracts\Audit\AuditTrail;
-use Flexipos\Contracts\Notifications\DeliveryStatus;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Flexipos\Notifications\Deliveries\DeliveryRows;
 use Flexipos\Notifications\Deliveries\DeliveryWriter;
@@ -104,13 +103,7 @@ final class PurgeDeliveriesHandler
             $moved = $this->tenant->get()->transaction(function () use ($cutoff, $batch, $now): int {
                 $moved = 0;
 
-                foreach ($this->rows->expirableIdsForUpdate($cutoff, $batch) as $id) {
-                    $row = $this->rows->forUpdate($id);
-
-                    if ($row === null || (string) $row->status !== DeliveryStatus::Queued->value) {
-                        continue;
-                    }
-
+                foreach ($this->rows->expirableForUpdate($cutoff, $batch) as $row) {
                     $this->writer->markExpired($row, $now);
                     $moved++;
                 }

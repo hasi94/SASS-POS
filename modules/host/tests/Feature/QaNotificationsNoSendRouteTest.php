@@ -51,25 +51,59 @@ function qaNoSendClassOffences(string $class): array
         }
     }
 
+    $visited = [$class => true];
+
     foreach (['__construct', '__invoke'] as $method) {
-        if (! $reflection->hasMethod($method)) {
+        array_push($found, ...qaNoSendParameterOffences($reflection, $method, $class, $visited));
+    }
+
+    return $found;
+}
+
+/**
+ * The parameter types of one method that are on the send path, walking the
+ * constructor parameters of every `Flexipos\` or `App\` class they name, as
+ * deep as the graph goes (S-4). `$visited` is the set of classes already
+ * walked for this one controller, so a cycle ends. A controller that takes a
+ * handler which takes a service which takes the sender is reported with the
+ * whole chain.
+ *
+ * @param  ReflectionClass<object>  $reflection
+ * @param  array<string, true>  $visited
+ * @return list<string>
+ */
+function qaNoSendParameterOffences(ReflectionClass $reflection, string $method, string $path, array &$visited): array
+{
+    $found = [];
+
+    if (! $reflection->hasMethod($method)) {
+        return $found;
+    }
+
+    foreach ($reflection->getMethod($method)->getParameters() as $parameter) {
+        $type = $parameter->getType();
+
+        if (! $type instanceof ReflectionNamedType || $type->isBuiltin()) {
             continue;
         }
 
-        foreach ($reflection->getMethod($method)->getParameters() as $parameter) {
-            $type = $parameter->getType();
+        $name = $type->getName();
+        $step = $path.'::'.$method.' takes '.$name;
 
-            if (! $type instanceof ReflectionNamedType || $type->isBuiltin()) {
-                continue;
-            }
+        if (in_array(substr((string) strrchr('\\'.$name, '\\'), 1), QA_NOSEND_CLASSES, true)
+            || (class_exists($name) || interface_exists($name)) && is_a($name, 'Flexipos\Contracts\Notifications\NotificationSender', true)) {
+            $found[] = $step;
 
-            $name = $type->getName();
-
-            if (in_array(substr((string) strrchr('\\'.$name, '\\'), 1), QA_NOSEND_CLASSES, true)
-                || (class_exists($name) || interface_exists($name)) && is_a($name, 'Flexipos\Contracts\Notifications\NotificationSender', true)) {
-                $found[] = $class.'::'.$method.' takes '.$name;
-            }
+            continue;
         }
+
+        if (isset($visited[$name]) || ! class_exists($name) || preg_match('/\A(Flexipos|App)\\\\/', $name) !== 1) {
+            continue;
+        }
+
+        $visited[$name] = true;
+
+        array_push($found, ...qaNoSendParameterOffences(new ReflectionClass($name), '__construct', $step, $visited));
     }
 
     return $found;
@@ -150,6 +184,71 @@ it('control: a route with send in its name only is reported', function () {
 
     expect(qaNoSendRouteOffenders())->not->toBe([]);
 });
+
+it('control: a controller that reaches the sender two constructors down is reported, with the chain (S-4)', function () {
+    [$controller, $inner] = qaNoSendPlantChain(
+        'use Flexipos\Contracts\Notifications\NotificationSender;',
+        'private readonly NotificationSender $sender',
+    );
+
+    Route::middleware('api')->get('api/v1/qa-plant/deep', $controller);
+
+    $offenders = qaNoSendRouteOffenders();
+
+    expect($offenders)->not->toBe([])
+        ->and(implode(' | ', $offenders))->toContain($inner.'::__construct takes Flexipos\Contracts\Notifications\NotificationSender');
+});
+
+it('control: a two level chain that never reaches the sender, and a constructor cycle, are not reported and end (S-4)', function () {
+    [$controller] = qaNoSendPlantChain('', 'private readonly int $nothing', cycle: true);
+
+    Route::middleware('api')->get('api/v1/qa-plant/deep-clean', $controller);
+
+    expect(qaNoSendRouteOffenders())->toBe([]);
+});
+
+/**
+ * A planted controller whose constructor takes a planted service in the `App\`
+ * namespace, whose constructor takes `$serviceParameter`; with `$cycle` the
+ * service also takes the controller's own service back. Required once.
+ *
+ * @return array{0: class-string, 1: class-string} the controller and the service
+ */
+function qaNoSendPlantChain(string $import, string $serviceParameter, bool $cycle = false): array
+{
+    $suffix = bin2hex(random_bytes(5));
+    $service = 'QaNoSendService'.$suffix;
+    $controller = 'QaNoSendDeep'.$suffix;
+    $dir = sys_get_temp_dir().'/qa_nosend_'.bin2hex(random_bytes(6));
+    $servicePath = $dir.'/'.$service.'.php';
+    $controllerPath = $dir.'/'.$controller.'.php';
+    $back = $cycle ? ", private readonly {$controller}Peer \$peer" : '';
+
+    File::ensureDirectoryExists($dir);
+
+    // Two files, so the controller's own source never names the sender: only the walk of its constructor types can find it.
+    file_put_contents($servicePath, "<?php\n\nnamespace App\\QaPlanted;\n\n{$import}\n\n"
+        .($cycle ? "final class {$controller}Peer\n{\n    public function __construct(private readonly {$service} \$service) {}\n}\n\n" : '')
+        ."final class {$service}\n{\n    public function __construct({$serviceParameter}{$back}) {}\n}\n");
+    file_put_contents($controllerPath, "<?php\n\nnamespace App\\QaPlanted;\n\n"
+        ."final class {$controller}\n{\n    public function __construct(private readonly {$service} \$service) {}\n\n    public function __invoke(): void {}\n}\n");
+
+    require_once $servicePath;
+    require_once $controllerPath;
+
+    register_shutdown_function(static function () use ($servicePath, $controllerPath, $dir): void {
+        @unlink($servicePath);
+        @unlink($controllerPath);
+        @rmdir($dir);
+    });
+
+    /** @var class-string $controllerClass */
+    $controllerClass = 'App\\QaPlanted\\'.$controller;
+    /** @var class-string $serviceClass */
+    $serviceClass = 'App\\QaPlanted\\'.$service;
+
+    return [$controllerClass, $serviceClass];
+}
 
 /**
  * A planted invokable controller class in a temporary file, required once.

@@ -110,7 +110,21 @@ const QA_ROUTE_SWEEP_PARAMETER_SEEDERS = [
 const QA_ROUTE_SWEEP_NO_TENANT_DATA = [
     'access.me.permissions' => 'reports the caller`s own permissions, carries no seeded resource',
     'terminal.settings' => 'the seeded settings carry no marker this route echoes back',
-    'notifications.deliveries.counts' => 'counts by status only, no field carries a marker',
+];
+
+/**
+ * The delivery counts by status each fixture tenant is seeded with (T-040b
+ * review S-3). The two differ in both the status and the number, so a count
+ * that crossed a tenant could not be mistaken for the caller's own. This
+ * replaces the exemption `notifications.deliveries.counts` had in
+ * QA_ROUTE_SWEEP_NO_TENANT_DATA: that table could only be emptied of the
+ * route, so the route is now asserted by value instead.
+ *
+ * @var array<string, array<string, int>>
+ */
+const QA_ROUTE_SWEEP_DELIVERY_COUNTS = [
+    'tenant-a' => ['failed' => 1, 'sent' => 2],
+    'tenant-b' => ['failed' => 1, 'delivered' => 3],
 ];
 
 /**
@@ -552,6 +566,13 @@ function qaRouteSweepSeedNotifications(string $fixtureTenant, string $marker, st
         'subject' => $marker, 'idempotency_key' => 'rt-sweep-'.$fixtureTenant,
     ]);
 
+    // The rest of this tenant's delivery counts (QA_ROUTE_SWEEP_DELIVERY_COUNTS): the failed one is above.
+    foreach (QA_ROUTE_SWEEP_DELIVERY_COUNTS[$fixtureTenant] as $status => $count) {
+        for ($i = $status === 'failed' ? 1 : 0; $i < $count; $i++) {
+            NotificationsSeed::delivery(['status' => $status, 'recipient_id' => $customer, 'idempotency_key' => 'rt-sweep-count-'.$fixtureTenant.'-'.$status.'-'.$i]);
+        }
+    }
+
     // One consent carrying the marker, so the consent list has something to show.
     NotificationsSeed::consent($customer, 'email', 'marketing', 'opted_in', $owner, ['note' => $marker]);
 
@@ -929,6 +950,24 @@ it('AC-4: a collection GET route carries no other tenant`s distinguishing value'
 
                 break;
             }
+        }
+
+        if ($name === 'notifications.deliveries.counts') {
+            // Covered by value (S-3): each tenant's token sees exactly its own counts, none of the other's.
+            foreach ([['tenant-a', $responseA], ['tenant-b', $responseB]] as [$fixture, $response]) {
+                $own = QA_ROUTE_SWEEP_DELIVERY_COUNTS[$fixture];
+                $theirs = QA_ROUTE_SWEEP_DELIVERY_COUNTS[$fixture === 'tenant-a' ? 'tenant-b' : 'tenant-a'];
+
+                foreach ($own as $status => $count) {
+                    expect((int) $response->json('data.'.$status))->toBe($count, "[{$name}] {$fixture} count of {$status}");
+                }
+
+                foreach (array_diff_key($theirs, $own) as $status => $count) {
+                    expect((int) $response->json('data.'.$status))->toBe(0, "[{$name}] {$fixture} must not see {$status}");
+                }
+            }
+
+            $aHasOwnMarker = true;
         }
 
         if (! $aHasOwnMarker) {
