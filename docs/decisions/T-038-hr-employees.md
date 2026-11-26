@@ -126,6 +126,26 @@ D-60 | (Q-4) AC-67 "staged file's reported size". | Now "the size of the staged 
 
 D-56 | Follow-up for the route layer. | Proposed backlog row (lead assigns the number): "HR route layer" carrying the intent of retired AC-92 to AC-97, depending on T-038, required before or with FP-273. Text is in the spec's Out of scope. `ba` cannot edit `docs/backlog.md`. | FP-273's screens need an API. | Reversible: yes.
 
+## Build, QA and review rulings (lead)
+
+Rulings the lead made during build, QA and review. Appended; no earlier row is rewritten.
+
+D-61 | How is the employee-identity page merged for an HR list? | By re-querying the database in chunks (limit 1 to 250), not by sorting in PHP as the plan read. Kept: the developers checked the result against an unchunked reference. | Raising the HR maximum page size above 249 would make the access contract throw rather than refuse, so the chunk bound is the safe shape. | Reversible: yes.
+
+D-62 | Add-document integrity (review W-3, QA known item c): what if the stored bytes differ from the bytes checked? | The document store reports the size and checksum of the bytes it actually wrote. When they differ from what was checked, the add is refused as a validation error on the file and the stored bytes are removed. Supersedes the earlier behaviour, where such a document was stored and only refused as corrupt on download. | Refusing at write time keeps a corrupt document from ever being recorded, and leaves no orphaned bytes. | Reversible: yes.
+
+D-63 | Staged-file location (review W-2): which paths may the staged-file reader open? | It refuses any path inside the document store root, and any path outside the configured staging directory (default: the system temp directory). | The document root is shared by all tenants, so a forwarded path must never reach another tenant's stored file. | Reversible: yes.
+
+D-64 | Confidential column default (review W-1): change the engine default on `employee_documents`? | No. The table keeps its shipped column default: committed migrations are never edited, and an expand migration cannot change a default under the repository's migration source rules. Mitigation: the add handler is the only writer and always writes the flag explicitly (default confidential, per D-33 and the decision on AC-75), pinned by a static QA test. The engine-side default change is a follow-up for the real-database stage. | Keeps the migration history intact while the only writer path is safe and tested. | Reversible: yes.
+
+D-65 | Lock behaviour on empty ranges (review W-4): how are the document limit and the reports-to race protected when a locking read finds no rows? | They rely on InnoDB deadlock detection plus the single transaction retry. Accepted for now; NOT VERIFIED under the engine hold. To be measured at the real-database stage, with a follow-up to take a row mutex if it misbehaves. Refines D-48. | The stand-in cannot interleave transactions, so the behaviour cannot be proved here; stating it unverified is the honest position. | Reversible: yes.
+
+D-66 | Declassify guard (D-33): keep it although it looks unreachable? | Kept as unreachable defence in depth: an actor who can see a confidential document already holds the confidential-view permission. Unit-tested only. | Cheap to keep, and it protects against a later change to visibility rules. | Reversible: yes.
+
+D-67 | File names (QA BUG-1, AC-67): where is the extension judged, and what of bidirectional override characters? | The extension is judged on the cleaned name before truncation to 255 characters. Bidirectional override characters in stored file names are not stripped in this task (follow-up). Refines D-51. | Truncation must not change whether a type is allowed. Stripping the override characters is a display-safety change nobody specified. | Reversible: yes.
+
+D-68 | File and directory modes for the local document store (review S-2). | Files are 0640 and directories 0750. Not exercised on Windows. | Least permission that still lets the service group read; the Windows development machine cannot prove it. | Reversible: yes.
+
 ## Owner-visible questions and built-in defaults
 
 1. Profile as a separate row or extra columns on `employees`? Default: separate row (D-1).
