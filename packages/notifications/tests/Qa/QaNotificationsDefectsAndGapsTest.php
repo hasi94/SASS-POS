@@ -27,13 +27,9 @@ use Tests\TestCase;
 | T-040 QA - defects and gaps found by mutation and probing
 |--------------------------------------------------------------------------
 |
-| - RULING-1 (AC-56): an in-app request that omits `priority` and a retry of
-|   it that names the default `normal` are the same stored outcome. The spec
-|   says the payload hash is over a canonical normalised form (an omitted
-|   locale against `en` is normalised); the shipped code hashes the raw
-|   `priority`, so the retry is refused as a conflict. Whether that is a
-|   defect or a reading of "every request field" is a lead ruling; the test
-|   pins what the code does today.
+| - RULING-1 (AC-56), fixed in review round 1: an omitted priority hashes as
+|   `normal` for in_app, so the replay is the same delivery. Round 1 pinned the
+|   old conflict; round 2 flipped the case.
 | - The attempt for sms, whatsapp and push: a mutant that swapped the channel
 |   of the config lookup or of the driver lookup survived the developer suite,
 |   which attempts e-mail only.
@@ -81,7 +77,7 @@ function qaGapConfig(string $id): array
     return (array) NotificationsSeed::connection()->table('channel_configs')->where('id', $id)->first();
 }
 
-it('RULING-1: an in-app replay that names the default priority is refused as a conflict, the hash covers the raw field (AC-56, characterisation)', function () {
+it('RULING-1 (fixed): an in-app replay that names the default priority is the same request: same delivery, replayed, one row (AC-56)', function () {
     NotificationsSeed::template('alert.note', 'in_app', 'en');
     $employee = NotificationsSeed::employee('rcpt');
 
@@ -93,13 +89,13 @@ it('RULING-1: an in-app replay that names the default priority is refused as a c
     );
 
     $first = $sender->request($request(null));
-    $refused = NotificationsRefusals::capture(fn () => $sender->request($request('normal')));
+    $second = $sender->request($request('normal'));
+    $conflict = NotificationsRefusals::capture(fn () => $sender->request($request('high')));
 
-    // An omitted locale and `en` ARE one request (the developer tests it); an omitted priority and
-    // `normal` store the same outcome but are NOT one request. Pinned, not endorsed: the lead
-    // rules whether PayloadHash should normalise the default priority as it does the locale.
-    expect($refused->reason)->toBe(NotificationRefusal::IdempotencyKeyConflict)
-        ->and($refused->context)->toBe(['delivery_id' => $first->deliveryId])
+    expect($first->replayed)->toBeFalse()
+        ->and($second->replayed)->toBeTrue()
+        ->and($second->deliveryId)->toBe($first->deliveryId)
+        ->and($conflict->reason)->toBe(NotificationRefusal::IdempotencyKeyConflict)
         ->and(NotificationsSeed::connection()->table('deliveries')->count())->toBe(1);
 });
 

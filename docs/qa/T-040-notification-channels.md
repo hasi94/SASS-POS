@@ -227,3 +227,72 @@ Scratch (not in the repository, kept in the session scratchpad): the mutation dr
 ## History
 
 Run 1: PASS (0 defects; RULING-1 and RISK-1 raised for the lead; gate 10 baseline failures / 5573 warnings / 1715 passed, 1630.71 s).
+
+---
+
+# Round 2: review-fix commit `9601faf` (diff `5904a99..9601faf`)
+
+## Verdict: FAIL
+
+1 defect (BUG-1, minor in nature, but it turns the lint step of the gate red). Every behavioural fix held: 38 mutants over the fixes, all killed (5 of them only by QA tests added this round); no regression; the Pest suite shows only the 10 baseline failures.
+
+### Defects
+
+BUG-1 | AC-110 | failing step: `composer lint` (Pint `--test`) | expected: lint passes, no new gate failure | actual: `{"tool":"pint","result":"fail"}` for three files of the fix commit:
+- `packages/notifications/src/Channels/ChannelConfigDraft.php` (fixers braces_position, single_line_empty_body, no_extra_blank_lines, ordered_imports);
+- `packages/notifications/src/Channels/CredentialVault.php` (the same four plus unary_operator_spaces, not_operator_with_successor_space);
+- `packages/notifications/tests/Features/AttemptDelivery/AttemptDeliveryTest.php` (class_definition, braces_position, ordered_imports; the new W-5 trace test's anonymous classes).
+
+Cause: the S-1 change put `use SensitiveParameter;` ahead of the `Flexipos\...` imports, and the W-5 test is not in Pint's layout. Severity minor (formatting only), gate-blocking. Fix: `composer lint:fix` on those three files. QA did not fix it (production source and the developer's test are not QA's). Reproduced twice (in the gate, and alone with `pint --test ../../packages`: the same three files, none of QA's).
+
+### Gate (one closing run, one PHP tool at a time, throwaway key checked against the base64 pattern, no `.env`)
+
+| Step | Result |
+|---|---|
+| `composer lint` | **FAIL**, BUG-1 (three files, none of them QA's) |
+| `phpstan clear-result-cache` then `composer stan` | `[OK] No errors` |
+| `composer deptrac` | exit 0 |
+| `composer test` (full, background) | **10 failed, 5610 warnings, 1748 passed (41367 assertions), 2556.90 s** (round 1: 10 / 5573 / 1715, 1630.71 s; the machine was slower this time, the package-only run took 602 s against 81 s) |
+
+The 10 failures are the same as round 1: the 9 env-only child-Pest cases (HostTestSuiteCollection, ModuleMakeAtomicGeneration, QaGeneratedModuleTestDiscovery, QaHostSuiteCollectionProof x2, QaModuleConnectionRemoval, QaRegenerationGuard x2, QaTestSuiteIsolation) and `QaVocabularyRenameSweepTest` with exactly its 2 baseline hits (a T-026 developer memory note line 43 and `frontend/package-lock.json:2371`). No new failure, no load flake, no `config:cache` timeout. Targeted before the gate: `packages/notifications/tests` plus the table-doors host test, 766 passed, 862 warnings, 0 failed.
+
+No production file changed: `git status` after all mutation work shows none, and `diff -rq` of the `notifications` and `customers` source trees against copies saved before the first mutant is identical. Mutants were served from copies ahead of the autoloader, never written into the tree.
+
+### QA cases flipped or added
+
+- Flipped: `Qa/QaNotificationsDefectsAndGapsTest` "RULING-1 (fixed)": an in-app replay naming `normal` after an omitted priority returns the same delivery, `replayed = true`, one row; naming `high` is still `idempotency_key_conflict`. No other round-1 QA case pinned old behaviour (the hostile-request, hostile-admin and table-doors cases passed unchanged on the new tip). Round 1 had no RISK-1 test, only a probe.
+- New `Qa/QaNotificationsRound2Test.php` (15 cases): W-2 end to end (an unreadable channel is failed once with `delivery_corrupt`, attempts 0, no stored value in `error`; the sweep re-emits it once before and never after); W-7 (a secret-shaped credential key name appears nowhere in message, context, field or trace; the context is exactly count and declared names); S-3 (seven shapes: CR LF, bare LF, NUL, DEL, C1, tab, invalid UTF-8 give failed `recipient_address_invalid`, recipient null, attempts 0, no outbox row, and a replay returns the same receipt); masking of invalid UTF-8 with CR/LF/NUL; the S-4 and S-2 characterisations below.
+- No new test spawns a child process, so nothing to register in `toolchainGroupFiles()`.
+
+### Mutation (38 distinct, none equivalent)
+
+| Fix | Mutants | Result |
+|---|---|---|
+| W-1 limits read before the driver | W1a read moved back after the driver call; W1b `all()` instead of `retryLimits()`; W1c cap-below-base check removed | all killed by the developer suite |
+| W-2 corrupt rows | W2a, W2b, W2c each null-check removed (channel, recipient type, category); W2d the `LogicException` catch narrowed; W2e wrong error code; W2f the fixed channel dropped from the move; W2g the `markCorrupt` call removed | W2a to W2f killed by the developer suite; W2g killed by QA's end-to-end case |
+| W-5 lock order | W5a delivery lock taken only after the driver (unlocked read first); W5b config lock replaced by an unlocked read; W5c config lock taken after the driver | all killed by the trace test (the mutant the developer had not run) |
+| W-7 | W7a and W7c caller key names back in the context; W7b back in the message | all killed (W7c by QA's case) |
+| S-3 address | S3a detection off; S3b invalid UTF-8 slips; S3c address still stored; S3d wrong reason; S3e byte pass of Masking off; S3f Unicode pass off; S3g only C0 controls detected | S3a, S3c, S3d, S3f, S3g killed by the developer suite; **S3b and S3e survived it** and are killed by QA's invalid-UTF-8 cases |
+| S-5 | S5 unknown consent status read as "no row" | killed |
+| S-2 | S2a, S2b range ends; S2c U+061C; S2d U+FEFF removed; S2e range widened to U+2010 | all killed (S2e by QA's neighbour check) |
+| S-4 | S4a to S4f each of `pass`, `pwd`, `auth`, `bearer`, `sid`, `api` removed | all killed |
+| RULING-1 | R1a fix reverted; R1b default applied to every channel | both killed. For a non-in_app channel an omitted priority is the only legal value, so the hash cannot differ; R1b is caught through the developer's e-mail request test |
+| W-4, S-1 | W4 `withoutOverlapping(10)` back to the default; S1 `#[SensitiveParameter]` removed from `seal` | both killed |
+
+Tally: 38 mutants, 33 killed by the developer suite, 5 killed only by QA tests (S3b, S3e survived the developer suite; W2g, W7c, S2e were added with QA's cases). Not mutated: W-3 (docblocks and two nested-transaction characterisation tests; read, they pass) and S-6 (a UTC assertion; read).
+
+### Probes (reported, none a defect)
+
+- **RISK, S-4 false positives.** Confirmed by running (pinned in `Qa/QaNotificationsRound2Test`). Refused with `secret_in_settings` although innocent: `capital`, `author`, `bypass`, `rapid`, `inside`, `passenger`, `compass`, `passport`, `residence`, `consider`, `sidebar`, `monkey`, `keyboard`, `apiary`, `therapist`, `authority`, `sid`, `api_version`, `Auth_mode`, `password_hint` (20 of 20 tried). Accepted: `region`, `retries`, `dry_run`, `timeout`, `locale`, `sender_name`, `reply_to`, `language`, `brand`, `currency`, `mode`, `endpoint`, `host`, `port`, `sandbox`, `priority` (16 of 16). The match is a case-insensitive substring; the owner renames the key.
+- **RISK, `secret_in_settings` context.** A secret VALUE never lands in message, field or context (checked with a sentinel value). The offending KEY names do: `context = ['keys' => [...]]`. A secret pasted as a key name that also contains one of the words is echoed back verbatim (pinned); the wider list makes that slightly more likely. W-7 closed the same path for credential keys but not for settings keys. Suggest the same treatment (a count, not the names).
+- **Report only, S-2.** U+200D is stripped from plain-text output (an e-mail subject, sms, whatsapp, push, an in-app title and body), so a three-person ZWJ family emoji becomes three separate emoji. The neighbours U+200A, U+2010, U+061B, U+061D, U+FEFE and U+FF00 stay. An e-mail body is only HTML-escaped and keeps the joiner.
+- **RISK, S-3 stops at control characters.** An address such as a display name plus a comma list, a string with no at sign, or one with an inner space is still queued as given (pinned). Syntax validation of the snapshot is still not done; harmless with `log` and `null`, to settle before a real driver.
+- **Not an issue.** A `delivery_corrupt` row can be retried by hand: the retry queues it and the next attempt fails it at once with attempts 0, so there is no loop.
+
+### NOT VERIFIED in round 2 (ENGINE_HOLD, nothing connected)
+
+All round-1 engine items remain (AC-17, AC-57 and AC-72 races, the unique-index and collation clauses, `SET NULL`, the generated `active_channel` column, real Redis redelivery, the tie order of `orderBy('id')`). W-5 proves the order of calls on the stand-in through a recording subclass, not InnoDB lock acquisition. New: the retry-once on a real `DeadlockException` (W-3 characterises it with a thrown exception, not an engine deadlock); `withoutOverlapping(10)` against a real cache lock store; the `delivery_corrupt` write committing under real engine transaction semantics (the lead-accepted deviation: it relies on the handler returning, not throwing).
+
+## History (round 2)
+
+Run 2: PASS -> FAIL (BUG-1, lint on three files of `9601faf`; every behavioural fix verified; gate otherwise at the baseline).
