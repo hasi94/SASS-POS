@@ -276,6 +276,34 @@ final class NotificationsSeed
     }
 
     /**
+     * One in-app inbox row, written directly (unread, for the given employee,
+     * unless overridden). Returns its ULID.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public static function notification(string $employeeId, array $overrides = []): string
+    {
+        $id = (string) ($overrides['id'] ?? self::ulid());
+
+        self::connection()->table('notifications')->insert(array_merge([
+            'id' => $id,
+            'created_at' => self::NOW,
+            'updated_at' => self::NOW,
+            'recipient_employee_id' => $employeeId,
+            'type' => 'order.receipt',
+            'title' => 'Hello',
+            'body' => 'Your order is ready.',
+            'data' => null,
+            'priority' => 'normal',
+            'read_at' => null,
+            'action_url' => null,
+            'delivery_id' => null,
+        ], $overrides));
+
+        return $id;
+    }
+
+    /**
      * Every outbox row, oldest first, with the payload decoded.
      *
      * @return list<array<string, mixed>>

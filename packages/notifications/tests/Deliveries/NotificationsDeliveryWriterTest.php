@@ -247,6 +247,7 @@ it('refuses every move out of a terminal or wrong status, writing nothing (AC-70
         'markDelivered' => fn () => $writer->markDelivered(writerRow($id), $now),
         'markFailed' => fn () => $writer->markFailed(writerRow($id), 'x', null, true, null, $now),
         'markSuppressed' => fn () => $writer->markSuppressed(writerRow($id), NotificationRefusal::ConsentMissing, $now),
+        'markExpired' => fn () => $writer->markExpired(writerRow($id), $now),
         'retryFromFailed' => fn () => $writer->retryFromFailed(writerRow($id), $now),
         'defer' => fn () => $writer->defer(writerRow($id), $now, $now),
         'scheduleRetry' => fn () => $writer->scheduleRetry(writerRow($id), 'x', null, 'log', $now, $now),
@@ -258,18 +259,60 @@ it('refuses every move out of a terminal or wrong status, writing nothing (AC-70
     expect(writerFields($id))->toBe($before);
 })->with(function () {
     foreach (['delivered', 'bounced', 'suppressed'] as $from) {
-        foreach (['markSent', 'markDelivered', 'markFailed', 'markSuppressed', 'retryFromFailed', 'defer', 'scheduleRetry'] as $method) {
+        foreach (['markSent', 'markDelivered', 'markFailed', 'markSuppressed', 'markExpired', 'retryFromFailed', 'defer', 'scheduleRetry'] as $method) {
             yield "{$from} / {$method}" => [$from, $method];
         }
     }
 
     // `sent` may become delivered (the provider callback), so that one pair is legal.
-    foreach (['markSent', 'markFailed', 'markSuppressed', 'retryFromFailed', 'defer', 'scheduleRetry'] as $method) {
+    foreach (['markSent', 'markFailed', 'markSuppressed', 'markExpired', 'retryFromFailed', 'defer', 'scheduleRetry'] as $method) {
         yield "sent / {$method}" => ['sent', $method];
     }
 
     // `failed` goes back to queued by the retry alone.
-    foreach (['markSent', 'markDelivered', 'markFailed', 'markSuppressed', 'defer', 'scheduleRetry'] as $method) {
+    foreach (['markSent', 'markDelivered', 'markFailed', 'markSuppressed', 'markExpired', 'defer', 'scheduleRetry'] as $method) {
         yield "failed / {$method}" => ['failed', $method];
     }
+});
+
+it('moves queued to failed with error_code expired, no attempt counted and the error cleared (T-040b C-2)', function () {
+    $id = NotificationsSeed::delivery(['attempts' => 2, 'error_code' => 'driver_error', 'error' => 'earlier']);
+
+    writerSubject()->markExpired(writerRow($id), writerNow());
+
+    $row = writerFields($id);
+
+    expect($row['status'])->toBe('failed')
+        ->and($row['error_code'])->toBe('expired')
+        ->and($row['error'])->toBeNull()
+        ->and($row['attempts'])->toBe(2)
+        ->and($row['last_attempt_at'])->toBeNull()
+        ->and($row['updated_at'])->toBe('2026-11-10 12:00:00.000');
+});
+
+it('expires a queued row whose stored channel it cannot read, because the move uses a fixed channel (T-040b C-2)', function () {
+    $id = NotificationsSeed::delivery(['channel' => 'carrier_pigeon']);
+
+    writerSubject()->markExpired(writerRow($id), writerNow());
+
+    expect(writerFields($id)['status'])->toBe('failed')
+        ->and(writerFields($id)['error_code'])->toBe('expired');
+});
+
+it('deletes only the given purgeable ids and reports how many went (T-040b C-1)', function () {
+    $gone = NotificationsSeed::delivery(['status' => 'delivered']);
+    $alsoGone = NotificationsSeed::delivery(['status' => 'failed']);
+    $kept = NotificationsSeed::delivery(['status' => 'delivered']);
+
+    expect(writerSubject()->deletePurgeable([$gone, $alsoGone]))->toBe(2)
+        ->and(NotificationsSeed::connection()->table('deliveries')->pluck('id')->map(fn ($id) => (int) $id)->all())->toBe([$kept])
+        ->and(writerSubject()->deletePurgeable([]))->toBe(0);
+});
+
+it('never deletes a queued row or one of an unknown status, even when handed its id (T-040b C-1)', function () {
+    $queued = NotificationsSeed::delivery(['status' => 'queued']);
+    $unknown = NotificationsSeed::delivery(['status' => 'archived']);
+
+    expect(writerSubject()->deletePurgeable([$queued, $unknown]))->toBe(0)
+        ->and(NotificationsSeed::connection()->table('deliveries')->count())->toBe(2);
 });

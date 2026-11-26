@@ -35,8 +35,14 @@ use Flexipos\Notifications\Features\ListConsents\ListConsents;
 use Flexipos\Notifications\Features\ListConsents\ListConsentsHandler;
 use Flexipos\Notifications\Features\ListDeliveries\ListDeliveries;
 use Flexipos\Notifications\Features\ListDeliveries\ListDeliveriesHandler;
+use Flexipos\Notifications\Features\ListMyNotifications\ListMyNotifications;
+use Flexipos\Notifications\Features\ListMyNotifications\ListMyNotificationsHandler;
 use Flexipos\Notifications\Features\ListTemplates\ListTemplates;
 use Flexipos\Notifications\Features\ListTemplates\ListTemplatesHandler;
+use Flexipos\Notifications\Features\MarkAllNotificationsRead\MarkAllNotificationsRead;
+use Flexipos\Notifications\Features\MarkAllNotificationsRead\MarkAllNotificationsReadHandler;
+use Flexipos\Notifications\Features\MarkNotificationRead\MarkNotificationRead;
+use Flexipos\Notifications\Features\MarkNotificationRead\MarkNotificationReadHandler;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsent;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsentHandler;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDelivery;
@@ -181,6 +187,10 @@ function notificationsSlices(): array
         'GetDelivery' => [NotificationsPermissions::DELIVERIES_VIEW, fn (?string $a, array $t) => app(GetDeliveryHandler::class)->handle(new GetDelivery((int) $t['delivery'], $a))],
         'CountDeliveries' => [NotificationsPermissions::DELIVERIES_VIEW, fn (?string $a) => app(CountDeliveriesHandler::class)->handle(new CountDeliveries([], $a))],
         'RetryDelivery' => [NotificationsPermissions::DELIVERIES_RETRY, fn (?string $a, array $t) => app(RetryDeliveryHandler::class)->handle(new RetryDelivery((int) $t['failed_delivery'], $a))],
+        // The inbox (T-040b): the key gates the call, and the recipient is always the actor.
+        'ListMyNotifications' => [NotificationsPermissions::INBOX_READ, fn (?string $a) => app(ListMyNotificationsHandler::class)->handle(new ListMyNotifications(null, null, null, $a))],
+        'MarkNotificationRead' => [NotificationsPermissions::INBOX_READ, fn (?string $a, array $t) => app(MarkNotificationReadHandler::class)->handle(new MarkNotificationRead($t['notification'], $a))],
+        'MarkAllNotificationsRead' => [NotificationsPermissions::INBOX_READ, fn (?string $a) => app(MarkAllNotificationsReadHandler::class)->handle(new MarkAllNotificationsRead($a))],
     ];
 }
 
@@ -200,6 +210,7 @@ function notificationsTargets(): array
         'inactive_template' => NotificationsSeed::template('matrix.off', 'email', 'en', ['is_active' => false]),
         'delivery' => (string) NotificationsSeed::delivery(),
         'failed_delivery' => (string) NotificationsSeed::delivery(['status' => 'failed', 'error_code' => 'driver_error']),
+        'notification' => NotificationsSeed::notification(NotificationsSeed::employee('matrix-inbox-owner')),
     ];
 }
 
@@ -280,3 +291,51 @@ it('lets the holder of exactly the key past authorization, for every admin slice
     expect($refused?->reason)->not->toBe(NotificationRefusal::NotPermitted)
         ->and(array_values(array_filter($sql, notificationsTouchesNotificationTables(...))))->not->toBe([]);
 })->with(array_keys(notificationsSlices()));
+
+/**
+ * The slices that are deliberately **not** in the matrix above, each a system
+ * path with no actor (the calling module or the console has already decided).
+ * A new slice is either a row of {@see notificationsSlices()} or an entry here
+ * with its reason: the test below fails on any other.
+ *
+ * @return array<string, string>
+ */
+function notificationsExcludedSlices(): array
+{
+    return [
+        'AttemptDelivery' => 'the consumer of a queued delivery; no actor (AC-105)',
+        'DispatchDueDeliveries' => 'a console sweep; no actor (AC-59)',
+        'PurgeDeliveries' => 'the console retention purge; no actor, its audit row has a null actor (T-040b B4, C-12)',
+        'RequestNotification' => 'the published send contract; the calling module has authorised its own action (AC-105)',
+    ];
+}
+
+it('lists every slice of the package either in the matrix or as an explicit exclusion (T-040b C-12)', function () {
+    $directories = array_map('basename', glob(__DIR__.'/../../src/Features/*', GLOB_ONLYDIR) ?: []);
+    sort($directories);
+
+    $accounted = array_merge(array_keys(notificationsSlices()), array_keys(notificationsExcludedSlices()));
+    sort($accounted);
+
+    expect($directories)->toBe($accounted);
+});
+
+it('gives an employee holding every notification key only their own inbox, and no key reaches another employee\'s (B1)', function () {
+    $admin = NotificationsSeed::admin();
+    $other = NotificationsSeed::employee('inbox-neighbour');
+
+    $mine = NotificationsSeed::notification($admin);
+    $theirs = NotificationsSeed::notification($other);
+
+    $list = app(ListMyNotificationsHandler::class)->handle(new ListMyNotifications(null, null, null, $admin));
+
+    expect(array_column($list->items, 'id'))->toBe([$mine]);
+
+    NotificationsRefusals::expect(NotificationRefusal::NotFound, fn () => app(MarkNotificationReadHandler::class)->handle(new MarkNotificationRead($theirs, $admin)));
+
+    $marked = app(MarkAllNotificationsReadHandler::class)->handle(new MarkAllNotificationsRead($admin));
+
+    expect($marked->marked)->toBe(1)
+        ->and(NotificationsSeed::row('notifications', $theirs)['read_at'])->toBeNull()
+        ->and(NotificationsSeed::row('notifications', $mine)['read_at'])->not->toBeNull();
+});

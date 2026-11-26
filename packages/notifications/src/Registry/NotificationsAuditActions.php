@@ -11,6 +11,7 @@ use Flexipos\Notifications\Features\CreateTemplate\CreateTemplateHandler;
 use Flexipos\Notifications\Features\DeactivateChannelConfig\DeactivateChannelConfigHandler;
 use Flexipos\Notifications\Features\DeactivateTemplate\DeactivateTemplateHandler;
 use Flexipos\Notifications\Features\DeleteChannelConfig\DeleteChannelConfigHandler;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesHandler;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsentHandler;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDeliveryHandler;
 use Flexipos\Notifications\Features\UpdateChannelConfig\UpdateChannelConfigHandler;
@@ -24,8 +25,8 @@ use Flexipos\Notifications\Features\UpdateTemplate\UpdateTemplateHandler;
  * copied** (the finance, organization, catalog and customers precedent):
  * this list cannot drift from what the handlers actually pass. It holds the
  * twelve actions T-040 declares, the last of them (a manual retry) arriving
- * with the delivery reads; T-040b adds the thirteenth,
- * `notifications_deliveries_purged`, with its handler.
+ * with the delivery reads, and T-040b's thirteenth,
+ * `notifications_deliveries_purged`, which arrives with the purge handler.
  */
 final class NotificationsAuditActions
 {
@@ -50,6 +51,7 @@ final class NotificationsAuditActions
         DeactivateTemplateHandler::ACTION,
         RecordConsentHandler::ACTION,
         RetryDeliveryHandler::ACTION,
+        PurgeDeliveriesHandler::ACTION,
     ];
 
     private function __construct() {}

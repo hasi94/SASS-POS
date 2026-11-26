@@ -82,4 +82,8 @@ enum NotificationRefusal: string
     case MaxAttemptsExceeded = 'max_attempts_exceeded';
     case DeliveryCorrupt = 'delivery_corrupt';
     case Expired = 'expired';
+
+    // The inbox (T-040b): a notification that is not there, or not the caller's own.
+    // One answer for both, so existence is not disclosed.
+    case NotFound = 'not_found';
 }

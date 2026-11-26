@@ -237,8 +237,16 @@ function notifScanDeliveriesWriter(string $root): array
     return array_values(array_unique($found));
 }
 
+const NOTIF_SCAN_PURGER = 'packages/notifications/src/Features/PurgeDeliveries/PurgeDeliveriesHandler.php';
+
+const NOTIF_SCAN_DELETE_VERBS = '/(?:->|::)(?:delete|truncate|forceDelete)\s*\(/';
+
 /**
- * No code deletes a delivery, the writer included (T-040b narrows this to the purge).
+ * One deleter of `deliveries` (T-040b C-1): no code deletes a delivery except
+ * `DeliveryWriter::deletePurgeable`, and no file but `PurgeDeliveriesHandler`
+ * calls that method. A raw `delete from` or `truncate` statement is reported
+ * in every file, the writer included; a delete verb anywhere else in the
+ * writer, outside the one method, is reported as well.
  *
  * @return list<string>
  */
@@ -247,6 +255,7 @@ function notifScanDeliveriesDelete(string $root): array
     $found = [];
 
     foreach (notifScanProduction($root) as $path => $source) {
+        $code = SourceRules::codeOnly($source);
         $names = notifScanTablesInSource($source, ['deliveries']) !== [];
 
         foreach (notifScanLiterals($source) as $literal) {
@@ -255,8 +264,117 @@ function notifScanDeliveriesDelete(string $root): array
             }
         }
 
-        if ($names && preg_match('/(?:->|::)(?:delete|truncate|forceDelete)\s*\(/', SourceRules::codeOnly($source)) === 1) {
+        if ($path === NOTIF_SCAN_WRITER) {
+            $body = notifScanMethods($code)['deletePurgeable'] ?? '';
+            $elsewhere = $body === '' ? $code : str_replace($body, '', $code);
+
+            if ($names && preg_match(NOTIF_SCAN_DELETE_VERBS, $elsewhere) === 1) {
+                $found[] = $path.': deletes outside deletePurgeable';
+            }
+
+            // Inside the one method only a plain `delete(` is allowed, never a truncate.
+            if ($names && preg_match('/(?:->|::)(?:truncate|forceDelete)\s*\(/', $code) === 1) {
+                $found[] = $path.': truncates';
+            }
+        } elseif ($names && preg_match(NOTIF_SCAN_DELETE_VERBS, $code) === 1) {
             $found[] = $path.': names deliveries and calls delete';
+        }
+
+        // The method's one caller: the definition itself is not a call.
+        $withoutDefinition = (string) preg_replace('/\bfunction\s+deletePurgeable\b/', '', $code);
+
+        if ($path !== NOTIF_SCAN_PURGER && str_contains($withoutDefinition, 'deletePurgeable')) {
+            $found[] = $path.': calls deletePurgeable';
+        }
+    }
+
+    return array_values(array_unique($found));
+}
+
+/**
+ * The inbox slices read and write only the actor's own rows (T-040b step 24,
+ * C-9, T-040 step 24).
+ *
+ * - `InboxRows` names the `notifications` table in exactly one place, its
+ *   `own()` method, and every other method of the class goes through `own(`,
+ *   so each statement is filtered by the employee the caller passes;
+ * - the three inbox commands take no parameter that names an employee or a
+ *   recipient, so nothing a caller supplies can pick whose inbox is read;
+ * - no inbox handler names `recipient_employee_id`, and each reads the actor
+ *   from its command;
+ * - no file of an inbox slice names the `notifications` table itself.
+ *
+ * @return list<string>
+ */
+function notifScanInboxActor(string $root): array
+{
+    $found = [];
+    $base = 'packages/notifications/src/';
+    $rowsPath = $base.'Inbox/InboxRows.php';
+    $slices = ['ListMyNotifications', 'MarkNotificationRead', 'MarkAllNotificationsRead'];
+
+    $files = notifScanProduction($root);
+
+    if (! isset($files[$rowsPath])) {
+        return [$rowsPath.': file is missing'];
+    }
+
+    $rows = SourceRules::codeOnly($files[$rowsPath]);
+    $methods = notifScanMethods($rows);
+
+    foreach ($methods as $name => $body) {
+        $tableUses = substr_count($body, "table('notifications')") + substr_count($body, 'table("notifications")');
+
+        if ($name === 'own') {
+            if ($tableUses !== 1 || ! str_contains($body, "'recipient_employee_id'")) {
+                $found[] = $rowsPath.': own() does not build the one employee-filtered query';
+            }
+
+            continue;
+        }
+
+        if ($tableUses > 0) {
+            $found[] = $rowsPath.': '.$name.' names the table outside own()';
+        }
+
+        if ($name !== '__construct' && ! str_contains($body, '$this->own(')) {
+            $found[] = $rowsPath.': '.$name.' does not go through own()';
+        }
+    }
+
+    if (! isset($methods['own'])) {
+        $found[] = $rowsPath.': has no own() method';
+    }
+
+    foreach ($slices as $slice) {
+        foreach ($files as $path => $source) {
+            if (! str_starts_with($path, $base.'Features/'.$slice.'/')) {
+                continue;
+            }
+
+            $code = SourceRules::codeOnly($source);
+            $file = basename($path, '.php');
+
+            if (notifScanTablesInSource($source, ['notifications']) !== []) {
+                $found[] = $path.': names the notifications table';
+            }
+
+            if ($file === $slice) {
+                if (preg_match('/function\s+__construct\s*\((.*?)\)\s*\{/s', $code, $constructor) === 1
+                    && preg_match('/\$\w*(?:employee|recipient)\w*/i', $constructor[1]) === 1) {
+                    $found[] = $path.': the command takes an employee or recipient';
+                }
+            }
+
+            if (str_ends_with($file, 'Handler')) {
+                if (str_contains($code, 'recipient_employee_id')) {
+                    $found[] = $path.': names recipient_employee_id';
+                }
+
+                if (! str_contains($code, '->actorId')) {
+                    $found[] = $path.': does not read the actor from its command';
+                }
+            }
         }
     }
 

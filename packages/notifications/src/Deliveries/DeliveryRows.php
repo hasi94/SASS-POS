@@ -33,6 +33,14 @@ use Illuminate\Database\Query\Builder;
  */
 class DeliveryRows
 {
+    /**
+     * The statuses the retention purge may delete (T-040b B4): every status a
+     * delivery can hold except `queued`, which the purge expires instead.
+     *
+     * @var list<string>
+     */
+    public const PURGEABLE_STATUSES = ['sent', 'delivered', 'failed', 'bounced', 'suppressed'];
+
     public function __construct(private readonly TenantConnection $tenant) {}
 
     // -- Locking reads: the write paths ---------------------------------
@@ -53,6 +61,54 @@ class DeliveryRows
     public function byKeyHashForUpdate(string $keyHash): ?object
     {
         return $this->query()->where('idempotency_key_hash', $keyHash)->lockForUpdate()->first();
+    }
+
+    /**
+     * The ids of the `queued` deliveries created before the cutoff, oldest
+     * first, at most `$limit`, **locked**: the retention purge's first phase
+     * (T-040b C-9). Ids only: the purge never decodes a row it expires.
+     *
+     * @return list<int>
+     */
+    public function expirableIdsForUpdate(string $cutoff, int $limit): array
+    {
+        $ids = $this->query()
+            ->where('status', 'queued')
+            ->where('created_at', '<', $cutoff)
+            ->orderBy('id')
+            ->limit($limit)
+            ->lockForUpdate()
+            ->pluck('id');
+
+        return array_values(array_map(static fn (mixed $id): int => (int) $id, $ids->all()));
+    }
+
+    /**
+     * The ids of the deliveries the purge may delete, oldest first, at most
+     * `$limit`, **locked** (T-040b C-3, C-4, C-9): a status in
+     * {@see self::PURGEABLE_STATUSES}, created before the cutoff, and **not**
+     * a row this very run expired (`error_code = expired` with `updated_at` at
+     * or after `$now`), so that row is deleted by a later run. A status this
+     * code does not know matches nothing and survives. Ids only.
+     *
+     * @return list<int>
+     */
+    public function purgeableIdsForUpdate(string $cutoff, string $now, int $limit): array
+    {
+        $ids = $this->query()
+            ->whereIn('status', self::PURGEABLE_STATUSES)
+            ->where('created_at', '<', $cutoff)
+            ->where(static function (Builder $notJustExpired) use ($now): void {
+                $notJustExpired->whereNull('error_code')
+                    ->orWhere('error_code', '!=', 'expired')
+                    ->orWhere('updated_at', '<', $now);
+            })
+            ->orderBy('id')
+            ->limit($limit)
+            ->lockForUpdate()
+            ->pluck('id');
+
+        return array_values(array_map(static fn (mixed $id): int => (int) $id, $ids->all()));
     }
 
     // -- Plain reads ------------------------------------------------------

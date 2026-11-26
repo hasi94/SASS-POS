@@ -164,6 +164,25 @@ class DeliveryWriter
     }
 
     /**
+     * `queued` to `failed` with `error_code = expired`: the retention purge's
+     * first phase (T-040b B4, C-2). No attempt is counted and the stored
+     * `error` is cleared, so the row says only that it expired.
+     *
+     * The state machine is consulted with a fixed channel, as in
+     * {@see self::markCorrupt()}: the channel only matters to the move to
+     * `delivered`, and a stale row's own may be a value this version cannot
+     * read, which would otherwise throw and fail the tenant's whole purge.
+     */
+    public function markExpired(object $row, CarbonImmutable $now): void
+    {
+        $this->move($row, DeliveryStatus::Failed, [
+            'error_code' => NotificationRefusal::Expired->value,
+            'error' => null,
+            'updated_at' => self::at($now),
+        ], channel: Channel::Email);
+    }
+
+    /**
      * `queued` to `suppressed`: consent refused at the attempt. Attempts
      * unchanged, driver never called (AC-66).
      */
@@ -268,6 +287,33 @@ class DeliveryWriter
         $at = self::at($now);
 
         $this->update($id, ['dispatched_at' => $at, 'updated_at' => $at]);
+    }
+
+    // -- Deletion: the one door, for the retention purge -------------------
+
+    /**
+     * Delete the given deliveries, the retention purge's second phase
+     * (T-040b B4, C-1). **The one `delete` on `deliveries` in the package**, and
+     * `PurgeDeliveriesHandler` is its one caller (a source scan holds both).
+     *
+     * The caller passes ids it selected `FOR UPDATE` in its own transaction.
+     * The status filter is a second line: a `queued` row, or one whose status
+     * this version does not know, is never deleted even by a wrong id. Returns
+     * how many rows went. `notifications.delivery_id` is `ON DELETE SET NULL`,
+     * so no inbox row is deleted or blocks this.
+     *
+     * @param  list<int>  $ids
+     */
+    public function deletePurgeable(array $ids): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+
+        return $this->tenant->get()->table('deliveries')
+            ->whereIn('id', $ids)
+            ->whereIn('status', DeliveryRows::PURGEABLE_STATUSES)
+            ->delete();
     }
 
     // -- Internals --------------------------------------------------------

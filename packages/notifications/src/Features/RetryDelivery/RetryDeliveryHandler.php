@@ -75,10 +75,18 @@ final class RetryDeliveryHandler
                 throw NotificationRefused::because(NotificationRefusal::DeliveryNotFound, 'The delivery does not exist.', 'delivery_id');
             }
 
+            // A stored channel this version cannot read is a corrupt row, refused by
+            // name: `Channel::from()` would throw and the retry route would answer 500.
+            $channel = Channel::tryFrom((string) $row->channel);
+
+            if ($channel === null) {
+                throw NotificationRefused::because(NotificationRefusal::DeliveryCorrupt, 'The stored delivery cannot be read.', 'delivery_id');
+            }
+
             DeliveryStateMachine::assertMove(
                 DeliveryStatus::from((string) $row->status),
                 DeliveryStatus::Queued,
-                Channel::from((string) $row->channel),
+                $channel,
                 true,
             );
 

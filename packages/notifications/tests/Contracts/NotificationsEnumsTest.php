@@ -103,6 +103,8 @@ function notificationsSpecReasonCodes(): array
         // Delivery lifecycle.
         'invalid_transition', 'delivery_not_found', 'delivery_expired', 'driver_not_registered',
         'driver_error', 'max_attempts_exceeded', 'delivery_corrupt', 'expired',
+        // The inbox (T-040b): a notification that is not the caller's own, or not there.
+        'not_found',
     ];
 }
 

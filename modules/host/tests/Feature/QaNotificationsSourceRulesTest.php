@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Flexipos\Kernel\Schema\Support\SourceRules;
 use Illuminate\Support\Facades\File;
 
 require_once __DIR__.'/../Support/notifications-source-scanner.php';
@@ -90,16 +91,30 @@ it('AC-82: nothing but DeliveryWriter writes deliveries, and nothing hands out a
     expect(notifScanDeliveriesWriter(qaNotifRoot()))->toBe([]);
 });
 
-it('AC-82: no code deletes a delivery', function () {
+it('AC-82, T-040b C-1: one deleter, DeliveryWriter::deletePurgeable, and one caller, PurgeDeliveriesHandler', function () {
     expect(notifScanDeliveriesDelete(qaNotifRoot()))->toBe([]);
 });
 
-it('AC-72: every terminal read in the four rows classes outside an Unlocked method takes a lock', function () {
+it('T-040b C-1: the delete scan is not vacuous: the writer holds the one method, and the purge handler calls it', function () {
+    $files = notifScanProduction(qaNotifRoot());
+    $writer = SourceRules::codeOnly($files[NOTIF_SCAN_WRITER]);
+
+    expect(notifScanMethods($writer))->toHaveKey('deletePurgeable')
+        ->and(preg_match_all(NOTIF_SCAN_DELETE_VERBS, $writer))->toBe(1)
+        ->and(SourceRules::codeOnly($files[NOTIF_SCAN_PURGER]))->toContain('->deletePurgeable(');
+});
+
+it('T-040b C-9: the inbox slices filter by the actor and by nothing a caller supplies', function () {
+    expect(notifScanInboxActor(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-72: every terminal read in the five rows classes outside an Unlocked method takes a lock', function () {
     $rows = [
         'packages/notifications/src/Deliveries/DeliveryRows.php',
         'packages/notifications/src/Channels/ChannelConfigRows.php',
         'packages/notifications/src/Templates/TemplateRows.php',
         'packages/notifications/src/Consent/ConsentRows.php',
+        'packages/notifications/src/Inbox/InboxRows.php',
     ];
 
     expect(notifScanLockedReads(qaNotifRoot(), $rows))->toBe([]);
@@ -196,7 +211,7 @@ it('control: the same write inside DeliveryWriter is not reported, so the exempt
     expect($found)->toBe([]);
 });
 
-it('control: a delete on deliveries is reported, DeliveryWriter included', function (string $path, string $body) {
+it('control: a delete on deliveries is reported anywhere but inside DeliveryWriter::deletePurgeable (C-1)', function (string $path, string $body) {
     $found = qaNotifPlanted(
         [$path => "<?php\n".$body."\n"],
         static fn (string $root): array => notifScanDeliveriesDelete($root),
@@ -204,10 +219,76 @@ it('control: a delete on deliveries is reported, DeliveryWriter included', funct
 
     expect($found)->not->toBe([]);
 })->with([
-    'writer deleting' => [NOTIF_SCAN_WRITER, "DB::table('deliveries')->where('id', 1)->delete();"],
+    'writer deleting at the top level' => [NOTIF_SCAN_WRITER, "DB::table('deliveries')->where('id', 1)->delete();"],
+    'writer deleting in another method' => [NOTIF_SCAN_WRITER, "final class W { public function other(): void { \$this->t->table('deliveries')->where('id', 1)->delete(); } public function deletePurgeable(array \$ids): int { return 0; } }"],
+    'writer truncating' => [NOTIF_SCAN_WRITER, "final class W { public function deletePurgeable(array \$ids): int { return \$this->t->table('deliveries')->truncate(); } }"],
+    'writer with a raw delete inside the method' => [NOTIF_SCAN_WRITER, "final class W { public function deletePurgeable(array \$ids): int { return \$this->t->statement('delete from deliveries'); } }"],
+    'the purge handler deleting itself' => [NOTIF_SCAN_PURGER, "final class H { public function handle(): int { return \$this->tenant->get()->table('deliveries')->whereIn('id', [1])->delete(); } }"],
     'raw delete' => ['packages/notifications/src/Plant.php', "\$c->statement('delete from deliveries');"],
     'truncate' => ['packages/customers/src/Plant.php', "DB::table('deliveries')->truncate();"],
+    'a rows class deleting' => ['packages/notifications/src/Deliveries/DeliveryRows.php', "final class R { public function gone(): int { return \$this->query()->table('deliveries')->where('id', 1)->delete(); } }"],
+    'another handler deleting' => ['packages/notifications/src/Features/Plant/PlantHandler.php', "\$c->table('deliveries')->where('id', 1)->delete();"],
 ]);
+
+it('control: only PurgeDeliveriesHandler may call deletePurgeable (C-1)', function (string $path) {
+    $found = qaNotifPlanted(
+        [$path => "<?php\nfinal class C { public function go(\$writer): int { return \$writer->deletePurgeable([1]); } }\n"],
+        static fn (string $root): array => notifScanDeliveriesDelete($root),
+    );
+
+    expect($found)->toBe($path === NOTIF_SCAN_PURGER ? [] : [$path.': calls deletePurgeable']);
+})->with([
+    'the purge handler' => [NOTIF_SCAN_PURGER],
+    'another handler' => ['packages/notifications/src/Features/RetryDelivery/RetryDeliveryHandler.php'],
+    'a rows class' => ['packages/notifications/src/Deliveries/DeliveryRows.php'],
+    'another package' => ['packages/customers/src/Plant.php'],
+    'the host app' => ['modules/host/app/Plant.php'],
+]);
+
+it('control: the delete in the writer is clean inside deletePurgeable, and its definition is not a caller (C-1)', function () {
+    $found = qaNotifPlanted(
+        [NOTIF_SCAN_WRITER => "<?php\nfinal class W { public function deletePurgeable(array \$ids): int { return \$this->t->table('deliveries')->whereIn('id', \$ids)->delete(); } }\n"],
+        static fn (string $root): array => notifScanDeliveriesDelete($root),
+    );
+
+    expect($found)->toBe([]);
+});
+
+it('control: an inbox rule breach is reported, and a clean inbox is not (C-9)', function (string $path, string $body, string $expected) {
+    $clean = [
+        'packages/notifications/src/Inbox/InboxRows.php' => "<?php\nfinal class InboxRows {\n public function __construct(private \$tenant) {}\n public function ownForUpdate(string \$id, string \$employeeId): ?object { return \$this->own(\$employeeId)->where('id', \$id)->lockForUpdate()->first(); }\n private function own(string \$employeeId) { return \$this->tenant->get()->table('notifications')->where('recipient_employee_id', \$employeeId); }\n}\n",
+        'packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsRead.php' => "<?php\nfinal class MarkAllNotificationsRead { public function __construct(public readonly ?string \$actorId = null) {} }\n",
+        'packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsReadHandler.php' => "<?php\nfinal class MarkAllNotificationsReadHandler { public function handle(\$command) { return \$this->rows->markAllRead(\$command->actorId); } }\n",
+    ];
+
+    expect(qaNotifPlanted($clean, static fn (string $root): array => notifScanInboxActor($root)))->toBe([]);
+
+    $found = qaNotifPlanted(
+        [$path => "<?php\n".$body."\n"] + $clean,
+        static fn (string $root): array => notifScanInboxActor($root),
+    );
+
+    expect(array_map(static fn (string $line): string => substr($line, strlen($path) + 2), array_filter($found, static fn (string $line): bool => str_starts_with($line, $path.':'))))
+        ->toContain($expected);
+})->with([
+    'a command that takes an employee' => ['packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsRead.php', 'final class MarkAllNotificationsRead { public function __construct(public readonly ?string $employeeId = null, public readonly ?string $actorId = null) {} }', 'the command takes an employee or recipient'],
+    'a command that takes a recipient' => ['packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsRead.php', 'final class MarkAllNotificationsRead { public function __construct(public readonly ?string $recipientId = null) {} }', 'the command takes an employee or recipient'],
+    'a handler reading the column' => ['packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsReadHandler.php', 'final class MarkAllNotificationsReadHandler { public function handle($c) { return $this->rows->x($c->actorId, \'recipient_employee_id\'); } }', 'names recipient_employee_id'],
+    'a handler that never reads the actor' => ['packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsReadHandler.php', 'final class MarkAllNotificationsReadHandler { public function handle($c) { return $this->rows->markAllRead($c->whoever); } }', 'does not read the actor from its command'],
+    'a handler naming the table' => ['packages/notifications/src/Features/MarkAllNotificationsRead/MarkAllNotificationsReadHandler.php', 'final class MarkAllNotificationsReadHandler { public function handle($c) { return $this->t->table(\'notifications\')->where(\'x\', $c->actorId)->update([]); } }', 'names the notifications table'],
+    'a rows method that skips own()' => ['packages/notifications/src/Inbox/InboxRows.php', 'final class InboxRows { public function __construct(private $tenant) {} public function everyone() { return $this->tenant->get()->table(\'notifications\')->get(); } private function own(string $employeeId) { return $this->tenant->get()->table(\'notifications\')->where(\'recipient_employee_id\', $employeeId); } }', 'everyone names the table outside own()'],
+    'a rows method that does not use own' => ['packages/notifications/src/Inbox/InboxRows.php', 'final class InboxRows { public function __construct(private $tenant) {} public function everyone() { return 1; } private function own(string $employeeId) { return $this->tenant->get()->table(\'notifications\')->where(\'recipient_employee_id\', $employeeId); } }', 'everyone does not go through own()'],
+    'an own() that does not filter' => ['packages/notifications/src/Inbox/InboxRows.php', 'final class InboxRows { public function __construct(private $tenant) {} private function own(string $employeeId) { return $this->tenant->get()->table(\'notifications\'); } }', 'own() does not build the one employee-filtered query'],
+]);
+
+it('control: a missing InboxRows file is reported, not read as clean (C-9)', function () {
+    $found = qaNotifPlanted(
+        ['packages/notifications/src/Plant.php' => "<?php\n"],
+        static fn (string $root): array => notifScanInboxActor($root),
+    );
+
+    expect($found)->toBe(['packages/notifications/src/Inbox/InboxRows.php: file is missing']);
+});
 
 it('control: an unlocked terminal read in a rows class is reported, a locked or Unlocked-named one is not', function () {
     $path = 'packages/notifications/src/Deliveries/DeliveryRows.php';
@@ -232,6 +313,10 @@ it('control: a write slice calling a terminal read is reported, a read slice is 
 
     expect($planted('CreateThing'))->not->toBe([])
         ->and($planted('RetryThing'))->not->toBe([])
+        ->and($planted('MarkNotificationRead'))->not->toBe([])
+        ->and($planted('MarkAllNotificationsRead'))->not->toBe([])
+        ->and($planted('PurgeDeliveries'))->not->toBe([])
+        ->and($planted('ListMyNotifications'))->toBe([])
         ->and($planted('ListThings'))->toBe([])
         ->and($planted('GetThing'))->toBe([])
         ->and($planted('CountThings'))->toBe([]);

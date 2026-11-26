@@ -11,6 +11,7 @@ use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
 use Flexipos\Notifications\Pipeline\DeliveryRequestedConsumer;
 use Flexipos\Notifications\Registry\NotificationsPermissions;
 use Flexipos\Notifications\Support\NotificationsSettings;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use LogicException;
 use Tests\TestCase;
@@ -170,7 +171,7 @@ it('is found by the permission registry sweep through the booted provider', func
         ->and($registry->keysByProvider()[NotificationsServiceProvider::class])->toBe($keys);
 });
 
-it('declares exactly the twelve audit actions T-040 owns, under the notifications module, each once (AC-103)', function () {
+it('declares exactly the thirteen audit actions T-040 and T-040b own, under the notifications module, each once (AC-103)', function () {
     $provider = array_values(app()->getProviders(NotificationsServiceProvider::class))[0] ?? null;
 
     if (! $provider instanceof NotificationsServiceProvider) {
@@ -193,8 +194,9 @@ it('declares exactly the twelve audit actions T-040 owns, under the notification
             'notifications_template_deactivated',
             'notifications_consent_recorded',
             'notifications_delivery_retried',
+            'notifications_deliveries_purged',
         ])
-        ->and(array_unique($actions['notifications']))->toHaveCount(12);
+        ->and(array_unique($actions['notifications']))->toHaveCount(13);
 });
 
 it('binds the published send contract and declares the notifications consumer group (AC-49, AC-58)', function () {
@@ -207,4 +209,17 @@ it('binds the published send contract and declares the notifications consumer gr
 
 it('registers the dispatch command for the console (AC-59)', function () {
     expect(array_keys(Artisan::all()))->toContain('notifications:dispatch-due');
+});
+
+it('registers the retention purge command for the console and schedules it daily, never overlapping (B4, C-7)', function () {
+    $events = array_values(array_filter(
+        app(Schedule::class)->events(),
+        static fn ($event): bool => str_contains((string) $event->command, 'notifications:purge-deliveries'),
+    ));
+
+    expect(array_keys(Artisan::all()))->toContain('notifications:purge-deliveries')
+        ->and($events)->toHaveCount(1)
+        ->and($events[0]->expression)->toBe('0 0 * * *')
+        ->and($events[0]->withoutOverlapping)->toBeTrue()
+        ->and($events[0]->expiresAt)->toBe(60);
 });

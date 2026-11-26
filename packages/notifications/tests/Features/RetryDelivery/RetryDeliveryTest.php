@@ -12,6 +12,8 @@ use Flexipos\Notifications\Features\AttemptDelivery\AttemptDeliveryHandler;
 use Flexipos\Notifications\Features\AttemptDelivery\AttemptOutcome;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveries;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveriesHandler;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveries;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesHandler;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDelivery;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDeliveryHandler;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDeliveryResult;
@@ -233,4 +235,40 @@ it('does not retry another tenant\'s delivery (tenant scoping)', function () {
     AccessTenantFixture::switchTo('tenant-b');
 
     NotificationsRefusals::expect(NotificationRefusal::DeliveryNotFound, fn () => retryDelivery(NotificationsSeed::actor('retrier-b', NotificationsPermissions::DELIVERIES_RETRY), $id));
+});
+
+it('refuses to retry a row the purge expired, end to end from a stale queued delivery (T-040b B4, C-13)', function () {
+    $id = NotificationsSeed::delivery(['created_at' => '2026-05-01 09:00:00.000', 'updated_at' => '2026-05-01 09:00:00.000']);
+
+    $result = app(PurgeDeliveriesHandler::class)->handle(new PurgeDeliveries);
+
+    expect($result->expired)->toBe(1)
+        ->and(retryRow($id))->toMatchArray(['status' => 'failed', 'error_code' => 'expired']);
+
+    $outboxBefore = NotificationsSeed::connection()->table('outbox_events')->count();
+
+    NotificationsRefusals::expect(NotificationRefusal::DeliveryExpired, fn () => retryDelivery(retrier(), $id));
+
+    expect(retryRow($id))->toMatchArray(['status' => 'failed', 'error_code' => 'expired'])
+        ->and(NotificationsSeed::connection()->table('outbox_events')->count())->toBe($outboxBefore);
+});
+
+it('refuses a failed row whose stored channel it cannot read as delivery_corrupt, never throwing (T-040b Q-3)', function () {
+    $id = retryFailed(['channel' => 'carrier_pigeon', 'error_code' => 'delivery_corrupt', 'error' => 'The stored channel cannot be read.']);
+    $before = retryRow($id);
+
+    $refused = NotificationsRefusals::expect(NotificationRefusal::DeliveryCorrupt, fn () => retryDelivery(retrier(), $id));
+
+    expect($refused->field)->toBe('delivery_id')
+        ->and(retryRow($id))->toBe($before)
+        ->and(NotificationsSeed::audit())->toBe([])
+        ->and(NotificationsSeed::connection()->table('outbox_events')->count())->toBe(0);
+});
+
+it('still retries a delivery_corrupt row whose unreadable part is the category, not the channel (T-040b Q-3)', function () {
+    $id = retryFailed(['category' => 'unheard_of', 'error_code' => 'delivery_corrupt', 'error' => 'The stored category cannot be read.']);
+
+    retryDelivery(retrier(), $id);
+
+    expect(retryRow($id))->toMatchArray(['status' => 'queued', 'attempts' => 0, 'error_code' => null]);
 });

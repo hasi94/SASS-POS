@@ -15,6 +15,7 @@ use Flexipos\Contracts\Notifications\NotificationSender;
 use Flexipos\Notifications\Drivers\LogDriver;
 use Flexipos\Notifications\Drivers\NullDriver;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveriesCommand;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesCommand;
 use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
 use Flexipos\Notifications\Pipeline\DeliveryRequestedConsumer;
 use Flexipos\Notifications\Registry\NotificationsAuditActions;
@@ -55,7 +56,7 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
         $this->app->bind(NotificationSender::class, DatabaseNotificationSender::class);
 
         if ($this->app->runningInConsole()) {
-            $this->commands([DispatchDueDeliveriesCommand::class]);
+            $this->commands([DispatchDueDeliveriesCommand::class, PurgeDeliveriesCommand::class]);
         }
     }
 
@@ -76,6 +77,13 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
             $schedule->command(DispatchDueDeliveriesCommand::class)
                 ->everyMinute()
                 ->withoutOverlapping(10);
+
+            // The retention purge (T-040b B4): daily, never overlapping, the lock
+            // expiring after 60 minutes (D-75: never the 24-hour default). It is
+            // as inert as the sweep above until a scheduler runs (FP-319).
+            $schedule->command(PurgeDeliveriesCommand::class)
+                ->daily()
+                ->withoutOverlapping(60);
         });
     }
 
