@@ -479,7 +479,7 @@ These rules carry over from T-032 §6:
 
 #### Chunk B: the pure core
 
-- [ ] **Step 4: contracts** (Ruling 2, plus `CustomerContacts`), after Ruling 14's sweep.
+- [x] **Step 4: contracts** (Ruling 2, plus `CustomerContacts`), after Ruling 14's sweep.
   - Files: `packages/contracts/src/Notifications/{Channel,Category,RecipientType,Priority,DeliveryStatus,SendOutcome,NotificationRequest,NotificationSender,DeliveryReceipt,NotificationRefused,NotificationRefusal,ChannelDriver,OutboundMessage,SendResult,CredentialField,DriverCredentials,DeclaresChannelDrivers}.php`; `packages/contracts/src/Customers/{CustomerContacts,CustomerContact}.php` (AC-115; no implementation yet, step 13). **Not** `DeliveryLinks`/`DeliveryLinkRefused` (part 2, step 26).
   - **`NotificationsEnumsTest`:** the exact value lists; `Channel::isSendable()`/`isOutbound()`; every reason code in the spec appears in `NotificationRefusal` exactly once, including the revision-2 codes (`field_not_supported_for_channel`, `encryption_unavailable`, `channel_not_configurable`, `not_updatable_here`, `already_active`, `already_inactive`, `delivery_expired`, `delivery_not_found`). T-040b's link reasons live in `DeliveryLinkRefused`, not here.
   - **`NotificationsShapesTest`:**
@@ -488,7 +488,7 @@ These rules carry over from T-032 §6:
     - `DriverCredentials` renders no value through `var_export`, `print_r`, `json_encode`, `serialize` or `__debugInfo` (sentinel).
   - **Targeted tests:** `N/Contracts/NotificationsEnumsTest.php`, `N/Contracts/NotificationsShapesTest.php`, `H/Feature/QaCustomersSourceRulesTest.php` (its contracts-purity case now also covers the two new customers contract files).
   - *(AC-6, AC-49 shapes, AC-115 contract half; groundwork for AC-20.)*
-- [ ] **Step 5: `Support\Input`, `Fields::only`, `ChannelConfigInput`, `ProviderPolicy`** (pure datasets).
+- [x] **Step 5: `Support\Input`, `Fields::only`, `ChannelConfigInput`, `ProviderPolicy`** (pure datasets).
   - **AC-3:** `log` and `null` for the four outbound channels; `ses`, `smtp`, `''` and `LOG` are each `provider_not_available`.
   - **AC-5, AC-113:** `webhook` is `channel_not_supported`; `in_app` is `channel_not_configurable`.
   - **AC-13:** `Email`, `' email'`, `"true"` and `1` are refused.
@@ -506,7 +506,7 @@ These rules carry over from T-032 §6:
   - **Mutations:** **N1** trims the from-address, making the leading-space row go red; **N2** uses `strcasecmp` for the provider, making `LOG` go red.
   - **Targeted tests:** `N/Support/NotificationsInputTest.php`, `N/Channels/NotificationsChannelConfigInputTest.php`.
   - *(AC-3, AC-5, AC-12 to AC-16, AC-18, AC-22 parsing, AC-113, AC-118 config parsing.)*
-- [ ] **Step 6: `TemplateSyntax` and `TemplateInput`** (pure).
+- [x] **Step 6: `TemplateSyntax` and `TemplateInput`** (pure).
   - **AC-27:** `Welcome`, `'welcome '`, 81 characters, `1abc` and `a-b` are refused; `order.receipt_v2` passes.
   - **AC-28:** `en` and `en-GB` pass; `EN`, `en-gb`, `eng` and `en_GB` are refused.
   - **AC-29 and AC-30:** subject rules per channel; `subject_not_supported` for sms, whatsapp and push; a CR in the subject is refused.
@@ -518,7 +518,7 @@ These rules carry over from T-032 §6:
   - **Mutations:** **N3** `^…$` instead of `\A…\z` (a key with a trailing newline goes red); **N4** allow dotted placeholder names (`{{a.b}}` goes red).
   - **Targeted tests:** `N/Templates/NotificationsTemplateSyntaxTest.php`, `N/Templates/NotificationsTemplateInputTest.php`.
   - *(AC-26 to AC-35 logic, AC-118 template parsing.)*
-- [ ] **Step 7: `VariableRules`, `Renderer`, `PlainText`, `Masking`** (pure).
+- [x] **Step 7: `VariableRules`, `Renderer`, `PlainText`, `Masking`** (pure).
   - **AC-39:** missing, unknown and invalid variables are all named in one refusal.
   - **AC-40:**
     - number: `12`, `"-3.1415"`; refused: `1.5` (float), `"1e3"`, `"1.12345"`, 19 digits;
@@ -539,7 +539,7 @@ These rules carry over from T-032 §6:
     - **N7** drops the bidi removal, making the U+202E row go red.
   - **Targeted tests:** `N/Rendering/NotificationsVariableRulesTest.php`, `N/Rendering/NotificationsRendererTest.php`, `N/Rendering/NotificationsPlainTextTest.php`, `N/Rendering/NotificationsMaskingTest.php`.
   - *(AC-8 masking, AC-39 to AC-48 logic, AC-92 masking.)*
-- [ ] **Step 8: `DeliveryStateMachine`, `Backoff`, `DailyLimit`, `ConsentPolicy`, `RecipientRules`, `PayloadHash`** (pure).
+- [x] **Step 8: `DeliveryStateMachine`, `Backoff`, `DailyLimit`, `ConsentPolicy`, `RecipientRules`, `PayloadHash`** (pure).
   - **AC-70:** all 36 (from, to) pairs; only the 8 listed pass.
   - **AC-75:** 60, 120, 240 and 480 seconds; the cap holds at large attempts; config validation (base 0, cap < base, 86,401).
   - **AC-76:** reaching the maximum gives `max_attempts_exceeded`.

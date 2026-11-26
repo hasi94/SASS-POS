@@ -43,6 +43,14 @@ final class Limits
     /** `channel_configs.from_address` and `deliveries.recipient`: an address snapshot. */
     public const ADDRESS = 191;
 
+    /**
+     * `channel_configs.from_address` for the channels that are not e-mail
+     * (AC-14): a sender name or short code, 1 to 50 characters. The column is
+     * the wider {@see self::ADDRESS}; this is the narrower rule on top of it,
+     * so it is not named in the widths map.
+     */
+    public const SENDER_ID = 50;
+
     /** `deliveries.provider_ref`: the reference a provider returned. */
     public const PROVIDER_REF = 191;
 
