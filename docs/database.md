@@ -1337,7 +1337,7 @@ An approval granted at one branch cannot be consumed by a write at another. A re
 | loyalty_programs | `[ID]` `[TS]`, name, earn_rule JSON (points per currency unit, per category), redeem_rule JSON (value per point, minimum, maximum share of a bill), tier_rules JSON, expiry_months, is_active |
 | loyalty_transactions | `[ID]` `[SYNC]`, customer_id FK, program_id FK, sale_id FK NULL, type enum(earn, redeem, adjust, expire, transfer), points signed, value, balance_after, expires_at, employee_id FK NULL, notes, created_at; unique (sale_id, type) where sale_id not null |
 | customer_notes | `[ID]` `[TS]` `[BY]`, customer_id FK CASCADE, note TEXT, pinned BOOL, follow_up_date NULL |
-| customer_communications | `[ID]` `[TS]`, customer_id FK, channel enum(call, email, sms, whatsapp, visit, campaign), direction enum(in, out), subject, body, campaign_ref, employee_id FK NULL, occurred_at, delivery_id FK NULL |
+| customer_communications | `[ID]` `[TS]`, customer_id FK, channel enum(call, email, sms, whatsapp, visit, campaign), direction enum(in, out), subject, body, campaign_ref, employee_id FK NULL, occurred_at, delivery_id BIGINT UNSIGNED NULL FK deliveries ON DELETE SET NULL (T-040b) |
 
 #### As built (T-028)
 
@@ -1404,6 +1404,8 @@ with `type`) keeps exactly one default address per `(customer, type)`. Both leav
 unconstrained, because NULLs are distinct in a unique index on both engines.
 
 **As built (T-030).** `loyalty_transactions.sale_id` is now built, so the deferral above no longer holds for that column: an expand migration adds it nullable with `unique(sale_id, type)`, and a separate contract migration adds the foreign key onto `sales`, after a data-clean check that counts rows naming no sale and refuses, changing nothing, when there are any. The other four deferrals stand. Nothing writes the column yet: the loyalty writer accepts a `sale_id` when its first caller needs one, and Sales builds no earn.
+
+**As built (T-040b).** `customer_communications.delivery_id` is now built, so the deferral above no longer holds for that column: an expand migration adds it as `BIGINT UNSIGNED NULL` with an index and no backfill, and a separate contract migration adds the foreign key onto `deliveries.id` with `ON DELETE SET NULL` (§3.3), after a data-clean check that refuses, changing nothing, when any value names no delivery. A delivery may be referenced by more than one communication, so there is no unique key. `LogCustomerCommunication` accepts a `delivery_id` only through the published `DeliveryLinks` contract, which checks that the delivery exists, belongs to the same customer and matches the channel; the customers package never reads `deliveries`. Nothing writes a communication automatically when a message is sent.
 
 ### 6.10 Finance — general ledger, AR, AP, cash and bank
 

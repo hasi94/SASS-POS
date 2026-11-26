@@ -139,9 +139,9 @@ The red-list rule applies after steps 22, 25 and 27: anything red that is not na
 
 ### Chunk F: inbox and retention
 
-- [ ] **Step 22: inbox slices** (B1, B2; C-9, C-10, C-11). As in T-040 step 22, plus `InboxRows`, `NotificationView` and the `not_found` case.
+- [x] **Step 22: inbox slices** (B1, B2; C-9, C-10, C-11). As in T-040 step 22, plus `InboxRows`, `NotificationView` and the `not_found` case.
   - Tests: `N/Features/ListMyNotifications/ListMyNotificationsTest.php`, `N/Features/MarkNotificationRead/MarkNotificationReadTest.php`, `N/Features/MarkAllNotificationsRead/MarkAllNotificationsReadTest.php`, `N/Contracts/NotificationsEnumsTest.php`.
-- [ ] **Step 23: purge and command** (B3, B4, B5 notifications half on the stand-in, B16; C-1 to C-8, C-13). Cases beyond the T-040 plan:
+- [x] **Step 23: purge and command** (B3, B4, B5 notifications half on the stand-in, B16; C-1 to C-8, C-13). Cases beyond the T-040 plan:
   - an expired row survives the run that expired it and is deleted by the next (C-3);
   - a queued row with an unreadable channel expires without throwing (C-2);
   - `delivery_corrupt`, `recipient_address_invalid` and empty-recipient failed rows are deleted on age (C-4);
@@ -149,7 +149,7 @@ The red-list rule applies after steps 22, 25 and 27: anything red that is not na
   - an invalid `notifications.page_size` does not stop the purge (C-5);
   - a failure after one committed batch still writes the audit row (C-8).
   - Tests: `N/Features/PurgeDeliveries/PurgeDeliveriesTest.php`, `N/Support/NotificationsProviderTest.php`, `N/Features/RetryDelivery/RetryDeliveryTest.php`, `N/Deliveries/NotificationsDeliveryWriterTest.php`.
-- [ ] **Step 24: chunk F close** (C-1, C-9, C-12).
+- [x] **Step 24: chunk F close** (C-1, C-9, C-12).
   - The one-deleter rule (C-1).
   - The inbox actor rule (from T-040 step 24).
   - `InboxRows` joins the rows list.
@@ -160,22 +160,35 @@ The red-list rule applies after steps 22, 25 and 27: anything red that is not na
 
 ### Chunk G: owed column, link contract, routes, close-out
 
-- [ ] **Step 25: `004006` and `004007`** (B6 to B8, B10, B15 schema half; C-14 to C-18, C-20).
+- [x] **Step 25: `004006` and `004007`** (B6 to B8, B10, B15 schema half; C-14 to C-18, C-20).
   - Republish the catalogue, then `.env.example` 81 to 83.
   - Edit `IdempotencyKeysSchemaTest`, `BranchForeignKeysContractRunTest` (both tests), `QaNotificationsScopeGuardTest`, the C-17 exemption, `TenantBaselineBuildsTest` and `CustomersTenantSchemaTest:197-203`.
   - Mutation S1: the key combined into `004006` is reported.
   - Tests: `H/Feature/OwedDeliveryColumnMigrationsTest.php` (new), `C/Schema/CustomersTenantSchemaTest.php`, `H/Feature/IdempotencyKeysSchemaTest.php`, `H/Feature/TenantBaselineBuildsTest.php`, `H/Feature/BranchForeignKeysContractRunTest.php`, `H/Feature/MigrationTreeDisciplineTest.php`, `H/Feature/MigrationSourceRulesTest.php`, `H/Feature/SchemaCataloguePublishTest.php`, `H/Feature/QaNotificationsScopeGuardTest.php`, `H/Feature/QaNotificationsSourceRulesTest.php`, `../../packages/kernel/tests/Schema/Features/PlanMigrationRun/ShippedTenantTreeTest.php`, `../../packages/sales/tests/Schema/LoyaltySaleIdMigrationsTest.php`, `C/Features/LogCustomerCommunication/LogCustomerCommunicationTest.php` (must stay green unedited at this step, C-19).
-- [ ] **Step 26: `DeliveryLinks` and `LogCustomerCommunication`** (B5 communications half, B9 to B12, B14, B15; C-19, C-21, C-22). As in T-040 step 26.
+- [x] **Step 26: `DeliveryLinks` and `LogCustomerCommunication`** (B5 communications half, B9 to B12, B14, B15; C-19, C-21, C-22). As in T-040 step 26.
   - Tests: `N/Deliveries/NotificationsDeliveryLinksTest.php` (new), `C/Features/LogCustomerCommunication/LogCustomerCommunicationTest.php`, `C/Features/MergeCustomers/MergeCustomersKeepsDeliveryIdTest.php` (new), `N/Features/PurgeDeliveries/PurgeDeliveriesTest.php`, `N/Contracts/NotificationsEnumsTest.php`, then `C/` whole once (the B15 red-list check).
-- [ ] **Step 27: routes, controllers, error codes, OpenAPI** (B1, B2 and B13 over HTTP, T-040 AC-20 HTTP half, T-040 AC-105; C-23 to C-29, C-31, C-32 as ruled).
+- [x] **Step 27: routes, controllers, error codes, OpenAPI** (B1, B2 and B13 over HTTP, T-040 AC-20 HTTP half, T-040 AC-105; C-23 to C-29, C-31, C-32 as ruled).
   - Delete `H/Feature/QaNotificationsNoHttpSurfaceTest.php` and add `H/Feature/QaNotificationsNoSendRouteTest.php` in the same change. Deleting without the replacement is a stop condition.
   - Tests: `H/Feature/NotificationsRoutesTest.php` (new), `H/Feature/NotificationsErrorCodesTest.php` (new, every case declared once with a 4xx/5xx status), `H/Feature/QaNotificationsNoSendRouteTest.php`, `N/Security/NotificationsSentinelTest.php`, `H/Feature/QaAccessHttpSurfaceTest.php`, `H/Feature/QaAccessGuardIsolationHttpTest.php`, `H/Feature/QaRouteCrossTenantSweepTest.php`, `H/Feature/OpenApiCompletenessTest.php`, `../../packages/kernel/tests/Api/ErrorCatalogueTest.php`, `../../packages/kernel/tests/Api/Features/ListErrorCodes/ListErrorCodesTest.php`, `H/Feature/RouteCachingTest.php` (toolchain, by path).
-- [ ] **Step 28: scans, engine, documents, final** (B5, B7, B9 `[ENGINE]` halves NOT VERIFIED, B17; C-30).
+- [x] **Step 28: scans, engine, documents, final** (B5, B7, B9 `[ENGINE]` halves NOT VERIFIED, B17; C-30).
   - Add `DeliveryLinks`' shared lock to the rules and the customers symbol rule.
   - Extend the engine file.
   - `architect` applies §6.9 from the T-040 plan's section 4.3.
   - Tests: `H/Feature/QaNotificationsSourceRulesTest.php`, `H/Engine/NotificationsSchemaEngineTest.php` (skips under `ENGINE_HOLD`), `H/Feature/QaVocabularyRenameSweepTest.php`.
   - Gate for `lead`: `composer check`, with counts and `test` seconds compared with `4cc88f8`.
+
+### Built as (2026-11-27, `decac27` chunk F, `a406e11` chunk G)
+
+Checked against the code at `a406e11`. Where the build differs from the text above:
+
+- **Inbox results.** `ListMyNotificationsResult(items, nextCursor, unreadTotal)`, on the wire `{items, next_cursor, unread_total}`, with `unread_total` counting all the actor's unread rows whatever the filter. `MarkNotificationReadResult(notification, changed)`: an already-read row returns its view with `changed = false` and writes nothing. `MarkAllNotificationsReadResult(marked)`, the affected-row count of the one `update()`.
+- **The expire phase re-reads each selected row.** `expirableIdsForUpdate` returns ids only; for each id the handler re-reads the row with `DeliveryRows::forUpdate`, skips it unless its stored status is still the queued value (compared as a string, never decoded), and passes it to `markExpired`. The delete phase stays ids only (C-4).
+- **Retention boundary.** Both selects use `created_at < cutoff`, so a row created exactly at the cutoff is kept.
+- **Q-3, ruled by `lead`: built.** `RetryDeliveryHandler` reads the stored channel **and** status with `tryFrom`, and refuses either one unreadable as `delivery_corrupt` naming `delivery_id` (409 over HTTP), before the state machine is asked. C-32's 500 no longer exists.
+- **A third customers test edit, accepted by `lead`.** Besides the two B15 allows, `CustomersTenantSchemaTest`'s foreign-key list grows from 18 to 19 (`customer_communications.delivery_id -> deliveries.id`).
+- **The sentinel's HTTP half lives in `NotificationsRoutesTest`**, which drives the routes through `SentinelHarness`; `NotificationsSentinelTest` gains only the control that the harness detects a planted value in a body, a header and a base64 copy.
+- **The cross-tenant sweep seeds more than one config and template per tenant**: one extra row per write recipe that changes state (delete, activate, deactivate), so each recipe's own-tenant control acts on its own row. C-27's ids (7001, 8001) are as written.
+- `docs/database.md` §6.9 (both edits) applied by `architect`; `docs/architecture.md` row "Notification" no longer says there is no route, and names the routes, the purge command and its daily schedule.
 
 ## 2. Additions to the T-040 plan's section 9 (the predicted-red list)
 
