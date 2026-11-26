@@ -425,7 +425,7 @@ These rules carry over from T-032 §6:
 
 #### Chunk A: plumbing, schema, static instruments
 
-- [ ] **Step 0: verify every named symbol, by reading source. STOP on any difference and report to `architect`.**
+- [x] **Step 0: verify every named symbol, by reading source. STOP on any difference and report to `architect`.**
   - `OutboxWriter::validate` refuses a non-ULID aggregate id;
   - the `EventConsumer`/`DeclaresEventConsumers`/`ConsumerRegistry` shapes;
   - `RoleHolders::actingAmong` and `EmployeeDirectory::isLive` (confirmed at `1efaed5`, section 0.4 check B; re-read only);
@@ -438,13 +438,13 @@ These rules carry over from T-032 §6:
   - the section 9 literals (`AuditCatalogueTest:49/:92`, `QaToolchainRegistryCoverageTest:446`, `MigrationTreeDisciplineTest:152` = 69, `IdempotencyKeysSchemaTest:122-123` = 76 / `…003203…`, `QaAccessCloseOutSweepsTest:151`, `QaAccessSchemaShapeTest:233`);
   - whether T-032 chunks D to F have landed on this branch (`git log --oneline | grep T-032`). If they have, re-base the literals.
   - *(No AC.)*
-- [ ] **Step 1: package plumbing.**
+- [x] **Step 1: package plumbing.**
   - Files: `packages/notifications/composer.json`; `packages/notifications/src/NotificationsServiceProvider.php` (declares nothing yet); `modules/host/config/notifications.php` (every key and range of section 3); section 5's edits (`deptrac.yaml`, `phpstan.neon.dist`, `composer.json`/`composer.lock`, `bootstrap/providers.php`, last); `'notifications'` added to `QaToolchainRegistryCoverageTest:446`.
   - **`NotificationsProviderTest`:** the provider is loaded; each config key outside its range (including `redispatch_after_seconds` 0 and 86,401) fails with an error naming the key.
   - **Negative control:** a scratch class in `modules/demo/src` importing `Flexipos\Notifications\Rendering\Renderer` fails deptrac, while one importing `Flexipos\Contracts\Notifications\NotificationSender` passes. Delete both.
   - **Targeted tests:** `N/Support/NotificationsProviderTest.php`, `H/Feature/QaToolchainRegistryCoverageTest.php`.
   - *(AC-110 instrument; AC-116 configuration range.)*
-- [ ] **Step 2: the five migrations, with `NotificationsTenantSchemaTest`** (own SQLite stand-in, the T-032 shape).
+- [x] **Step 2: the five migrations, with `NotificationsTenantSchemaTest`** (own SQLite stand-in, the T-032 shape).
   - Files: `modules/host/database/migrations-tenant/2026_11_20_004001_create_notification_templates_table.php`, `…004002_create_channel_configs_table.php`, `…004003_create_deliveries_table.php`, `…004004_create_notifications_table.php`, `…004005_create_notification_consents_table.php`. Column lists exactly as 4.1. `deliveries` names, explicitly:
     - `ref` (`IdentifierColumn::required`, unique; the outbox aggregate id, AC-54);
     - `in_app` (JSON NULL, `JsonValidity::enforce`; carries priority, data and action URL from request to attempt, AC-83);
@@ -466,7 +466,7 @@ These rules carry over from T-032 §6:
   - **Predicted red:** section 9's step-2 rows only.
   - **Targeted tests:** `N/Schema/NotificationsTenantSchemaTest.php`, then the step-2 rows of section 9: `H/Feature/MigrationTreeDisciplineTest.php`, `H/Feature/IdempotencyKeysSchemaTest.php`, `H/Feature/TenantBaselineBuildsTest.php`, `H/Feature/QaAccessCloseOutSweepsTest.php`, `H/Feature/QaAccessSchemaShapeTest.php`, `H/Feature/SchemaCataloguePublishTest.php`, `H/Feature/TenantDecimalPrecisionTest.php`, `packages/sales/tests/Schema/LoyaltySaleIdMigrationsTest.php`.
   - *(The schema halves of AC-12, AC-17, AC-26, AC-54, AC-56, AC-61, AC-86, AC-107, AC-108; AC-117 stand-in half.)*
-- [ ] **Step 3: static instruments.**
+- [x] **Step 3: static instruments.**
   - **`NotificationsWidthsTest`:** every VARCHAR/CHAR width in `004001` to `004005` equals its `Support\Limits` constant. **Red-first:** a fixture declaring `string('key', 81)` is reported.
   - **`QaNotificationsScopeGuardTest` (AC-1),** over `packages/notifications/{src,tests}`, the notifications migrations and `config/notifications.php`, through `SourceRules::codeOnly`. It reports, by name, any of:
     - `Illuminate\Mail`, `Mail::`, `Illuminate\Notifications`, `Illuminate\Support\Facades\Http`, `Http::` (except `Http::preventStrayRequests` and `Mail::fake`/`Mail::assertNothingSent` in tests), `Illuminate\Http\Client`, `GuzzleHttp`, `Psr\Http\Client`, `Flexipos\HttpClient`, `Symfony\Component\Mailer`, `curl_`, `fsockopen`, `stream_socket_client`, `socket_create`, `mail(`, `file_get_contents('http`, `Swift_`, `Aws\`, `Twilio`, `Vonage`, `SendGrid`, `Mailgun`;

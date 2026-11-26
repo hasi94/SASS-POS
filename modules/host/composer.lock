@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ba4342610c2a233cae2e54bb0c0cc310",
+    "content-hash": "1c2325094eed3c237421548564bd9b4b",
     "packages": [
         {
             "name": "brick/math",
@@ -813,6 +813,32 @@
                 "proprietary"
             ],
             "description": "FlexiPOS kernel: tenant context, scopes, settings, idempotency, audit and correlation ids.",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "flexipos/notifications",
+            "version": "0.1.0",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/notifications",
+                "reference": "d5d1105b1fb644668f5ec94574b04cfc6a8c3640"
+            },
+            "require": {
+                "flexipos/contracts": "*",
+                "php": "^8.2"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Flexipos\\Notifications\\": "src/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "FlexiPOS notifications: channel configurations, templates, deliveries, consent and the in-app inbox. No real provider is built.",
             "transport-options": {
                 "relative": true
             }

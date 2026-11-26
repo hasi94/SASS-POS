@@ -62,6 +62,9 @@ parameters:
         - ../../packages/http-client/src
         - ../../packages/kernel/src
         - ../../packages/kernel/tests
+        # T-040, source and tests.
+        - ../../packages/notifications/src
+        - ../../packages/notifications/tests
         # The organization package (T-014 step 2), source and tests, for the
         # reason the access package's two lines above are here.
         - ../../packages/organization/src

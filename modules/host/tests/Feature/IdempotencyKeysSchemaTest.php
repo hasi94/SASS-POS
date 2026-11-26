@@ -117,9 +117,10 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // migrations on top (63 becomes 73), the last of which is a contract step
     // (the one loyalty_transactions.sale_id key). Stale by name again, left
     // alone for the reason the notes above give.
+    // T-040 step 2 put its five notification tables on top (76 becomes 81).
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(76)
-        ->and($top['migration'])->toBe('2026_11_15_003203_create_fiscal_periods_table')
+    expect($top['version'])->toBe(81)
+        ->and($top['migration'])->toBe('2026_11_20_004005_create_notification_consents_table')
         ->and($top['phase'])->toBe('expand');
 });

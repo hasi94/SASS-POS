@@ -396,6 +396,12 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'modifiers.group_id -> modifier_groups.id',
         'modifiers.linked_product_id -> products.id',
         'modifiers.linked_unit_id -> units.id',
+        // T-040 step 2: the notification tables' four foreign keys (the two
+        // `notification_consents.*` and the two `notifications.*`).
+        'notification_consents.customer_id -> customers.id',
+        'notification_consents.recorded_by -> employees.id',
+        'notifications.delivery_id -> deliveries.id',
+        'notifications.recipient_employee_id -> employees.id',
         'number_sequences.branch_id -> branches.id',
         // T-019 step 4: plugin_settings.updated_by -> employees.id (AC-18).
         'plugin_settings.updated_by -> employees.id',

@@ -606,5 +606,45 @@
         "checksum": "6981940b694a7517b6471683be5c202850d181f568ebe060021b898dd4bd1532",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 77,
+        "migration": "2026_11_20_004001_create_notification_templates_table",
+        "phase": "expand",
+        "checksum": "f99687c2e96c2c7f3fb9eb53d1974a7b5fe18124191ce665211732c9ee9a81dd",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 78,
+        "migration": "2026_11_20_004002_create_channel_configs_table",
+        "phase": "expand",
+        "checksum": "ed1438c322e0c4dd21663fa848fd5e1610175dee91944f200b68823964b161ac",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 79,
+        "migration": "2026_11_20_004003_create_deliveries_table",
+        "phase": "expand",
+        "checksum": "2165834c8c6524f36085812aa65d2a67eb17690ac8a750fd8d43dd258cec89be",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 80,
+        "migration": "2026_11_20_004004_create_notifications_table",
+        "phase": "expand",
+        "checksum": "b993e9ba5a360ed37e234790f163b663eb7e0f2308ef0614a9333905c7a8b2c9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 81,
+        "migration": "2026_11_20_004005_create_notification_consents_table",
+        "phase": "expand",
+        "checksum": "508ff7705a40470c358d0a41a167c68faab1b19fcc48228975e625bd0eb07283",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

@@ -599,6 +599,13 @@ function tenantTreeTables(): array
         'accounts',
         'fiscal_years',
         'fiscal_periods',
+        // T-040 step 2: the five notification tables (docs/database.md
+        // section 6.16, plus this task's own notification_consents).
+        'notification_templates',
+        'channel_configs',
+        'deliveries',
+        'notifications',
+        'notification_consents',
     ]);
 
     sort($tables);
