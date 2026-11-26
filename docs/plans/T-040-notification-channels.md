@@ -190,6 +190,10 @@ A write naming credentials with no key configured is refused `encryption_unavail
 | Purge (part 2) | per batch: the expire update by id, then delete by id | never touches configs |
 | `DeliveryLinks` (part 2) | delivery `sharedLock` inside the customers transaction | |
 
+*(Build-time corrections to this ruling.)*
+1. **The attempt runs with one try, not two.** `AttemptDeliveryHandler` calls `transaction(..., 1)`: the driver call is inside the transaction, so retrying after a deadlock would call the driver a second time. A deadlock in the attempt propagates, and the bus redelivers the event (the at-least-once the contract already states; the redelivered attempt re-reads the row under lock and decides afresh). Every other write slice, the request and the dispatcher's per-row transaction keep `attempts: 2`.
+2. **A locking pre-check over an empty range is not a lock on the row it looks for.** Where the pre-check usually finds nothing (activation's read of the current active holder, config create's `(channel, provider)` read, template create's `(key, channel, locale)` read, consent record's triple), InnoDB takes only gap locks, so two concurrent writers can both pass it, and their gap locks can deadlock the pair. The sender's same-key replay pre-check is weaker still, a plain unlocked read (`DeliveryRows::byKeyHashUnlocked`), and two same-key inserts can deadlock on the duplicate's shared lock. Correctness therefore rests on the unique indexes (`(channel, provider)`, the generated `active_channel`, `(key, channel, locale)`, `(customer_id, channel, category)`, `idempotency_key_hash`), on catching the unique violation and re-reading the holder **with a lock** (a plain read under REPEATABLE READ would still see the pre-winner snapshot), and on the one deadlock retry from `attempts: 2`, whose second run finds the winner. The stand-in proves the backstops by replacing a pre-check with a blind one; the race itself is **NOT VERIFIED** under the engine hold (step 20).
+
 **Ruling 7: the request path** (`Features/RequestNotification`, AC-49 to AC-57, AC-62 to AC-68 and AC-114, which adopted this order verbatim). The order is fixed (correction 19):
 1. Shape: every field type and value. Refusals so far are exceptions and write nothing: `idempotency_key_required`, the enums, the `channel` list refusal, `webhook` refused `channel_not_supported`, the in-app fields refused off `in_app`, `priority`, `data` and `action_url_invalid`.
 2. **Replay.** Compute `payload_hash` (canonical JSON of the normalised request, keys sorted, `idempotency_key` and `source_event_id` excluded) and `idempotency_key_hash`. If a row holds the key hash, either return its receipt (`replayed = true`) or refuse `idempotency_key_conflict`. Replay comes before the business checks, so a replay answers the same even after a config is deactivated.
@@ -217,6 +221,8 @@ A write naming credentials with no key configured is refused `encryption_unavail
 
 The `dispatched_at` writes are exactly three: `createQueued` (request, AC-54) and `retryFromFailed` (retry, AC-79) each set `next_attempt_at` and `dispatched_at` from **one** `$now` value, so the two are equal and the dispatcher's `dispatched_at < next_attempt_at` clause is false for a row whose event was just written; `markDispatched` (dispatcher, AC-116) sets `dispatched_at = now` only. `retryFromFailed` also sets `attempts = 0` and clears `error_code` and `error`. `defer` (daily limit) and the transient branch of the attempt move `next_attempt_at` forward and leave `dispatched_at` alone, which is what makes them due for the dispatcher later.
 
+*(Build-time correction to this ruling.)* The method list above was incomplete: the transient branch is its own method, `scheduleRetry` (stays `queued`, counts the attempt, keeps the redacted driver code and message, moves `next_attempt_at` to the back-off, leaves `dispatched_at` alone). Like `defer` it is not a status move, so it asserts `queued` rather than consulting the state machine. `DeliveryWriter` is **not final**: `DispatchDueDeliveriesTest` replaces it with a subclass whose `markDispatched` throws, to prove the outbox event rolls back with the `dispatched_at` write (one never exists without the other, AC-116).
+
 **Ruling 10: rendering** (AC-33 and AC-39 to AC-48, D-12, D-34).
 - **`Templates\TemplateSyntax::parse(string)`** returns a token list `[text|placeholder(name)]`.
   - A placeholder is `\{\{[ ]*([a-z][a-z0-9_]{0,39})[ ]*\}\}`.
@@ -233,7 +239,7 @@ The `dispatched_at` writes are exactly three: `createQueued` (request, AC-54) an
 - **`Rendering\Masking`** masks e-mail as first character, `***`, then `@domain`, and a phone as `***` plus the last two digits (AC-8, AC-92).
 
 **Ruling 11: the dispatcher and the consumer** (AC-58 to AC-60 and AC-116, which adopted the due rule below verbatim; correction 11). `redispatch_after_seconds` is an integer 1 to 86,400 (default 300), validated like the batch size.
-- **`DeliveryRequestedConsumer`:** group `notifications`, types `['notification.delivery_requested']`. `handle()` reads `payload.delivery_id`, which must be an int; a malformed payload is logged and acknowledged. It then calls the `AttemptDelivery` handler. It never throws for a business outcome. A thrown exception means infrastructure (a deadlock after 2 tries, a dead connection), and the bus redelivers it.
+- **`DeliveryRequestedConsumer`:** group `notifications`, types `['notification.delivery_requested']`. `handle()` reads `payload.delivery_id`, which must be an int; a malformed payload is logged and acknowledged. It then calls the `AttemptDelivery` handler. It never throws for a business outcome. A thrown exception means infrastructure (a deadlock, a dead connection), and the bus redelivers it. *(Build-time correction: this said "a deadlock after 2 tries"; the attempt transaction runs once, see the note under Ruling 6.)*
 - **`notifications:dispatch-due`:** the fleet sweep shape of `ArchiveAuditLogsCommand` (`--tenant=*`, one tenant's failure does not stop the rest). Batch default 100 (`notifications.dispatch_batch`, 1 to 1000, else it fails to start with a named error). The query is `status = queued AND next_attempt_at <= now AND (dispatched_at IS NULL OR dispatched_at < next_attempt_at OR dispatched_at <= now − redispatch_after)`, ordered by `next_attempt_at, id`. It prints the requeued count and writes no audit row. It is scheduled every minute with `withoutOverlapping()`, and inherits FP-319.
 
 **Ruling 12: audit** (AC-103). One `AuditTrail::record('notifications', …)` per successful admin write, inside the transaction. Before and after values come from `ChannelConfigView` for configs and from the row for templates and consents. `UpdateChannelConfig` declares two constants, `ACTION` and `CREDENTIALS_ACTION`. A body changing both credentials and fields writes two rows. The credentials row's before and after values are `{has_credentials, credentials_updated_at}` only. Requests, attempts and moves are not audited.
@@ -312,6 +318,18 @@ Ruling 2: `Channel`, `Category`, `RecipientType`, `Priority`, `DeliveryStatus`, 
 | `routes/api.php` (part 2) | the `packages/organization/routes/api.php` shape |
 | `tests/Support/{NotificationsSeed.php,notifications-fixture.php,SpyLogger.php,ThrowingDriver.php,ScriptedDriver.php,SentinelHarness.php}` | raw-insert seeds, one employee per permission profile, a driver scripted per attempt (AC-10, AC-75, AC-76), the sentinel capture |
 | `tests/<area>/*Test.php`, `tests/Features/<X>/<X>Test.php` | section 7. `VerticalSliceLayoutTest` requires the mirror |
+
+*(Build-time correction: classes the build added beyond the lists above, measured in `packages/notifications/src` after step 20.)* None is a new responsibility; each is a value, view or helper split out of a listed class.
+- `Support/`: `NotificationsSettings` (reads and range-checks `config/notifications.php`), `Cursor` (the list cursor encode/decode), `PageSize` (the default/maximum page-size rule).
+- `Channels/`: `ChannelConfigDraft` (a parsed create), `ChannelConfigPatch` (a parsed update).
+- `Templates/`: `TemplateDraft` (a parsed create), `TemplateContent` (the validated part a create sets and an update re-validates), `TemplateToken` (the parser's token), `TemplateView` (the one projection).
+- `Consent/`: `ConsentInput` (pure parsing), `ConsentDraft` (a parsed record), `ConsentView` (the one projection), `ConsentStatus` (the opted-in/opted-out enum, package-internal).
+- `Rendering/`: `VariableType` (the four declared variable types, an enum).
+- `Deliveries/`: `NewDelivery` (what the request hands the writer), `DeliveryView` (the one projection), `DeliveryFilters` (list filters and the count range), `DueRule` (the due condition in PHP, the locked re-test; `DeliveryRows` holds the same rule as SQL for the select).
+- `Recipients/`: `RecipientCheck` (the recipient answer: a refusal or none).
+- `Drivers/`: `BuiltPerChannel` (an interface for a driver that serves one provider on every outbound channel, so `log` and `null` are one class each).
+- `Pipeline/`: `DeliveryRequestedEvent` (the event type, aggregate type and payload).
+- Slice-local results and parsed inputs inside `Features/` (`*Result`, `ParsedRequest`, `RequestShape`, `AttemptOutcome`), which the slice layout allows.
 
 ### `packages/customers`
 - **Part 1 (step 13, AC-115):** `src/Customers/ContractCustomerContacts.php` implements `Contracts\Customers\CustomerContacts`, and `CustomersServiceProvider::register()` binds it as a singleton beside the two existing contract bindings. It is one plain read of `customers` by id selecting `id`, `deleted_at`, `merged_into_id`, `status`, `email` and `phone`, with **no** `whereNull('deleted_at')`, so a merged or soft-deleted customer is still answered with `live = false`; an unknown id answers null. It names no maintained column (`credit_balance`, loyalty points), so `QaCustomersSourceRulesTest`'s AC-41 cases stay green unedited. Test: `packages/customers/tests/Customers/ContractCustomerContactsTest.php`.
@@ -540,7 +558,7 @@ These rules carry over from T-032 §6:
   - **Targeted tests:** `N/Rendering/NotificationsVariableRulesTest.php`, `N/Rendering/NotificationsRendererTest.php`, `N/Rendering/NotificationsPlainTextTest.php`, `N/Rendering/NotificationsMaskingTest.php`.
   - *(AC-8 masking, AC-39 to AC-48 logic, AC-92 masking.)*
 - [x] **Step 8: `DeliveryStateMachine`, `Backoff`, `DailyLimit`, `ConsentPolicy`, `RecipientRules`, `PayloadHash`** (pure).
-  - **AC-70:** all 36 (from, to) pairs; only the 8 listed pass.
+  - **AC-70:** all 36 (from, to) pairs; only the 7 listed pass. *(Build-time correction: this line said 8. AC-70 lists 7 moves (`queued` to four, `sent` to two, `failed` to one), and `DeliveryStateMachine::MOVES` implements exactly those 7.)*
   - **AC-75:** 60, 120, 240 and 480 seconds; the cap holds at large attempts; config validation (base 0, cap < base, 86,401).
   - **AC-76:** reaching the maximum gives `max_attempts_exceeded`.
   - **AC-77:** next UTC midnight; reset when the date differs; null never defers.
@@ -762,6 +780,7 @@ These rules carry over from T-032 §6:
   - *(The `[ENGINE]` clauses of AC-17, AC-26, AC-57, AC-72 and AC-117: NOT VERIFIED under ENGINE_HOLD.)*
 - [ ] **Step 21: documents and the final gate for part 1.**
   - `architect` applies section 4.3's **§6.16** text (the table rows and the "As built (T-040)" paragraph) and the **§3.3** `SET NULL` bullet to `docs/database.md`, exactly as written there; **not** the §6.9 note (T-040b, step 28). `docs/architecture.md` row 84 ("Notification") gains the as-built sentence; backlog notes (section 10).
+  - *(Build-time status: `architect`'s share is applied (§6.16 rows and "As built (T-040)", the §3.3 bullet, row 84 of `docs/architecture.md`, the build-time corrections in this plan); the backlog notes went to `lead` as text. The box stays open for the gate.)*
   - **AC-111, provisioning half:** `H/Feature/NotificationsProvisioningSeedsNothingTest.php` asserts zero templates, configs and consents after `tenant:provision` on the fixture.
   - **Targeted tests:** `H/Feature/NotificationsProvisioningSeedsNothingTest.php`, then `H/Feature/QaVocabularyRenameSweepTest.php` (the documents just edited are in its corpus).
   - **Gate (lead):** `composer check` with counts and `test` seconds compared with the base.
@@ -987,7 +1006,7 @@ Anything red that is not in this table means stop and report to `architect`.
 - **Owner:** whether provider credentials need a key separate from `APP_KEY` (0.3, a new secret).
 - **`ba`:** corrections 1 to 24 are adopted (D-35 to D-58). The revision-2 questions are below.
 - **FP-433:** another copy of the support helpers.
-- The spec's twelve proposed follow-up rows, unchanged.
+- The spec's proposed follow-up rows, unchanged. *(Build-time correction: this said twelve; spec revision 2 lists fourteen, rows 13 and 14 being the employee contact and the lock-restructure rows above.)*
 
 ## Questions for `ba` (revision 2)
 
