@@ -11,6 +11,8 @@ use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfig;
 use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfigHandler;
 use Flexipos\Notifications\Features\ActivateTemplate\ActivateTemplate;
 use Flexipos\Notifications\Features\ActivateTemplate\ActivateTemplateHandler;
+use Flexipos\Notifications\Features\CountDeliveries\CountDeliveries;
+use Flexipos\Notifications\Features\CountDeliveries\CountDeliveriesHandler;
 use Flexipos\Notifications\Features\CreateChannelConfig\CreateChannelConfig;
 use Flexipos\Notifications\Features\CreateChannelConfig\CreateChannelConfigHandler;
 use Flexipos\Notifications\Features\CreateTemplate\CreateTemplate;
@@ -23,16 +25,22 @@ use Flexipos\Notifications\Features\DeleteChannelConfig\DeleteChannelConfig;
 use Flexipos\Notifications\Features\DeleteChannelConfig\DeleteChannelConfigHandler;
 use Flexipos\Notifications\Features\GetChannelConfig\GetChannelConfig;
 use Flexipos\Notifications\Features\GetChannelConfig\GetChannelConfigHandler;
+use Flexipos\Notifications\Features\GetDelivery\GetDelivery;
+use Flexipos\Notifications\Features\GetDelivery\GetDeliveryHandler;
 use Flexipos\Notifications\Features\GetTemplate\GetTemplate;
 use Flexipos\Notifications\Features\GetTemplate\GetTemplateHandler;
 use Flexipos\Notifications\Features\ListChannelConfigs\ListChannelConfigs;
 use Flexipos\Notifications\Features\ListChannelConfigs\ListChannelConfigsHandler;
 use Flexipos\Notifications\Features\ListConsents\ListConsents;
 use Flexipos\Notifications\Features\ListConsents\ListConsentsHandler;
+use Flexipos\Notifications\Features\ListDeliveries\ListDeliveries;
+use Flexipos\Notifications\Features\ListDeliveries\ListDeliveriesHandler;
 use Flexipos\Notifications\Features\ListTemplates\ListTemplates;
 use Flexipos\Notifications\Features\ListTemplates\ListTemplatesHandler;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsent;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsentHandler;
+use Flexipos\Notifications\Features\RetryDelivery\RetryDelivery;
+use Flexipos\Notifications\Features\RetryDelivery\RetryDeliveryHandler;
 use Flexipos\Notifications\Features\UpdateChannelConfig\UpdateChannelConfig;
 use Flexipos\Notifications\Features\UpdateChannelConfig\UpdateChannelConfigHandler;
 use Flexipos\Notifications\Features\UpdateTemplate\UpdateTemplate;
@@ -169,6 +177,10 @@ function notificationsSlices(): array
         'GetTemplate' => [NotificationsPermissions::TEMPLATES_VIEW, fn (?string $a, array $t) => app(GetTemplateHandler::class)->handle(new GetTemplate($t['template'], $a))],
         'RecordConsent' => [NotificationsPermissions::CONSENTS_MANAGE, fn (?string $a, array $t) => app(RecordConsentHandler::class)->handle(new RecordConsent($t['customer'], ['channel' => 'email', 'category' => 'marketing', 'status' => 'opted_in', 'source' => 'staff'], $a))],
         'ListConsents' => [NotificationsPermissions::CONSENTS_VIEW, fn (?string $a, array $t) => app(ListConsentsHandler::class)->handle(new ListConsents($t['customer'], null, null, $a))],
+        'ListDeliveries' => [NotificationsPermissions::DELIVERIES_VIEW, fn (?string $a) => app(ListDeliveriesHandler::class)->handle(new ListDeliveries([], null, null, $a))],
+        'GetDelivery' => [NotificationsPermissions::DELIVERIES_VIEW, fn (?string $a, array $t) => app(GetDeliveryHandler::class)->handle(new GetDelivery((int) $t['delivery'], $a))],
+        'CountDeliveries' => [NotificationsPermissions::DELIVERIES_VIEW, fn (?string $a) => app(CountDeliveriesHandler::class)->handle(new CountDeliveries([], $a))],
+        'RetryDelivery' => [NotificationsPermissions::DELIVERIES_RETRY, fn (?string $a, array $t) => app(RetryDeliveryHandler::class)->handle(new RetryDelivery((int) $t['failed_delivery'], $a))],
     ];
 }
 
@@ -186,6 +198,8 @@ function notificationsTargets(): array
         'template' => NotificationsSeed::template('matrix.target', 'email', 'en'),
         'customer' => NotificationsSeed::customer('Matrix customer'),
         'inactive_template' => NotificationsSeed::template('matrix.off', 'email', 'en', ['is_active' => false]),
+        'delivery' => (string) NotificationsSeed::delivery(),
+        'failed_delivery' => (string) NotificationsSeed::delivery(['status' => 'failed', 'error_code' => 'driver_error']),
     ];
 }
 

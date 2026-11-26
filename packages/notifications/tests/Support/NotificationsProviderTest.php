@@ -4,9 +4,14 @@ namespace Flexipos\Notifications\Tests\Support;
 
 use Flexipos\Access\Registry\PermissionRegistry;
 use Flexipos\Contracts\Access\PermissionDeclaration;
+use Flexipos\Contracts\Notifications\NotificationSender;
+use Flexipos\Eventbus\Support\ConsumerRegistry;
 use Flexipos\Notifications\NotificationsServiceProvider;
+use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
+use Flexipos\Notifications\Pipeline\DeliveryRequestedConsumer;
 use Flexipos\Notifications\Registry\NotificationsPermissions;
 use Flexipos\Notifications\Support\NotificationsSettings;
+use Illuminate\Support\Facades\Artisan;
 use LogicException;
 use Tests\TestCase;
 
@@ -156,4 +161,43 @@ it('is found by the permission registry sweep through the booted provider', func
 
     expect($registry->providerNames())->toContain(NotificationsServiceProvider::class)
         ->and($registry->keysByProvider()[NotificationsServiceProvider::class])->toBe($keys);
+});
+
+it('declares exactly the twelve audit actions T-040 owns, under the notifications module, each once (AC-103)', function () {
+    $provider = array_values(app()->getProviders(NotificationsServiceProvider::class))[0] ?? null;
+
+    if (! $provider instanceof NotificationsServiceProvider) {
+        throw new LogicException('The notifications provider is not registered.');
+    }
+
+    $actions = $provider->auditActions();
+
+    expect(array_keys($actions))->toBe(['notifications'])
+        ->and($actions['notifications'])->toBe([
+            'notifications_channel_created',
+            'notifications_channel_updated',
+            'notifications_channel_credentials_changed',
+            'notifications_channel_activated',
+            'notifications_channel_deactivated',
+            'notifications_channel_deleted',
+            'notifications_template_created',
+            'notifications_template_updated',
+            'notifications_template_activated',
+            'notifications_template_deactivated',
+            'notifications_consent_recorded',
+            'notifications_delivery_retried',
+        ])
+        ->and(array_unique($actions['notifications']))->toHaveCount(12);
+});
+
+it('binds the published send contract and declares the notifications consumer group (AC-49, AC-58)', function () {
+    $registry = app(ConsumerRegistry::class);
+
+    expect(app(NotificationSender::class))->toBeInstanceOf(DatabaseNotificationSender::class)
+        ->and($registry->groups())->toContain('notifications')
+        ->and($registry->resolve('notifications'))->toBeInstanceOf(DeliveryRequestedConsumer::class);
+});
+
+it('registers the dispatch command for the console (AC-59)', function () {
+    expect(array_keys(Artisan::all()))->toContain('notifications:dispatch-due');
 });

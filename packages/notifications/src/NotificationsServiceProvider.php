@@ -7,12 +7,19 @@ namespace Flexipos\Notifications;
 use Flexipos\Contracts\Access\DeclaresPermissions;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
+use Flexipos\Contracts\Events\DeclaresEventConsumers;
+use Flexipos\Contracts\Events\EventConsumer;
 use Flexipos\Contracts\Notifications\ChannelDriver;
 use Flexipos\Contracts\Notifications\DeclaresChannelDrivers;
+use Flexipos\Contracts\Notifications\NotificationSender;
 use Flexipos\Notifications\Drivers\LogDriver;
 use Flexipos\Notifications\Drivers\NullDriver;
+use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveriesCommand;
+use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
+use Flexipos\Notifications\Pipeline\DeliveryRequestedConsumer;
 use Flexipos\Notifications\Registry\NotificationsAuditActions;
 use Flexipos\Notifications\Registry\NotificationsPermissions;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -35,8 +42,51 @@ use Illuminate\Support\ServiceProvider;
  * or SMS, calls a third-party API or needs a credential. The scope guard
  * (`QaNotificationsScopeGuardTest`) reads the source to prove it.
  */
-final class NotificationsServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresChannelDrivers, DeclaresPermissions
+final class NotificationsServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresChannelDrivers, DeclaresEventConsumers, DeclaresPermissions
 {
+    /**
+     * The published send contract (T-040 AC-49), answered by the database
+     * pipeline. Bound with `bind()`, not `singleton()`: the handlers behind it
+     * are cheap, and a test that swaps a collaborator in the container must be
+     * seen by the next resolution.
+     */
+    public function register(): void
+    {
+        $this->app->bind(NotificationSender::class, DatabaseNotificationSender::class);
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([DispatchDueDeliveriesCommand::class]);
+        }
+    }
+
+    /**
+     * The sweep that wakes retries, deferrals and lost events (T-040 AC-59):
+     * every minute, without overlapping a run that is still going. **No
+     * scheduler runs in production yet (FP-319)**, so this inherits that: until
+     * one does, it fires only in tests and when the command is run by hand.
+     */
+    public function boot(): void
+    {
+        $this->app->booted(function (): void {
+            /** @var Schedule $schedule */
+            $schedule = $this->app->make(Schedule::class);
+
+            $schedule->command(DispatchDueDeliveriesCommand::class)
+                ->everyMinute()
+                ->withoutOverlapping();
+        });
+    }
+
+    /**
+     * The one consumer group this package runs, `notifications` (AC-58).
+     *
+     * @return list<class-string<EventConsumer>>
+     */
+    public function eventConsumers(): array
+    {
+        return [DeliveryRequestedConsumer::class];
+    }
+
     /**
      * This package's declared audit actions (T-017 Ruling 3).
      *

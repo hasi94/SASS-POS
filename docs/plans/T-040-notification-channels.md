@@ -624,7 +624,7 @@ These rules carry over from T-032 §6:
 
 #### Chunk D: the send path
 
-- [ ] **Step 14: `RequestNotification` and `DatabaseNotificationSender`** (Ruling 7).
+- [x] **Step 14: `RequestNotification` and `DatabaseNotificationSender`** (Ruling 7).
   - **AC-49 and AC-50:** the contract resolves; a list-valued `channel` is refused.
   - **AC-51, AC-52, AC-53:** every recipient and template refusal. Employee: not live is `recipient_not_found`; live but on leave, suspended, resigned or terminated is `recipient_inactive` (through `RoleHolders::actingAmong`; a moved-value case seeds `probation` and expects success). Customer: unknown or soft-deleted is `recipient_not_found`, merged is `recipient_merged`. The employee-on-email case is `channel_not_supported_for_recipient`. The `en` fallback works for `fr`.
   - **AC-114, the fixed order:** one dataset of pairs, each request failing two adjacent steps at once (shape + replay, replay + recipient compatibility, compatibility + existence, existence + template, template + variables, variables + config, config + consent, consent + address), asserting that the earlier step decides and the outcome kind (exception, `suppressed` receipt, `failed` receipt) matches the step. A replay of a stored key after its config is deactivated still returns the receipt.
@@ -649,7 +649,7 @@ These rules carry over from T-032 §6:
   - **Mutation N12:** check consent after the address, making the "consent before address" row go red.
   - **Targeted tests:** `N/Features/RequestNotification/RequestNotificationTest.php`.
   - *(AC-24 request half, AC-47, AC-49 to AC-57, AC-62 to AC-68 request half, AC-81 request half, AC-84, AC-85, AC-114, AC-119.)*
-- [ ] **Step 15: `DeliveryWriter` and `AttemptDelivery`** (Rulings 8 and 9), driven by `ScriptedDriver`/`ThrowingDriver` bound through a fixture `DeclaresChannelDrivers` provider, with a fixed `RunnerClock`.
+- [x] **Step 15: `DeliveryWriter` and `AttemptDelivery`** (Rulings 8 and 9), driven by `ScriptedDriver`/`ThrowingDriver` bound through a fixture `DeclaresChannelDrivers` provider, with a fixed `RunnerClock`.
   - **AC-74:** an accepted send sets every listed field in one transaction, including `sent_today + 1` and `sent_today_date`.
   - **AC-75, AC-76, AC-80:**
     - the full ladder of 5 transients is driven by advancing the clock: the delays are 60/120/240/480, then `failed max_attempts_exceeded` with the last driver code in `error`;
@@ -679,7 +679,7 @@ These rules carry over from T-032 §6:
     - **N15** omits the `sent_today` reset, making the next-day row go red.
   - **Targeted tests:** `N/Deliveries/NotificationsDeliveryWriterTest.php`, `N/Features/AttemptDelivery/AttemptDeliveryTest.php`.
   - *(AC-7, AC-10, AC-11, AC-21, AC-24, AC-65, AC-66, AC-70 to AC-78, AC-80 to AC-83, AC-86, AC-89.)*
-- [ ] **Step 16: the consumer and `notifications:dispatch-due`**, end to end on the in-memory bus (the `PluginPipelineTest` shape: request, `eventbus:relay`, `eventbus:consume --group=notifications --once`).
+- [x] **Step 16: the consumer and `notifications:dispatch-due`**, end to end on the in-memory bus (the `PluginPipelineTest` shape: request, `eventbus:relay`, `eventbus:consume --group=notifications --once`).
   - **AC-58:**
     - a redelivered event for a `sent` row is a no-op and is acknowledged;
     - a not-yet-due row is a no-op;
@@ -699,7 +699,7 @@ These rules carry over from T-032 §6:
   - **Mutation N16:** drop `dispatched_at` from the due rule, making the "twice" row go red.
   - **Targeted tests:** `N/Features/DispatchDueDeliveries/DispatchDueDeliveriesTest.php`, `N/Pipeline/NotificationsPipelineTest.php`.
   - *(AC-2 in part, AC-58 to AC-60, AC-116.)*
-- [ ] **Step 17: delivery reads and retry** (`ListDeliveries`, `GetDelivery`, `CountDeliveries`, `RetryDelivery`).
+- [x] **Step 17: delivery reads and retry** (`ListDeliveries`, `GetDelivery`, `CountDeliveries`, `RetryDelivery`).
   - **AC-91:**
     - each filter, valid and invalid (each invalid one named);
     - `created_from`/`created_to` dates and UTC date-times;
@@ -716,7 +716,7 @@ These rules carry over from T-032 §6:
   - With this step `NotificationsAuditActions::ALL` holds all **twelve** actions; the provider test asserts exactly twelve.
   - **Targeted tests:** `N/Features/{ListDeliveries,GetDelivery,CountDeliveries,RetryDelivery}/<X>Test.php`, `N/Security/NotificationsAuthorizationMatrixTest.php`, `N/Support/NotificationsProviderTest.php`.
   - *(AC-79, AC-91 to AC-93, AC-103 retry action and the twelve-action set.)*
-- [ ] **Step 18: the sentinel test, `NotificationsSentinelTest`** (AC-19, AC-20; the T-038 AC-59 harness shape).
+- [x] **Step 18: the sentinel test, `NotificationsSentinelTest`** (AC-19, AC-20; the T-038 AC-59 harness shape).
   - A sentinel credential goes through create, update, activate, a send to `log`, a forced driver error that echoes the sentinel, a forced undecryptable attempt, every read, and every refusal.
   - Then the harness scans for the plaintext **and** for the ciphertext as stored:
     - every column of every tenant table, enumerated from the live schema, except `channel_configs.credentials` for the ciphertext;

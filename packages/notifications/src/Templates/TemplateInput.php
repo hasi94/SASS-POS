@@ -60,11 +60,7 @@ final class TemplateInput
     {
         Fields::only($body, self::CREATE_FIELDS);
 
-        $key = $body['key'] ?? null;
-
-        if (! is_string($key) || preg_match(self::KEY, $key) !== 1) {
-            throw NotificationRefused::validation('key', 'The key must be lower case, start with a letter and use only letters, digits, "_" and ".", at most '.Limits::TEMPLATE_KEY.' characters.');
-        }
+        $key = self::key($body['key'] ?? null);
 
         $channel = Input::enum($body['channel'] ?? null, Channel::class, 'channel');
 
@@ -79,6 +75,23 @@ final class TemplateInput
             array_key_exists('is_active', $body) ? Input::flag($body['is_active'], 'is_active') : true,
             self::content($channel, $body['subject'] ?? null, $body['body'] ?? null, $body['variables'] ?? null),
         );
+    }
+
+    /**
+     * A template key: lower case, starting with a letter, letters, digits,
+     * `_` and `.`, at most 80 characters. Also what a send request's
+     * `template_key` must look like, so a key refused on a create is refused
+     * there too. `$field` is the name the refusal reports.
+     *
+     * @throws NotificationRefused
+     */
+    public static function key(mixed $value, string $field = 'key'): string
+    {
+        if (! is_string($value) || preg_match(self::KEY, $value) !== 1) {
+            throw NotificationRefused::validation($field, 'The key must be lower case, start with a letter and use only letters, digits, "_" and ".", at most '.Limits::TEMPLATE_KEY.' characters.');
+        }
+
+        return $value;
     }
 
     /**

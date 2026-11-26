@@ -72,6 +72,16 @@ class TemplateRows
     }
 
     /**
+     * The template for an exact (key, channel, locale), **not locked**: the
+     * request path reads it once to render a snapshot, and a template edited a
+     * moment later changes nothing about a message already stored (AC-47).
+     */
+    public function byKeyUnlocked(string $key, string $channel, string $locale): ?object
+    {
+        return $this->query()->where('key', $key)->where('channel', $channel)->where('locale', $locale)->first();
+    }
+
+    /**
      * One keyset page ordered by (key, channel, locale).
      *
      * `$filters['key']` is a prefix, matched literally: the characters LIKE

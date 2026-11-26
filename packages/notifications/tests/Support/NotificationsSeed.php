@@ -222,6 +222,78 @@ final class NotificationsSeed
     }
 
     /**
+     * An employee with no role (a recipient, not an actor), in any status.
+     * Returns the upper-case id every handler folds to.
+     */
+    public static function employee(string $code, string $status = 'active'): string
+    {
+        return strtoupper(AccessSeed::employee($code, ['status' => $status]));
+    }
+
+    /**
+     * One delivery row, written directly (a valid queued e-mail to a customer
+     * unless overridden). Returns its BIGINT id.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public static function delivery(array $overrides = []): int
+    {
+        static $sequence = 0;
+        $sequence++;
+
+        $key = (string) ($overrides['idempotency_key'] ?? 'seed-'.$sequence);
+
+        return (int) self::connection()->table('deliveries')->insertGetId(array_merge([
+            'ref' => self::ulid(),
+            'channel' => 'email',
+            'template_key' => 'order.receipt',
+            'locale' => 'en',
+            'category' => 'transactional',
+            'recipient_type' => 'customer',
+            'recipient_id' => self::ulid(),
+            'recipient' => 'jane@example.test',
+            'subject' => 'Hello Jane',
+            'body' => 'Dear Jane, thank you.',
+            'in_app' => null,
+            'provider' => null,
+            'status' => 'queued',
+            'provider_ref' => null,
+            'error_code' => null,
+            'error' => null,
+            'attempts' => 0,
+            'idempotency_key' => $key,
+            'idempotency_key_hash' => hash('sha256', $key),
+            'payload_hash' => str_repeat('a', 64),
+            'source_event_id' => null,
+            'next_attempt_at' => self::NOW,
+            'last_attempt_at' => null,
+            'dispatched_at' => self::NOW,
+            'sent_at' => null,
+            'delivered_at' => null,
+            'created_at' => self::NOW,
+            'updated_at' => self::NOW,
+        ], $overrides));
+    }
+
+    /**
+     * Every outbox row, oldest first, with the payload decoded.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function outbox(): array
+    {
+        $rows = [];
+
+        foreach (self::connection()->table('outbox_events')->orderBy('id')->get() as $row) {
+            $row = (array) $row;
+            $row['payload'] = $row['payload'] === null ? null : json_decode((string) $row['payload'], true);
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     public static function row(string $table, string $id): ?array

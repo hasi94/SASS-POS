@@ -117,6 +117,16 @@ class ChannelConfigRows
     }
 
     /**
+     * The config that is active for a channel, **not locked**: the request
+     * path's advisory check (AC-24, plan Ruling 6). The attempt re-reads it
+     * under a lock and that read decides.
+     */
+    public function activeForChannelUnlocked(string $channel): ?object
+    {
+        return $this->query()->where('channel', $channel)->where('is_active', true)->first();
+    }
+
+    /**
      * One keyset page ordered by (channel, provider).
      *
      * @param  array{channel?: string, is_active?: bool}  $filters

@@ -57,6 +57,22 @@ class ConsentRows
     // -- Plain reads --------------------------------------------------------
 
     /**
+     * What is recorded for a triple, or null when nothing is. Not locked: at
+     * request time it is advisory, and at the attempt it runs after the
+     * delivery's own row lock is held, which is the lock that decides (AC-65).
+     */
+    public function statusUnlocked(string $customerId, string $channel, string $category): ?ConsentStatus
+    {
+        $status = $this->query()
+            ->where('customer_id', $customerId)
+            ->where('channel', $channel)
+            ->where('category', $category)
+            ->value('status');
+
+        return is_string($status) ? ConsentStatus::tryFrom($status) : null;
+    }
+
+    /**
      * One keyset page of a customer's consents, ordered by (channel,
      * category).
      *
