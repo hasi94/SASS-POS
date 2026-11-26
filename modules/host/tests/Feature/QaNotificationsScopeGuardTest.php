@@ -207,7 +207,7 @@ it('reads the package source, tests, migrations and config, and finds no mail, H
     expect($found)->toBe([]);
 });
 
-it('reads exactly the five notification migrations among the migration files', function () {
+it('reads exactly the seven notification migrations among the migration files', function () {
     $migrations = array_filter(
         array_keys(notificationsScopeFiles()),
         static fn (string $path): bool => str_contains($path, '/migrations-tenant/')
@@ -219,6 +219,8 @@ it('reads exactly the five notification migrations among the migration files', f
         '2026_11_20_004003_create_deliveries_table.php',
         '2026_11_20_004004_create_notifications_table.php',
         '2026_11_20_004005_create_notification_consents_table.php',
+        '2026_11_20_004006_add_delivery_id_to_customer_communications_table.php',
+        '2026_11_20_004007_add_customer_communication_delivery_foreign_key.php',
     ]);
 });
 

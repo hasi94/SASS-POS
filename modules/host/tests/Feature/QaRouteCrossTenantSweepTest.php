@@ -18,6 +18,7 @@ use Flexipos\Auth\Tokens\TokenClaims;
 use Flexipos\Contracts\Platform\PlanLimits;
 use Flexipos\Kernel\Tenancy\Contracts\TenantDatabaseRepository;
 use Flexipos\Kernel\Tenancy\Contracts\TenantMigrationTargetRepository;
+use Flexipos\Notifications\Tests\Support\NotificationsSeed;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Route as RoutingRoute;
@@ -97,17 +98,24 @@ const QA_ROUTE_SWEEP_EXCLUDED = [
 const QA_ROUTE_SWEEP_PARAMETER_SEEDERS = [
     'branch' => 'branch', 'location' => 'location', 'terminal' => 'terminal',
     'role' => 'role', 'employee' => 'employee', 'permissionKey' => 'permissionKey',
+    // T-040b step 27 (C-27): the five notification parameters. {delivery} is an
+    // integer id, and each tenant's deliveries get ids the other tenant does not
+    // hold (see qaRouteSweepSeedNotifications), or the by-id attempt would get
+    // its own row back with a 200.
+    'config' => 'notificationConfig', 'template' => 'notificationTemplate', 'delivery' => 'notificationDelivery',
+    'notification' => 'notificationInbox', 'customer' => 'notificationCustomer',
 ];
 
 /** Collection GET routes this seed produces no distinguishing value for. */
 const QA_ROUTE_SWEEP_NO_TENANT_DATA = [
     'access.me.permissions' => 'reports the caller`s own permissions, carries no seeded resource',
     'terminal.settings' => 'the seeded settings carry no marker this route echoes back',
+    'notifications.deliveries.counts' => 'counts by status only, no field carries a marker',
 ];
 
 /**
  * route name => ['body' => Closure(ids): array, 'prepare' => ?Closure(ids): void, 'params' => ?array<string,string>].
- * One entry per non-GET tenant route (28).
+ * One entry per non-GET tenant route (28 before T-040b, 41 with its 13).
  *
  * @return array<string, array<string, mixed>>
  */
@@ -157,6 +165,27 @@ function qaRouteSweepRecipes(): array
         'access.branches.attach' => ['body' => fn (array $ids): array => ['branch_id' => $ids['branchSecond']]],
         'access.branches.detach' => ['body' => fn (array $ids): array => []],
         'access.employees.pin' => ['body' => fn (array $ids): array => ['pin' => '194637']],
+        // T-040b step 27 (C-27): the 13 non-GET notification routes. An id-bearing one is
+        // attacked with the other tenant's token and the victim's id (the body is the one
+        // that would have succeeded); the two without an id succeed for their own tenant.
+        'notifications.channel-configs.create' => ['body' => fn (array $ids): array => ['channel' => 'sms', 'provider' => 'log']],
+        'notifications.channel-configs.update' => ['body' => fn (array $ids): array => ['daily_limit' => 10]],
+        'notifications.channel-configs.delete' => ['body' => fn (array $ids): array => [], 'params' => ['config' => 'notificationConfigDelete']],
+        'notifications.channel-configs.activate' => ['body' => fn (array $ids): array => [], 'params' => ['config' => 'notificationConfigActivate']],
+        'notifications.channel-configs.deactivate' => ['body' => fn (array $ids): array => [], 'params' => ['config' => 'notificationConfigDeactivate']],
+        'notifications.templates.create' => ['body' => fn (array $ids): array => [
+            'key' => 'rt.write', 'channel' => 'email', 'locale' => 'en', 'subject' => 'Hi {{name}}',
+            'body' => 'Dear {{name}}.', 'variables' => ['name' => ['type' => 'string']],
+        ]],
+        'notifications.templates.update' => ['body' => fn (array $ids): array => ['body' => 'Changed {{name}}.']],
+        'notifications.templates.activate' => ['body' => fn (array $ids): array => [], 'params' => ['template' => 'notificationTemplateActivate']],
+        'notifications.templates.deactivate' => ['body' => fn (array $ids): array => [], 'params' => ['template' => 'notificationTemplateDeactivate']],
+        'notifications.consents.record' => ['body' => fn (array $ids): array => [
+            'channel' => 'email', 'category' => 'marketing', 'status' => 'opted_in', 'source' => 'customer_request',
+        ]],
+        'notifications.deliveries.retry' => ['body' => fn (array $ids): array => []],
+        'notifications.inbox.read-all' => ['body' => fn (array $ids): array => []],
+        'notifications.inbox.read' => ['body' => fn (array $ids): array => []],
     ];
 }
 
@@ -497,6 +526,54 @@ function qaRouteSweepWorld(): void
 }
 
 /**
+ * What the notification routes read and write, per tenant, by raw insert
+ * (T-040b C-27): one channel config, one template, one failed delivery, one
+ * in-app notification for the owner, and the customer, each carrying the
+ * marker where the route shows it.
+ *
+ * **`deliveries.id` auto-increments in each tenant, so both would hold a
+ * delivery with id 1** and the by-id attempt would get its own row back with a
+ * 200, which the sweep counts as a finding. Each tenant's delivery therefore
+ * gets an explicit id the other does not hold: 7001 for tenant A, 8001 for B.
+ * The integer id is a path value only; it is not a leak token, as a number
+ * would match unrelated text.
+ *
+ * Runs inside the entered tenant.
+ *
+ * @return array<string, string>
+ */
+function qaRouteSweepSeedNotifications(string $fixtureTenant, string $marker, string $owner): array
+{
+    $deliveryId = ($fixtureTenant === 'tenant-a' ? 7000 : 8000) + 1;
+    $customer = NotificationsSeed::customer($marker);
+
+    NotificationsSeed::delivery([
+        'id' => $deliveryId, 'recipient_id' => $customer, 'status' => 'failed', 'error_code' => 'driver_error', 'attempts' => 1,
+        'subject' => $marker, 'idempotency_key' => 'rt-sweep-'.$fixtureTenant,
+    ]);
+
+    // One consent carrying the marker, so the consent list has something to show.
+    NotificationsSeed::consent($customer, 'email', 'marketing', 'opted_in', $owner, ['note' => $marker]);
+
+    return [
+        'notificationConfig' => NotificationsSeed::config('email', 'log', ['from_address' => $marker.'@example.test']),
+        // One config per write the sweep makes, so each recipe's own-tenant control acts on its
+        // own row (the router order would otherwise delete the config the next recipe activates).
+        // (channel, provider) is unique, so each pair here differs from the others and from the
+        // sms/log pair the create recipe makes.
+        'notificationConfigDelete' => NotificationsSeed::config('email', 'null'),
+        'notificationConfigActivate' => NotificationsSeed::config('sms', 'null'),
+        'notificationConfigDeactivate' => NotificationsSeed::config('whatsapp', 'null', ['is_active' => true]),
+        'notificationTemplate' => NotificationsSeed::template('rt.sweep', 'email', 'en', ['subject' => $marker, 'body' => 'Dear {{name}}, '.$marker]),
+        'notificationTemplateActivate' => NotificationsSeed::template('rt.activate', 'email', 'en', ['is_active' => false]),
+        'notificationTemplateDeactivate' => NotificationsSeed::template('rt.deactivate', 'email', 'en'),
+        'notificationDelivery' => (string) $deliveryId,
+        'notificationInbox' => NotificationsSeed::notification($owner, ['title' => $marker]),
+        'notificationCustomer' => $customer,
+    ];
+}
+
+/**
  * Seed one fixture tenant: an owner (with an access token), an employee
  * carrying the marker, two roles, a branch/location/terminal, settings at
  * three scopes, a personal permission override and a branch attachment.
@@ -571,6 +648,8 @@ function qaRouteSweepSeed(string $fixtureTenant, string $marker): array
             'created_at' => now()->format('Y-m-d H:i:s.v'), 'updated_at' => now()->format('Y-m-d H:i:s.v'),
         ]);
 
+        $notificationIds = qaRouteSweepSeedNotifications($fixtureTenant, $marker, $owner);
+
         $claims = AccessSeed::tokenClaims($owner);
         $terminalClaims = AccessSeed::tokenClaims($marked);
     } finally {
@@ -595,11 +674,11 @@ function qaRouteSweepSeed(string $fixtureTenant, string $marker): array
         'branch' => $branch, 'branchSecond' => $secondBranch, 'location' => $location, 'locationSecond' => $secondLocation,
         'terminal' => $terminalActivated['terminal'], 'terminalPending' => $terminalId,
         'permissionKey' => AccessPermissions::ROLES_VIEW,
-    ];
+    ] + $notificationIds;
 
     return [
         'ids' => $ids,
-        'tokens' => array_values(array_filter([$marked, $role, $roleUnassigned, $branch, $secondBranch, $location, $secondLocation, $terminalActivated['terminal'], $terminalId, $marker])),
+        'tokens' => array_values(array_filter([$marked, $role, $roleUnassigned, $branch, $secondBranch, $location, $secondLocation, $terminalActivated['terminal'], $terminalId, $marker, $notificationIds['notificationConfig'], $notificationIds['notificationTemplate'], $notificationIds['notificationInbox'], $notificationIds['notificationCustomer']])),
         'ownerToken' => $ownerToken,
         'terminalToken' => $terminalActivated['access'],
     ];

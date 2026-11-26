@@ -28,6 +28,15 @@ const NOTIF_SCAN_TABLES = ['deliveries', 'channel_configs', 'notification_templa
 const NOTIF_SCAN_WRITER = 'packages/notifications/src/Deliveries/DeliveryWriter.php';
 
 /**
+ * T-040b's contract migration (C-17). It names `deliveries` twice, in its
+ * data-clean pre-check and in the `on('deliveries')` of the one key it adds, so
+ * the table-name rule exempts it **by exact path, for that rule only**. It is
+ * deliberately not one of {@see notifScanOwnMigrations}'s five, which also feed
+ * the seeds-nothing and writer rules.
+ */
+const NOTIF_SCAN_KEY_MIGRATION = 'modules/host/database/migrations-tenant/2026_11_20_004007_add_customer_communication_delivery_foreign_key.php';
+
+/**
  * @return list<string> absolute directories holding production code
  */
 function notifScanRoots(string $root): array
@@ -181,7 +190,7 @@ function notifScanTableNames(string $root): array
     $found = [];
 
     foreach (notifScanProduction($root) as $path => $source) {
-        if (str_starts_with($path, 'packages/notifications/src/') || in_array($path, $own, true)) {
+        if (str_starts_with($path, 'packages/notifications/src/') || in_array($path, $own, true) || $path === NOTIF_SCAN_KEY_MIGRATION) {
             continue;
         }
 

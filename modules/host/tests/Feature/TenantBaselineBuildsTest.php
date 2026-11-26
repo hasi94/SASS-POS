@@ -350,6 +350,8 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         // T-028 step 3: the eight customer tables' 17 foreign keys.
         'customer_addresses.customer_id -> customers.id',
         'customer_communications.customer_id -> customers.id',
+        // T-040b step 25: the owed delivery reference, ON DELETE SET NULL.
+        'customer_communications.delivery_id -> deliveries.id',
         'customer_communications.employee_id -> employees.id',
         'customer_ledger.branch_id -> branches.id',
         'customer_ledger.customer_id -> customers.id',

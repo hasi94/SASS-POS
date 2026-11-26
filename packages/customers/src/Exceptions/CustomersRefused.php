@@ -82,4 +82,9 @@ final class CustomersRefused extends RuntimeException
     {
         return new self(CustomersRefusal::CurrencyMismatch, $message);
     }
+
+    public static function deliveryRequiresOutbound(string $message): self
+    {
+        return new self(CustomersRefusal::DeliveryRequiresOutbound, $message);
+    }
 }

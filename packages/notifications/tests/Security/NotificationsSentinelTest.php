@@ -334,6 +334,27 @@ it('detects the sentinel in a refusal context and in a previous exception (contr
     expect($h->scan(NotificationsSeed::connection())['findings'])->toContain('exception: plaintext');
 });
 
+it('detects the sentinel in an HTTP response body, in a header and in a base64 copy of either (control, T-040b B13)', function () {
+    $clean = new SentinelHarness(SENTINEL_SECRET);
+    $clean->recordResponse(200, ['content-type' => ['application/json']], '{"success":true}');
+
+    expect($clean->scan(NotificationsSeed::connection())['findings'])->toBe([]);
+
+    $body = new SentinelHarness(SENTINEL_SECRET);
+    $body->recordResponse(422, ['content-type' => ['application/json']], '{"detail":"'.SENTINEL_SECRET.'"}');
+
+    $header = new SentinelHarness(SENTINEL_SECRET);
+    $header->recordResponse(200, ['x-debug' => [SENTINEL_SECRET]], '{}');
+
+    $encoded = new SentinelHarness(SENTINEL_SECRET);
+    $encoded->recordResponse(200, [], '{"blob":"'.base64_encode(SENTINEL_SECRET).'"}');
+
+    expect($body->scan(NotificationsSeed::connection())['findings'])->toContain('http response: plaintext')
+        ->and($header->scan(NotificationsSeed::connection())['findings'])->toContain('http response: plaintext')
+        ->and($encoded->scan(NotificationsSeed::connection())['findings'])->toContain('http response: base64')
+        ->and($body->responseCount)->toBe(1);
+});
+
 it('detects a base64 copy of the sentinel (control)', function () {
     $h = new SentinelHarness(SENTINEL_SECRET);
     $h->log->info('x', ['blob' => base64_encode(SENTINEL_SECRET)]);

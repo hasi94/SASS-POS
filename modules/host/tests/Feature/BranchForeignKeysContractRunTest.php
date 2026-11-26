@@ -123,6 +123,22 @@ function bfkRunT030V(): int
     return $version;
 }
 
+/**
+ * T-040b's contract step: the one customer_communications.delivery_id key, the
+ * last file of the shipped tree. It has the same planner rule as the others
+ * above, so both "to the top" tests below need one more stop. Found by name.
+ */
+function bfkRunT040bV(): int
+{
+    $version = bfkRunSet()->versionOf('2026_11_20_004007_add_customer_communication_delivery_foreign_key');
+
+    if ($version === null) {
+        throw new RuntimeException('The tenant tree does not hold T-040b\'s contract step.');
+    }
+
+    return $version;
+}
+
 function bfkRunTemplatePath(int $upTo): string
 {
     return storage_path('app'.DIRECTORY_SEPARATOR.'bfk-run-template-'.$upTo.'.sqlite');
@@ -296,7 +312,7 @@ it('refuses a run including the key step for a fleet at T-011s top, naming it an
         ->and(runFixtureRunRows())->toBe([]);
 });
 
-it('takes a tenant at T-011s top carrying T-010 data to the top in exactly four runs, every seeded row unchanged (AC-4)', function () {
+it('takes a tenant at T-011s top carrying T-010 data to the top in exactly five runs, every seeded row unchanged (AC-4)', function () {
     bfkRunBuildTemplate(bfkRunT011Top());
 
     $server = migrateFixtureServer();
@@ -353,10 +369,17 @@ it('takes a tenant at T-011s top carrying T-010 data to the top in exactly four 
     expect($third->jobs[0]->succeeded)->toBeTrue()
         ->and((int) migrateFixtureMappingRow($tenant)['schema_version'])->toBe(bfkRunT030V() - 1);
 
-    // Run 4: to the top.
-    $fourth = bfkRunExecute([$tenant], null)['result'];
+    // Run 4: to the version before T-040b's own contract step (the same rule
+    // again, so it needs a run of its own).
+    $fourth = bfkRunExecute([$tenant], bfkRunT040bV() - 1)['result'];
 
     expect($fourth->jobs[0]->succeeded)->toBeTrue()
+        ->and((int) migrateFixtureMappingRow($tenant)['schema_version'])->toBe(bfkRunT040bV() - 1);
+
+    // Run 5: to the top.
+    $fifth = bfkRunExecute([$tenant], null)['result'];
+
+    expect($fifth->jobs[0]->succeeded)->toBeTrue()
         ->and((int) migrateFixtureMappingRow($tenant)['schema_version'])->toBe(bfkRunTop());
 
     foreach ($tables as $table) {
@@ -364,7 +387,7 @@ it('takes a tenant at T-011s top carrying T-010 data to the top in exactly four 
     }
 });
 
-it('takes a fresh tenant at version 0 to the top, in five runs because each earlier contract step has the same rule (AC-4)', function () {
+it('takes a fresh tenant at version 0 to the top, in six runs because each earlier contract step has the same rule (AC-4)', function () {
     bfkRunBuildTemplate(0);
 
     $server = migrateFixtureServer();
@@ -374,7 +397,7 @@ it('takes a fresh tenant at version 0 to the top, in five runs because each earl
     File::delete(migrateFixtureDatabasePath('tenant-a'));
     (new PDO('sqlite:'.migrateFixtureDatabasePath('tenant-a')))->exec('create table _empty (x integer)');
 
-    $stops = [bfkRunT011Top() - 1, bfkRunV() - 1, bfkRunT029V() - 1, bfkRunT030V() - 1, null];
+    $stops = [bfkRunT011Top() - 1, bfkRunV() - 1, bfkRunT029V() - 1, bfkRunT030V() - 1, bfkRunT040bV() - 1, null];
 
     foreach ($stops as $stop) {
         $result = bfkRunExecute([$tenant], $stop)['result'];

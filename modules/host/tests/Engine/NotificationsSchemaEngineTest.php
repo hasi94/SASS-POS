@@ -6,6 +6,8 @@ use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Contracts\Notifications\NotificationRefused;
 use Flexipos\Contracts\Notifications\NotificationRequest;
 use Flexipos\Contracts\Notifications\NotificationSender;
+use Flexipos\Customers\Features\LogCustomerCommunication\LogCustomerCommunication;
+use Flexipos\Customers\Features\LogCustomerCommunication\LogCustomerCommunicationHandler;
 use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfig;
 use Flexipos\Notifications\Features\ActivateChannelConfig\ActivateChannelConfigHandler;
 use Flexipos\Notifications\Features\AttemptDelivery\AttemptDelivery;
@@ -14,6 +16,8 @@ use Flexipos\Notifications\Features\CreateChannelConfig\CreateChannelConfig;
 use Flexipos\Notifications\Features\CreateChannelConfig\CreateChannelConfigHandler;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveries;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveriesHandler;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveries;
+use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesHandler;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsent;
 use Flexipos\Notifications\Features\RecordConsent\RecordConsentHandler;
 use Flexipos\Notifications\Features\RetryDelivery\RetryDelivery;
@@ -488,6 +492,95 @@ it('AC-117: deleting a delivery nulls the in-app row, and a signed delivery_id a
             'create table scratch_signed (delivery_id bigint null, foreign key (delivery_id) references deliveries (id))',
         ))->toThrow(QueryException::class);
     } finally {
+        $db->drop(notificationsEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('T-040b B5, B7: customer_communications.delivery_id has a key to deliveries.id, and deleting the delivery nulls the reference and keeps the communication', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(notificationsEngineTenantName());
+
+    try {
+        $name = notificationsEngineMigrate();
+        $connection = DB::connection($name);
+        $customer = notificationsEngineId();
+
+        $connection->statement('set session foreign_key_checks = 0');
+        $connection->table('customers')->insert([
+            'id' => $customer, 'created_at' => now(), 'updated_at' => now(),
+            'code' => 'eng-'.strtolower(Str::random(6)), 'name' => 'Engine customer', 'currency' => 'LKR', 'version' => 1,
+        ]);
+        $connection->table('deliveries')->insert([
+            'id' => 9101, 'ref' => notificationsEngineId(), 'channel' => 'email', 'template_key' => 'order.receipt', 'locale' => 'en',
+            'category' => 'transactional', 'recipient_type' => 'customer', 'recipient_id' => $customer, 'status' => 'sent',
+            'idempotency_key' => 'engine-key-6', 'idempotency_key_hash' => str_repeat('c', 64), 'payload_hash' => str_repeat('d', 64),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $connection->table('customer_communications')->insert([
+            'id' => notificationsEngineId(), 'created_at' => now(), 'updated_at' => now(), 'customer_id' => $customer,
+            'channel' => 'email', 'direction' => 'out', 'occurred_at' => now(), 'delivery_id' => 9101,
+        ]);
+        $connection->statement('set session foreign_key_checks = 1');
+
+        // Relies on the engine's ON DELETE SET NULL action (004007), which runs only with foreign key checks on.
+        $connection->table('deliveries')->where('id', 9101)->delete();
+
+        expect($connection->table('customer_communications')->count())->toBe(1)
+            ->and($connection->table('customer_communications')->value('delivery_id'))->toBeNull();
+
+        // A reference to a delivery that does not exist is refused by the key.
+        expect(fn () => $connection->table('customer_communications')->insert([
+            'id' => notificationsEngineId(), 'created_at' => now(), 'updated_at' => now(), 'customer_id' => $customer,
+            'channel' => 'email', 'direction' => 'out', 'occurred_at' => now(), 'delivery_id' => 987654,
+        ]))->toThrow(QueryException::class);
+    } finally {
+        $db->drop(notificationsEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('T-040b B9: a purge waits behind the shared lock LogCustomerCommunication holds on the delivery, then clears the reference and keeps the communication', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(notificationsEngineTenantName());
+
+    try {
+        $s = notificationsEngineSessions();
+        $customer = notificationsEngineId();
+
+        $s['first']->table('customers')->insert([
+            'id' => $customer, 'created_at' => now(), 'updated_at' => now(),
+            'code' => 'eng-'.strtolower(Str::random(6)), 'name' => 'Engine customer', 'currency' => 'LKR', 'version' => 1,
+        ]);
+        $s['first']->table('deliveries')->insert([
+            'id' => 9102, 'ref' => notificationsEngineId(), 'channel' => 'email', 'template_key' => 'order.receipt', 'locale' => 'en',
+            'category' => 'transactional', 'recipient_type' => 'customer', 'recipient_id' => $customer, 'status' => 'sent',
+            'idempotency_key' => 'engine-key-7', 'idempotency_key_hash' => str_repeat('e', 64), 'payload_hash' => str_repeat('f', 64),
+            'created_at' => now()->subDays(400), 'updated_at' => now()->subDays(400),
+        ]);
+
+        // Relies on the shared lock DeliveryRows::forShare takes (LOCK IN SHARE MODE): the purge's delete needs
+        // an exclusive lock on the row, so B times out on A's lock and deletes nothing, then A commits and B's
+        // retry deletes the delivery and the key's SET NULL clears the new communication's reference.
+        $s['first']->beginTransaction();
+        notificationsEngineAs($s['firstName'], fn () => app(LogCustomerCommunicationHandler::class)->handle(new LogCustomerCommunication(
+            ['customer_id' => $customer, 'channel' => 'email', 'direction' => 'out', 'delivery_id' => 9102],
+            null,
+        )));
+
+        expect(fn () => notificationsEngineAs($s['secondName'], fn () => app(PurgeDeliveriesHandler::class)->handle(new PurgeDeliveries)))
+            ->toThrow(QueryException::class);
+
+        expect($s['first']->table('deliveries')->where('id', 9102)->count())->toBe(1);
+
+        $s['first']->commit();
+
+        $deleted = notificationsEngineAs($s['secondName'], fn () => app(PurgeDeliveriesHandler::class)->handle(new PurgeDeliveries)->deleted);
+
+        expect($deleted)->toBe(1)
+            ->and($s['first']->table('deliveries')->where('id', 9102)->count())->toBe(0)
+            ->and($s['first']->table('customer_communications')->count())->toBe(1)
+            ->and($s['first']->table('customer_communications')->value('delivery_id'))->toBeNull();
+    } finally {
+        DB::purge('t040_second');
         $db->drop(notificationsEngineTenantName());
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');

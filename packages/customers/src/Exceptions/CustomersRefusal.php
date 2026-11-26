@@ -23,4 +23,7 @@ enum CustomersRefusal: string
     case AlreadyMerged = 'already_merged';
     case NotLive = 'not_live';
     case CurrencyMismatch = 'currency_mismatch';
+
+    /** A communication that names a delivery must be outbound (T-040b C-22). */
+    case DeliveryRequiresOutbound = 'delivery_requires_outbound';
 }

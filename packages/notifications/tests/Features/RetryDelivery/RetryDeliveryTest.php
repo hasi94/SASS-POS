@@ -265,6 +265,18 @@ it('refuses a failed row whose stored channel it cannot read as delivery_corrupt
         ->and(NotificationsSeed::connection()->table('outbox_events')->count())->toBe(0);
 });
 
+it('refuses a row whose stored status it cannot read as delivery_corrupt, never throwing (T-040b Q-3, lead ruling)', function () {
+    $id = retryFailed(['status' => 'in_limbo']);
+    $before = retryRow($id);
+
+    $refused = NotificationsRefusals::expect(NotificationRefusal::DeliveryCorrupt, fn () => retryDelivery(retrier(), $id));
+
+    expect($refused->field)->toBe('delivery_id')
+        ->and(retryRow($id))->toBe($before)
+        ->and(NotificationsSeed::audit())->toBe([])
+        ->and(NotificationsSeed::connection()->table('outbox_events')->count())->toBe(0);
+});
+
 it('still retries a delivery_corrupt row whose unreadable part is the category, not the channel (T-040b Q-3)', function () {
     $id = retryFailed(['category' => 'unheard_of', 'error_code' => 'delivery_corrupt', 'error' => 'The stored category cannot be read.']);
 

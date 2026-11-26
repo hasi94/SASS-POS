@@ -267,3 +267,94 @@ function notifScanMigrationSeeds(string $root): array
 
     return $found;
 }
+
+const NOTIF_SCAN_DELIVERY_LINKS = 'packages/notifications/src/Deliveries/DatabaseDeliveryLinks.php';
+
+const NOTIF_SCAN_DELIVERY_ROWS = 'packages/notifications/src/Deliveries/DeliveryRows.php';
+
+/**
+ * `DeliveryLinks`' shared lock (T-040b step 28, B9, B14): the database answer
+ * reads the delivery through `DeliveryRows::forShare()` and through nothing
+ * else, and that read takes a **shared** lock and not an update lock, so two
+ * communications can link one delivery at once while the purge's delete waits.
+ * The answer names no table and no builder of its own.
+ *
+ * @return list<string>
+ */
+function notifScanDeliveryLinks(string $root): array
+{
+    $found = [];
+
+    $links = $root.'/'.NOTIF_SCAN_DELIVERY_LINKS;
+    $rows = $root.'/'.NOTIF_SCAN_DELIVERY_ROWS;
+
+    if (! is_file($links) || ! is_file($rows)) {
+        return ['DatabaseDeliveryLinks or DeliveryRows is missing'];
+    }
+
+    $linksCode = SourceRules::codeOnly((string) file_get_contents($links));
+
+    if (preg_match('/\$this->rows->forShare\s*\(/', $linksCode) !== 1) {
+        $found[] = 'DatabaseDeliveryLinks does not read through DeliveryRows::forShare';
+    }
+
+    // Any other call on the rows object is a read that takes a different lock, or none.
+    if (preg_match_all('/\$this->rows->(\w+)\s*\(/', $linksCode, $calls) > 0) {
+        foreach (array_unique($calls[1]) as $call) {
+            if ($call !== 'forShare') {
+                $found[] = 'DatabaseDeliveryLinks calls DeliveryRows::'.$call;
+            }
+        }
+    }
+
+    if (preg_match('/->table\s*\(|\bDB::|->from\s*\(/', $linksCode) === 1) {
+        $found[] = 'DatabaseDeliveryLinks builds a query of its own';
+    }
+
+    if (preg_match('/->transactionLevel\s*\(/', $linksCode) !== 1) {
+        $found[] = 'DatabaseDeliveryLinks does not check that a transaction is open';
+    }
+
+    $share = notifScanMethods(SourceRules::codeOnly((string) file_get_contents($rows)))['forShare'] ?? null;
+
+    if ($share === null) {
+        $found[] = 'DeliveryRows::forShare is missing';
+    } else {
+        if (preg_match('/->sharedLock\s*\(/', $share) !== 1) {
+            $found[] = 'DeliveryRows::forShare takes no shared lock';
+        }
+
+        if (preg_match('/->lockForUpdate\s*\(/', $share) === 1) {
+            $found[] = 'DeliveryRows::forShare takes an update lock';
+        }
+    }
+
+    return $found;
+}
+
+/**
+ * `packages/customers/src` names no `Flexipos\Notifications\` symbol (T-040b C-30,
+ * B17's boundary half, beside deptrac). Customers reaches notifications only through
+ * the published `Flexipos\Contracts\Notifications` contracts. The table half of the
+ * rule is already `notifScanTableNames`, which reads everything outside the package.
+ *
+ * @return list<string> "path: symbol"
+ */
+function notifScanCustomersSymbols(string $root): array
+{
+    $found = [];
+
+    foreach (notifScanProduction($root) as $path => $source) {
+        if (! str_starts_with($path, 'packages/customers/src/')) {
+            continue;
+        }
+
+        if (preg_match_all('/\\\\?Flexipos\\\\Notifications\\\\[\w\\\\]*/', SourceRules::codeOnly($source), $symbols) > 0) {
+            foreach (array_unique($symbols[0]) as $symbol) {
+                $found[] = $path.': '.ltrim($symbol, '\\');
+            }
+        }
+    }
+
+    return $found;
+}

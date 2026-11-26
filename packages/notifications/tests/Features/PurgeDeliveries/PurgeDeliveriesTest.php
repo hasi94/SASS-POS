@@ -456,3 +456,28 @@ it('schedules the command daily, without overlapping, with an explicit 60 minute
         ->and($events[0]->withoutOverlapping)->toBeTrue()
         ->and($events[0]->expiresAt)->toBe(60);
 });
+
+it('B5, stand-in half: purging a delivery clears the communication\'s reference and keeps the communication (T-040b step 26)', function () {
+    $customer = NotificationsSeed::customer();
+    $old = purgeSeed('sent', 91, ['recipient_id' => $customer]);
+    $fresh = purgeSeed('sent', 10, ['recipient_id' => $customer]);
+
+    $connection = NotificationsSeed::connection();
+    $linkedToOld = NotificationsSeed::ulid();
+    $linkedToFresh = NotificationsSeed::ulid();
+
+    foreach ([[$linkedToOld, $old], [$linkedToFresh, $fresh]] as [$id, $deliveryId]) {
+        $connection->table('customer_communications')->insert([
+            'id' => $id, 'created_at' => NotificationsSeed::NOW, 'updated_at' => NotificationsSeed::NOW,
+            'customer_id' => $customer, 'channel' => 'email', 'direction' => 'out', 'occurred_at' => NotificationsSeed::NOW,
+            'delivery_id' => $deliveryId,
+        ]);
+    }
+
+    purgeRun();
+
+    expect(purgeSurvivors())->toBe([$fresh])
+        ->and($connection->table('customer_communications')->count())->toBe(2)
+        ->and($connection->table('customer_communications')->where('id', $linkedToOld)->value('delivery_id'))->toBeNull()
+        ->and((int) $connection->table('customer_communications')->where('id', $linkedToFresh)->value('delivery_id'))->toBe($fresh);
+});

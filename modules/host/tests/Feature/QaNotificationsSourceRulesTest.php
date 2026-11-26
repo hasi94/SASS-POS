@@ -187,6 +187,25 @@ it('control: the table rule exempts by path, so the package source and its own m
     expect($elsewhere)->not->toBe([]);
 });
 
+it('control (T-040b C-17): the key migration is exempt from the table rule by its exact name, and the same body under another name is reported', function () {
+    $body = "<?php\n\$c->table('customer_communications')->whereNotExists(fn (\$q) => \$q->from('deliveries'));\n\$t->foreign('delivery_id')->references('id')->on('deliveries');\n";
+
+    $exempt = qaNotifPlanted(
+        [NOTIF_SCAN_KEY_MIGRATION => $body],
+        static fn (string $root): array => notifScanTableNames($root),
+    );
+
+    $renamed = qaNotifPlanted(
+        ['modules/host/database/migrations-tenant/2026_11_20_004008_add_customer_communication_delivery_foreign_key.php' => $body],
+        static fn (string $root): array => notifScanTableNames($root),
+    );
+
+    expect($exempt)->toBe([])
+        ->and($renamed)->not->toBe([])
+        // The exemption is for the table-name rule only: the five-name list is unchanged.
+        ->and(notifScanOwnMigrations(qaNotifRoot()))->not->toContain(NOTIF_SCAN_KEY_MIGRATION);
+});
+
 it('control: a status write to deliveries anywhere but DeliveryWriter is reported', function (string $path, string $body) {
     $found = qaNotifPlanted(
         [$path => "<?php\n".$body."\n"],
@@ -428,4 +447,83 @@ it('control: prose that ends in a table word, and a private builder, are not fin
 
     expect($prose)->toBe([])
         ->and($private)->toBe([]);
+});
+
+it('T-040b B9, B14: DeliveryLinks reads through DeliveryRows::forShare only, and forShare takes a shared lock', function () {
+    expect(notifScanDeliveryLinks(qaNotifRoot()))->toBe([]);
+});
+
+it('T-040b C-30, B17: packages/customers/src names no Flexipos\\Notifications symbol (the table half is the table-name rule above)', function () {
+    expect(notifScanCustomersSymbols(qaNotifRoot()))->toBe([]);
+});
+
+it('control: the DeliveryLinks rule reports a read that is not forShare, a missing shared lock, an update lock, a builder of its own and a missing transaction check', function (string $links, string $share, string $needle) {
+    $found = qaNotifPlanted(
+        [
+            NOTIF_SCAN_DELIVERY_LINKS => "<?php\nfinal class L {\n".$links."\n}\n",
+            NOTIF_SCAN_DELIVERY_ROWS => "<?php\nfinal class R {\n".$share."\n}\n",
+        ],
+        static fn (string $root): array => notifScanDeliveryLinks($root),
+    );
+
+    expect(implode('|', $found))->toContain($needle);
+})->with([
+    'unlocked read' => [
+        'function a() { $this->tenant->get()->transactionLevel(); return $this->rows->findUnlocked(1); }',
+        'function forShare(int $id) { return $this->query()->sharedLock()->first(); }',
+        'does not read through DeliveryRows::forShare',
+    ],
+    'update-lock read in the links class' => [
+        'function a() { $this->tenant->get()->transactionLevel(); $this->rows->forShare(1); return $this->rows->forUpdate(1); }',
+        'function forShare(int $id) { return $this->query()->sharedLock()->first(); }',
+        'calls DeliveryRows::forUpdate',
+    ],
+    'forShare without a lock' => [
+        'function a() { $this->tenant->get()->transactionLevel(); return $this->rows->forShare(1); }',
+        'function forShare(int $id) { return $this->query()->where("id", $id)->first(); }',
+        'takes no shared lock',
+    ],
+    'forShare with an update lock' => [
+        'function a() { $this->tenant->get()->transactionLevel(); return $this->rows->forShare(1); }',
+        'function forShare(int $id) { return $this->query()->sharedLock()->lockForUpdate()->first(); }',
+        'takes an update lock',
+    ],
+    'a builder of its own' => [
+        'function a() { $this->tenant->get()->transactionLevel(); $this->rows->forShare(1); return $this->tenant->get()->table("x")->first(); }',
+        'function forShare(int $id) { return $this->query()->sharedLock()->first(); }',
+        'builds a query of its own',
+    ],
+    'no transaction check' => [
+        'function a() { return $this->rows->forShare(1); }',
+        'function forShare(int $id) { return $this->query()->sharedLock()->first(); }',
+        'does not check that a transaction is open',
+    ],
+]);
+
+it('control: the DeliveryLinks rule is clean for the shape the real classes have', function () {
+    $found = qaNotifPlanted(
+        [
+            NOTIF_SCAN_DELIVERY_LINKS => "<?php\nfinal class L {\n function a() { \$this->tenant->get()->transactionLevel(); return \$this->rows->forShare(1); }\n}\n",
+            NOTIF_SCAN_DELIVERY_ROWS => "<?php\nfinal class R {\n function forShare(int \$id) { return \$this->query()->sharedLock()->first(); }\n}\n",
+        ],
+        static fn (string $root): array => notifScanDeliveryLinks($root),
+    );
+
+    expect($found)->toBe([]);
+});
+
+it('control: a Notifications symbol in customers source is reported by import and by qualified name, and the published contracts and comments are not', function () {
+    $planted = static fn (string $body): array => qaNotifPlanted(
+        ['packages/customers/src/Plant.php' => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanCustomersSymbols($root),
+    );
+
+    expect($planted('use Flexipos\\Notifications\\Deliveries\\DeliveryRows;'))->not->toBe([])
+        ->and($planted('$x = \\Flexipos\\Notifications\\Deliveries\\DeliveryRows::class;'))->not->toBe([])
+        ->and($planted('use Flexipos\\Contracts\\Notifications\\DeliveryLinks;'))->toBe([])
+        ->and($planted('// see Flexipos\\Notifications\\Deliveries\\DeliveryRows'))->toBe([])
+        ->and(qaNotifPlanted(
+            ['packages/organization/src/Plant.php' => "<?php\nuse Flexipos\\Notifications\\Deliveries\\DeliveryRows;\n"],
+            static fn (string $root): array => notifScanCustomersSymbols($root),
+        ))->toBe([]);
 });

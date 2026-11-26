@@ -266,8 +266,8 @@ function qaT10gSeed(): array
 function qaT10gRequestFor(string $method, string $uri, array $ids): array
 {
     $path = '/'.str_replace(
-        ['{employee}', '{role}', '{permissionKey}', '{branch}'],
-        [$ids['subject'], $uri === 'api/v1/access/employees/{employee}/roles/{role}' ? $ids['held'] : $ids['free'], 'roles.view', $ids['branch']],
+        ['{employee}', '{role}', '{permissionKey}', '{branch}', '{config}', '{template}', '{delivery}', '{notification}', '{customer}'],
+        [$ids['subject'], $uri === 'api/v1/access/employees/{employee}/roles/{role}' ? $ids['held'] : $ids['free'], 'roles.view', $ids['branch'], $ids['branch'], $ids['branch'], '987654', $ids['branch'], $ids['branch']],
         $uri
     );
 

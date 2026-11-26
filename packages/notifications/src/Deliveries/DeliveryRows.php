@@ -55,6 +55,18 @@ class DeliveryRows
     }
 
     /**
+     * The delivery, `LOCK IN SHARE MODE` by primary key: the read behind
+     * `DatabaseDeliveryLinks` (T-040b B9, B14). A shared lock, not an update
+     * lock, so two communications may name one delivery at once, while the
+     * retention purge's delete waits behind it. Only meaningful inside the
+     * caller's transaction.
+     */
+    public function forShare(int $id): ?object
+    {
+        return $this->query()->where('id', $id)->sharedLock()->first();
+    }
+
+    /**
      * The delivery that holds an idempotency key digest, `FOR UPDATE`: the
      * re-read after the unique index refused a second insert.
      */

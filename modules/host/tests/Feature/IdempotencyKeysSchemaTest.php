@@ -118,9 +118,11 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // (the one loyalty_transactions.sale_id key). Stale by name again, left
     // alone for the reason the notes above give.
     // T-040 step 2 put its five notification tables on top (76 becomes 81).
+    // T-040b step 25 put its pair on top (81 becomes 83): the owed
+    // customer_communications.delivery_id column, then its key (a contract step).
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(81)
-        ->and($top['migration'])->toBe('2026_11_20_004005_create_notification_consents_table')
-        ->and($top['phase'])->toBe('expand');
+    expect($top['version'])->toBe(83)
+        ->and($top['migration'])->toBe('2026_11_20_004007_add_customer_communication_delivery_foreign_key')
+        ->and($top['phase'])->toBe('contract');
 });

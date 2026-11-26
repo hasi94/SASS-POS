@@ -26,7 +26,10 @@ use Throwable;
  *   operation threw, previous ones included;
  * - **result**: every handler result, serialised two ways;
  * - **outbox**: the payload of every outbox row (they are also tables, scanned
- *   separately so a finding names the sink).
+ *   separately so a finding names the sink);
+ * - **http**: the status, every header and the whole body of every HTTP
+ *   response (T-040b B13, AC-20's HTTP half), recorded with
+ *   {@see self::recordResponse()}.
  *
  * A scan that finds nothing proves little by itself, so the test pairs it
  * with controls: a deliberate leak into each sink is detected.
@@ -47,6 +50,12 @@ final class SentinelHarness
 
     /** @var list<string> */
     private array $results = [];
+
+    /** @var list<string> */
+    private array $responses = [];
+
+    /** How many HTTP responses were recorded. */
+    public int $responseCount = 0;
 
     public readonly SpyLogger $log;
 
@@ -123,6 +132,18 @@ final class SentinelHarness
         $this->results[] = (json_encode($result, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) ?: '').'|'.print_r($result, true);
     }
 
+    /**
+     * Keep one HTTP response whole: its status, every header and its body, as
+     * text, so a credential in any of them is found.
+     *
+     * @param  array<array-key, mixed>  $headers
+     */
+    public function recordResponse(int $status, array $headers, string $body): void
+    {
+        $this->responseCount++;
+        $this->responses[] = $status."\n".(string) json_encode($headers, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)."\n".$body;
+    }
+
     public function recordThrowable(Throwable $thrown): void
     {
         for ($each = $thrown; $each !== null; $each = $each->getPrevious()) {
@@ -190,6 +211,7 @@ final class SentinelHarness
             'log' => $this->log->dump(),
             'exception' => implode("\n", $this->messages),
             'result' => implode("\n", $this->results),
+            'http response' => implode("\n", $this->responses),
         ];
     }
 

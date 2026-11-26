@@ -11,7 +11,11 @@ use Flexipos\Contracts\Events\DeclaresEventConsumers;
 use Flexipos\Contracts\Events\EventConsumer;
 use Flexipos\Contracts\Notifications\ChannelDriver;
 use Flexipos\Contracts\Notifications\DeclaresChannelDrivers;
+use Flexipos\Contracts\Notifications\DeliveryLinks;
 use Flexipos\Contracts\Notifications\NotificationSender;
+use Flexipos\Kernel\Api\DeclaresErrorCodes;
+use Flexipos\Kernel\Api\ErrorCode;
+use Flexipos\Notifications\Deliveries\DatabaseDeliveryLinks;
 use Flexipos\Notifications\Drivers\LogDriver;
 use Flexipos\Notifications\Drivers\NullDriver;
 use Flexipos\Notifications\Features\DispatchDueDeliveries\DispatchDueDeliveriesCommand;
@@ -19,6 +23,7 @@ use Flexipos\Notifications\Features\PurgeDeliveries\PurgeDeliveriesCommand;
 use Flexipos\Notifications\Pipeline\DatabaseNotificationSender;
 use Flexipos\Notifications\Pipeline\DeliveryRequestedConsumer;
 use Flexipos\Notifications\Registry\NotificationsAuditActions;
+use Flexipos\Notifications\Registry\NotificationsErrorCodes;
 use Flexipos\Notifications\Registry\NotificationsPermissions;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\ServiceProvider;
@@ -43,7 +48,7 @@ use Illuminate\Support\ServiceProvider;
  * or SMS, calls a third-party API or needs a credential. The scope guard
  * (`QaNotificationsScopeGuardTest`) reads the source to prove it.
  */
-final class NotificationsServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresChannelDrivers, DeclaresEventConsumers, DeclaresPermissions
+final class NotificationsServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresChannelDrivers, DeclaresErrorCodes, DeclaresEventConsumers, DeclaresPermissions
 {
     /**
      * The published send contract (T-040 AC-49), answered by the database
@@ -54,6 +59,10 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
     public function register(): void
     {
         $this->app->bind(NotificationSender::class, DatabaseNotificationSender::class);
+
+        // The published link check (T-040b B14): customers resolves this
+        // interface in its own handler and never reads `deliveries` itself.
+        $this->app->bind(DeliveryLinks::class, DatabaseDeliveryLinks::class);
 
         if ($this->app->runningInConsole()) {
             $this->commands([DispatchDueDeliveriesCommand::class, PurgeDeliveriesCommand::class]);
@@ -70,6 +79,11 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
      */
     public function boot(): void
     {
+        // The tenant routes of T-040b: `loadRoutesFrom()` keeps the file that
+        // declares them beside the provider that decides they exist, and is
+        // route-cache aware (the way the organization package mounts its own).
+        $this->loadRoutesFrom(__DIR__.'/../routes/api.php');
+
         $this->app->booted(function (): void {
             /** @var Schedule $schedule */
             $schedule = $this->app->make(Schedule::class);
@@ -85,6 +99,18 @@ final class NotificationsServiceProvider extends ServiceProvider implements Decl
                 ->daily()
                 ->withoutOverlapping(60);
         });
+    }
+
+    /**
+     * Every refusal reason as a catalogue entry (T-040b C-23), built from the
+     * enum with no default arm so a reason without a declared status cannot
+     * ship.
+     *
+     * @return array<string, list<ErrorCode>>
+     */
+    public function errorCodes(): array
+    {
+        return [NotificationsErrorCodes::MODULE => NotificationsErrorCodes::declarations()];
     }
 
     /**

@@ -646,5 +646,21 @@
         "checksum": "508ff7705a40470c358d0a41a167c68faab1b19fcc48228975e625bd0eb07283",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 82,
+        "migration": "2026_11_20_004006_add_delivery_id_to_customer_communications_table",
+        "phase": "expand",
+        "checksum": "519f87d7710de79d40702eb7da79a7da1f900eba62bb252ac0bd2d91b2a64647",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 83,
+        "migration": "2026_11_20_004007_add_customer_communication_delivery_foreign_key",
+        "phase": "contract",
+        "checksum": "5b20e51817cf043f0bc9478ef55a78e864291aac9ab81b0df94d55c4439029de",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

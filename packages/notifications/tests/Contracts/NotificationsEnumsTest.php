@@ -5,6 +5,7 @@ namespace Flexipos\Notifications\Tests\Contracts;
 use BackedEnum;
 use Flexipos\Contracts\Notifications\Category;
 use Flexipos\Contracts\Notifications\Channel;
+use Flexipos\Contracts\Notifications\DeliveryLinkRefusal;
 use Flexipos\Contracts\Notifications\DeliveryStatus;
 use Flexipos\Contracts\Notifications\NotificationRefusal;
 use Flexipos\Contracts\Notifications\Priority;
@@ -136,6 +137,16 @@ it('keeps the link reasons of T-040b out of this vocabulary', function () {
 
     expect($values)->not->toContain('delivery_customer_mismatch')
         ->and($values)->not->toContain('delivery_channel_mismatch');
+});
+
+it('T-040b: the link refusals are their own closed enum of exactly three codes, snake_case', function () {
+    $values = array_map(static fn (DeliveryLinkRefusal $case): string => $case->value, DeliveryLinkRefusal::cases());
+
+    expect($values)->toBe(['delivery_not_found', 'delivery_customer_mismatch', 'delivery_channel_mismatch']);
+
+    foreach ($values as $value) {
+        expect(preg_match('/\A[a-z][a-z_]*\z/', $value))->toBe(1);
+    }
 });
 
 it('keeps every reason code snake_case and inside the error_code column width', function () {
