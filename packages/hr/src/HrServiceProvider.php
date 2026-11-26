@@ -40,7 +40,18 @@ final class HrServiceProvider extends ServiceProvider implements DeclaresAuditAc
 
         // Plan Ruling 11: every touch of a staged file's bytes goes through
         // this one seam, so a test binds a counting reader.
-        $this->app->singleton(StagedFileReader::class, FilesystemStagedFileReader::class);
+        // Review W-2: it is given the staging directory and the document
+        // root so a staged path can be refused when it names a stored
+        // document or lies outside staging.
+        $this->app->singleton(StagedFileReader::class, static function ($app): StagedFileReader {
+            $staging = $app['config']->get('hr.documents.staging_dir');
+            $root = $app['config']->get('files.document_root');
+
+            return new FilesystemStagedFileReader(
+                is_string($staging) && $staging !== '' ? $staging : null,
+                is_string($root) && $root !== '' ? $root : null,
+            );
+        });
     }
 
     /**

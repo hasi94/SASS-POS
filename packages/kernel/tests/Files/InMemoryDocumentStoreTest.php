@@ -79,3 +79,12 @@ it('fails the next calls of a kind when its toggle is set, and still counts them
 it('is a document store', function () {
     expect(new InMemoryDocumentStore)->toBeInstanceOf(DocumentStore::class);
 });
+
+it('reports the size and SHA-256 of what it stored, like the real store (W-3)', function () {
+    $store = new InMemoryDocumentStore;
+
+    $written = $store->put(DocumentKey::mint('tenant-a', 'hr/employee-documents'), inMemoryDocumentStoreStream('bytes'));
+
+    expect($written->size)->toBe(5)
+        ->and($written->checksum)->toBe(hash('sha256', 'bytes'));
+});

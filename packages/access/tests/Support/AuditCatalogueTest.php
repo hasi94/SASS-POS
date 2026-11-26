@@ -45,7 +45,7 @@ function auditCatalogue(): AuditCatalogue
     return $catalogue;
 }
 
-it('knows exactly the modules access, catalog, customers, finance, organization, pricing and sales declare today', function () {
+it('knows exactly the modules access, catalog, customers, finance, hr, organization, pricing and sales declare today', function () {
     expect(auditCatalogue()->modules())->toBe(['access', 'catalog', 'customers', 'finance', 'hr', 'organization', 'pricing', 'sales']);
 });
 

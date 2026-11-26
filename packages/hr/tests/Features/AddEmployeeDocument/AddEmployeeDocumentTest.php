@@ -7,10 +7,13 @@ namespace Flexipos\Hr\Tests\Features\AddEmployeeDocument;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Contracts\Audit\RedactingAuditTrail;
 use Flexipos\Hr\Documents\DocumentRows;
+use Flexipos\Hr\Documents\StagedFile;
+use Flexipos\Hr\Documents\StagedFileReader;
 use Flexipos\Hr\Exceptions\HrRefusal;
 use Flexipos\Hr\Features\AddEmployeeDocument\AddEmployeeDocument;
 use Flexipos\Hr\Registry\HrPermissions;
 use Flexipos\Hr\Support\TenantConnection;
+use Flexipos\Hr\Tests\Support\CountingStagedFileReader;
 use Flexipos\Hr\Tests\Support\HrDocs;
 use Flexipos\Hr\Tests\Support\HrRefusals;
 use Flexipos\Hr\Tests\Support\HrSeed;
@@ -411,6 +414,88 @@ it('logs at error level and still reports the failure when the compensating dele
         ->and(aedDocumentCount())->toBe(0)
         // The log line names the document, never a file name or a value.
         ->and(json_encode($errors[0]))->not->toContain('contract.pdf');
+});
+
+it('logs the document id and nothing else, never the storage key, when the compensating delete fails (S-1)', function () {
+    [$store] = HrDocs::bind();
+    $log = aedSpyLogger();
+    $employee = HrSeed::employee('aed-1');
+    aedFailingInsert();
+    $store->failOnDelete = true;
+
+    expect(fn () => HrDocs::add(aedActor(), $employee))->toThrow(RuntimeException::class);
+
+    $errors = array_values(array_filter($log->lines, static fn (array $line): bool => $line['level'] === 'error'));
+    $key = $store->keys()[0];
+
+    expect($errors)->toHaveCount(1)
+        ->and(array_keys($errors[0]['context']))->toBe(['document_id'])
+        ->and(json_encode($errors[0]))->not->toContain($key)
+        ->and(json_encode($errors[0]))->not->toContain('hr/employee-documents');
+});
+
+// ---- W-3: a staged file swapped or grown between the check and the store ---------------
+
+/**
+ * A reader that tells the truth about the staged file for size, type and hash
+ * and then hands the store other bytes: the race a swap or an append between
+ * the checks and the store would produce.
+ */
+function aedReaderThatOpensOtherBytes(string $other): StagedFileReader
+{
+    return new class(new CountingStagedFileReader, $other) implements StagedFileReader
+    {
+        public function __construct(private readonly CountingStagedFileReader $inner, private readonly string $other) {}
+
+        public function size(StagedFile $file): int
+        {
+            return $this->inner->size($file);
+        }
+
+        public function open(StagedFile $file)
+        {
+            $stream = fopen('php://memory', 'r+b');
+            fwrite($stream, $this->other);
+            rewind($stream);
+
+            return $stream;
+        }
+
+        public function hash(StagedFile $file): string
+        {
+            return $this->inner->hash($file);
+        }
+
+        public function detect(StagedFile $file): ?string
+        {
+            return $this->inner->detect($file);
+        }
+    };
+}
+
+it('refuses, deletes the stored bytes and writes no row when the staged file changed after it was checked (W-3)', function (string $other) {
+    [$store] = HrDocs::bind();
+    $genuine = HrDocs::pdf('original');
+    app()->instance(StagedFileReader::class, aedReaderThatOpensOtherBytes($other === 'grown' ? $genuine.'appended' : HrDocs::pdf('swapped!')));
+    $employee = HrSeed::employee('aed-1');
+
+    $refused = HrRefusals::expect(HrRefusal::Validation, fn () => HrDocs::add(aedActor(), $employee, [], HrDocs::staged($genuine, 'c.pdf')));
+
+    expect($refused->field)->toBe('file')
+        ->and($store->puts)->toBe(1)
+        ->and($store->deletes)->toBe(1)
+        ->and($store->keys())->toBe([])
+        ->and(aedDocumentCount())->toBe(0)
+        ->and(HrSeed::audit())->toBe([]);
+})->with(['grown' => ['grown'], 'swapped to the same length' => ['swapped']]);
+
+it('still stores a file that did not change (the control of W-3)', function () {
+    [$store] = HrDocs::bind();
+    $employee = HrSeed::employee('aed-1');
+
+    HrDocs::add(aedActor(), $employee);
+
+    expect($store->puts)->toBe(1)->and($store->deletes)->toBe(0)->and(aedDocumentCount())->toBe(1);
 });
 
 it('persists no row, no audit row and no stored file when the add fails after all three were prepared (AC-79)', function () {

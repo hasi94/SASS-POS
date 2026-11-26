@@ -29,6 +29,14 @@ use Flexipos\Hr\Support\TenantConnection;
  * lock's presence is a source construction and its effect is `[ENGINE]`,
  * NOT VERIFIED while the engine hold stands.
  *
+ * **A walk that reads zero rows locks no row** (review W-4): when the manager
+ * has no profile yet, or the profiles on the chain do not exist, the locking
+ * read finds nothing and takes only gap locks, which do not stop a second
+ * transaction taking the same gap. Two requests that would together close a
+ * loop are then resolved by InnoDB's deadlock detection plus the one
+ * transaction retry, not by the lock alone. That is NOT VERIFIED while
+ * ENGINE_HOLD stands.
+ *
  * The manager's employee row is held through `EmployeeIdentities::holdLive`,
  * so a manager's soft delete and this assignment cannot both succeed.
  */

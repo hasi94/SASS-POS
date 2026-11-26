@@ -24,11 +24,17 @@ interface DocumentStore
      * Store the stream's bytes under a new key. An existing key is refused:
      * a stored document is never overwritten.
      *
+     * The returned {@see StoredDocument} is the size and SHA-256 of the bytes
+     * the implementation actually wrote, counted as they were copied, so a
+     * caller that checked the source earlier can detect a source that changed
+     * in between (T-038 review W-3). It is additive: a caller that ignores the
+     * return value is unaffected.
+     *
      * @param  resource  $stream  readable; read to its end, not rewound or closed
      *
      * @throws DocumentStoreFailed
      */
-    public function put(string $key, $stream): void;
+    public function put(string $key, $stream): StoredDocument;
 
     /**
      * Open a stored document for reading.

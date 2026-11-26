@@ -22,6 +22,7 @@ use Flexipos\Hr\Support\Refusals;
 use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Kernel\Files\DocumentStore;
 use Flexipos\Kernel\Files\DocumentStoreFailed;
+use Flexipos\Kernel\Files\StoredDocument;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Flexipos\Kernel\Tenancy\TenantContext;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
@@ -50,10 +51,16 @@ use Throwable;
  * transaction, so it is compensated by hand: if anything fails after the
  * bytes were stored (the insert, the audit write, the commit), the bytes are
  * deleted again before the failure is rethrown. A delete that itself fails is
- * logged at error level and never replaces the failure being reported. A
+ * logged at error level (the document id only, never the key) and never
+ * replaces the failure being reported. A
  * failed `put` is `storage_unavailable` and no row is written. If the
  * transaction is retried (a deadlock), the bytes already stored under the
  * same key are reused, never written twice.
+ *
+ * **A staged file that changed** (review W-3). The store returns the size and
+ * SHA-256 of the bytes it actually wrote; if they differ from the size and
+ * checksum checked above, the file was swapped or grown after it was checked,
+ * the bytes are deleted again and the add is refused as `validation` on `file`.
  *
  * The key is `<tenant>/hr/employee-documents/<ULID>`, built here from the
  * tenant context and a server-minted ULID; nothing in it comes from the
@@ -123,8 +130,16 @@ final class AddEmployeeDocumentHandler
                 }
 
                 if (! $stored) {
-                    $this->put($key, $command->file);
+                    $written = $this->put($key, $command->file);
                     $stored = true;
+
+                    // W-3: the store counted and hashed the bytes it wrote. If they
+                    // are not the size and checksum checked above, the staged file
+                    // was swapped or grown in between: refuse, and the compensation
+                    // below takes the bytes back out.
+                    if ($written->size !== $checked['size'] || ! hash_equals($checksum, $written->checksum)) {
+                        throw HrRefused::validation('file', 'The uploaded file changed while it was being stored.');
+                    }
                 }
 
                 $now = $this->clock->timestamp();
@@ -184,16 +199,16 @@ final class AddEmployeeDocumentHandler
     }
 
     /**
-     * Stream the staged bytes into the store.
+     * Stream the staged bytes into the store and return what it wrote.
      *
      * @throws HrRefused storage_unavailable
      */
-    private function put(string $key, StagedFile $file): void
+    private function put(string $key, StagedFile $file): StoredDocument
     {
         $stream = $this->reader->open($file);
 
         try {
-            $this->store->put($key, $stream);
+            return $this->store->put($key, $stream);
         } catch (DocumentStoreFailed) {
             throw $this->storageUnavailable();
         } finally {
@@ -215,7 +230,6 @@ final class AddEmployeeDocumentHandler
         } catch (Throwable) {
             $this->logger->error('A stored HR document could not be removed after a failed add.', [
                 'document_id' => $documentId,
-                'key' => $key,
             ]);
         }
     }

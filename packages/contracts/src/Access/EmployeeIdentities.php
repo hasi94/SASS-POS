@@ -31,7 +31,11 @@ interface EmployeeIdentities
      * `code, id`.
      *
      * `$nameContains` matches `display_name`, `first_name`, `last_name` and
-     * `code`, case-insensitively, with `\`, `%` and `_` taken literally.
+     * `code`, case-insensitively, with `!`, `%` and `_` taken literally. The
+     * escape character is `!` (an explicit `escape '!'` clause), not a backslash: the
+     * default escape is a backslash on MySQL and MariaDB and nothing on SQLite,
+     * so only an explicit one means the same thing on the engine and on the
+     * stand-in.
      * `$afterCode` and `$afterId` are the previous page's last row, passed
      * together or not at all. `$limit` is from 1 to 250 (half the chunk the
      * implementation reads per statement); outside it the call is refused

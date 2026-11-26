@@ -33,6 +33,16 @@ use Illuminate\Support\Str;
 | in the shape CustomersSchemaEngineTest and PricingSchemaEngineTest already
 | carry.
 |
+| REVIEW W-4, NOT VERIFIED UNDER THE HOLD: where the locking read finds zero
+| existing rows (the first document of an employee, a reports-to walk whose
+| profiles do not exist yet) it takes only gap locks, and a gap lock does not
+| stop a second transaction taking the same gap. The document limit (AC-80)
+| and the reports-to race (AC-45) are then settled by InnoDB's deadlock
+| detection plus the one transaction retry, not by the lock alone. The two
+| cases below assert the outcome (one succeeds, one is refused or retried),
+| which is what must be true either way; neither has been run against an
+| engine.
+|
 | The database is created and dropped by EXACT name, through EngineDatabase,
 | in the same run: never a sweep, never a LIKE (the shared engine holds other
 | projects' databases). This file never connects to anything under the hold:
@@ -416,6 +426,8 @@ it('[ENGINE] AC-29: two re-parents that would form a cycle cannot both pass the 
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
 
 it('[ENGINE] AC-45: two reports-to changes that would close a loop cannot both pass the chain lock (D-48)', function () {
+    // W-4: with no existing profiles on the chain the lock is a gap lock only; the
+    // loop is stopped by deadlock detection plus the transaction retry. NOT VERIFIED.
     $db = EngineDatabase::engine();
     $db->recreate(hrSchemaEngineTenantName());
 
@@ -518,6 +530,8 @@ it('[ENGINE] AC-57: two profile creates for one employee produce one row and one
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
 
 it('[ENGINE] AC-80: two adds at the 99th document cannot both pass the locked count', function () {
+    // W-4: at the 99th document there are rows to lock; with zero rows the read takes
+    // only a gap lock and the limit is held by deadlock detection plus the retry. NOT VERIFIED.
     $db = EngineDatabase::engine();
     $db->recreate(hrSchemaEngineTenantName());
 

@@ -48,6 +48,14 @@ class DocumentRows
     /**
      * How many live documents an employee holds, counted over the locked
      * rows, so two adds at the limit serialise (AC-68, AC-80).
+     *
+     * **Not verified under the engine hold (review W-4).** On a first add there
+     * are no rows to lock, so the read takes only a gap lock, and a gap lock
+     * does not stop a second transaction taking the same gap. Two adds at the
+     * limit are therefore resolved by InnoDB's deadlock detection plus the one
+     * transaction retry, never by this lock alone. That behaviour is NOT
+     * VERIFIED while ENGINE_HOLD stands; the held [ENGINE] case in
+     * HrSchemaEngineTest is the check to run when it is lifted.
      */
     public function liveCountForEmployeeForUpdate(string $employeeId): int
     {

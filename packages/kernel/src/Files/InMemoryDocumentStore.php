@@ -33,7 +33,7 @@ final class InMemoryDocumentStore implements DocumentStore
     /** @var array<string, string> key => bytes */
     private array $bytes = [];
 
-    public function put(string $key, $stream): void
+    public function put(string $key, $stream): StoredDocument
     {
         $this->puts++;
 
@@ -54,6 +54,8 @@ final class InMemoryDocumentStore implements DocumentStore
         }
 
         $this->bytes[$canonical] = $read;
+
+        return new StoredDocument(strlen($read), hash('sha256', $read));
     }
 
     public function open(string $key)
