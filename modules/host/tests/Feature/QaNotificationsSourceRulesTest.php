@@ -1,0 +1,346 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use Illuminate\Support\Facades\File;
+
+require_once __DIR__.'/../Support/notifications-source-scanner.php';
+require_once __DIR__.'/../Support/notifications-source-scanner-more.php';
+
+/*
+|--------------------------------------------------------------------------
+| T-040 step 19: the static rules of the notifications package
+|--------------------------------------------------------------------------
+|
+| One writer of delivery status, locked reads, one door to the encrypter,
+| the internal transition, regex anchors, the purity of the published
+| contracts, and migrations that seed nothing. The scanner lives in
+| tests/Support/notifications-source-scanner*.php and takes a repository
+| root, so every rule here is proved twice: clean on the real tree, and
+| reporting a file planted into a temporary tree that mirrors the layout.
+|
+| Production code only (the src directory of every package and module,
+| modules/host/app and modules/host/database): tests seed by raw insert and are not scanned.
+*/
+
+function qaNotifRoot(): string
+{
+    return dirname(__DIR__, 4);
+}
+
+/**
+ * Write the given files (relative path => source) into a fresh temporary
+ * repository root, run the callback over it, and remove the tree.
+ *
+ * @template T
+ *
+ * @param  array<string, string>  $files
+ * @param  callable(string): T  $scan
+ * @return T
+ */
+function qaNotifPlanted(array $files, callable $scan): mixed
+{
+    $root = sys_get_temp_dir().'/qa_notifications_scan_'.bin2hex(random_bytes(6));
+
+    try {
+        foreach ($files as $relative => $source) {
+            File::ensureDirectoryExists(dirname($root.'/'.$relative));
+            file_put_contents($root.'/'.$relative, $source);
+        }
+
+        File::ensureDirectoryExists($root);
+
+        return $scan($root);
+    } finally {
+        File::deleteDirectory($root);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The real tree is clean, and the scan is not vacuous
+// ---------------------------------------------------------------------------
+
+it('the scanner reads the whole production tree, the writer and the five table migrations', function () {
+    $files = notifScanProduction(qaNotifRoot());
+
+    expect(count($files))->toBeGreaterThan(200)
+        ->and(array_key_exists(NOTIF_SCAN_WRITER, $files))->toBeTrue()
+        ->and(notifScanOwnMigrations(qaNotifRoot()))->toHaveCount(5);
+
+    $inPackage = array_filter(array_keys($files), static fn (string $path): bool => str_starts_with($path, 'packages/notifications/src/'));
+
+    expect(count($inPackage))->toBeGreaterThan(80);
+});
+
+it('prints the scan size', function () {
+    $files = notifScanProduction(qaNotifRoot());
+
+    fwrite(STDERR, '[T-040 source rules] production files scanned: '.count($files)."\n");
+
+    expect($files)->not->toBeEmpty();
+});
+
+it('AC-6, AC-82: outside the package and its migrations no code names a notification table', function () {
+    expect(notifScanTableNames(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-82: nothing but DeliveryWriter writes deliveries, and nothing hands out a builder over it', function () {
+    expect(notifScanDeliveriesWriter(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-82: no code deletes a delivery', function () {
+    expect(notifScanDeliveriesDelete(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-72: every terminal read in the four rows classes outside an Unlocked method takes a lock', function () {
+    $rows = [
+        'packages/notifications/src/Deliveries/DeliveryRows.php',
+        'packages/notifications/src/Channels/ChannelConfigRows.php',
+        'packages/notifications/src/Templates/TemplateRows.php',
+        'packages/notifications/src/Consent/ConsentRows.php',
+    ];
+
+    expect(notifScanLockedReads(qaNotifRoot(), $rows))->toBe([]);
+});
+
+it('AC-72: a write slice calls no terminal read of its own', function () {
+    expect(notifScanWriteSlices(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-19: only CredentialVault names the encrypter', function () {
+    expect(notifScanEncrypter(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-71: recordProviderOutcome has no caller in production code', function () {
+    expect(notifScanInternalTransition(qaNotifRoot()))->toBe([]);
+});
+
+it('no regex in the package ends with a bare dollar', function () {
+    expect(notifScanRegexAnchors(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-6: the published notification contracts import contracts and PHP core only', function () {
+    expect(notifScanContractsPurity(qaNotifRoot()))->toBe([]);
+});
+
+it('AC-111: no notification table migration inserts anything', function () {
+    expect(notifScanMigrationSeeds(qaNotifRoot()))->toBe([]);
+});
+
+// ---------------------------------------------------------------------------
+// Controls: each rule reports a planted file
+// ---------------------------------------------------------------------------
+
+it('control: a table name outside the package is found in every literal shape', function (string $body) {
+    $found = qaNotifPlanted(
+        ['packages/customers/src/Plant.php' => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanTableNames($root),
+    );
+
+    expect($found)->not->toBe([]);
+})->with([
+    'plain table call' => ["DB::table('deliveries')->get();"],
+    'aliased with as' => ["DB::table('deliveries as d')->get();"],
+    'aliased bare' => ["DB::table('channel_configs c')->get();"],
+    'join literal' => ["\$q->join('notification_templates', 'a', '=', 'b');"],
+    'qualified column' => ["\$q->where('notification_consents.status', 'x');"],
+    'helper argument' => ["lookupRows('notifications');"],
+    'raw statement' => ["DB::select('select * from deliveries where id = 1');"],
+    'heredoc' => ["\$sql = <<<SQL\nselect 1 from notification_templates\nSQL;"],
+]);
+
+it('control: the table rule exempts by path, so the package source and its own migration are not reported', function () {
+    $body = "<?php\nDB::table('deliveries')->get();\n";
+
+    $found = qaNotifPlanted(
+        [
+            'packages/notifications/src/Plant.php' => $body,
+            'modules/host/database/migrations-tenant/2026_11_20_004003_create_deliveries_table.php' => $body,
+        ],
+        static fn (string $root): array => notifScanTableNames($root),
+    );
+
+    expect($found)->toBe([]);
+
+    $elsewhere = qaNotifPlanted(
+        ['modules/host/database/migrations-tenant/2026_11_20_009999_create_other_table.php' => $body],
+        static fn (string $root): array => notifScanTableNames($root),
+    );
+
+    expect($elsewhere)->not->toBe([]);
+});
+
+it('control: a status write to deliveries anywhere but DeliveryWriter is reported', function (string $path, string $body) {
+    $found = qaNotifPlanted(
+        [$path => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanDeliveriesWriter($root),
+    );
+
+    expect($found)->not->toBe([]);
+})->with([
+    'rows class updating' => ['packages/notifications/src/Deliveries/DeliveryRows.php', "DB::table('deliveries')->where('id', 1)->update(['status' => 'sent']);"],
+    'handler inserting' => ['packages/notifications/src/Features/Plant/PlantHandler.php', "\$c->table('deliveries')->insert(['status' => 'queued']);"],
+    'alias update' => ['packages/notifications/src/Plant.php', "\$c->table('deliveries as d')->increment('attempts');"],
+    'raw update' => ['packages/notifications/src/Plant.php', "\$c->statement(\"update deliveries set status = 'sent'\");"],
+    'builder handed out' => ['packages/notifications/src/Plant.php', "final class P { public function q(): \\Illuminate\\Database\\Query\\Builder { return DB::table('deliveries'); } }"],
+]);
+
+it('control: the same write inside DeliveryWriter is not reported, so the exemption is the one path', function () {
+    $found = qaNotifPlanted(
+        [NOTIF_SCAN_WRITER => "<?php\nDB::table('deliveries')->where('id', 1)->update(['status' => 'sent']);\n"],
+        static fn (string $root): array => notifScanDeliveriesWriter($root),
+    );
+
+    expect($found)->toBe([]);
+});
+
+it('control: a delete on deliveries is reported, DeliveryWriter included', function (string $path, string $body) {
+    $found = qaNotifPlanted(
+        [$path => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanDeliveriesDelete($root),
+    );
+
+    expect($found)->not->toBe([]);
+})->with([
+    'writer deleting' => [NOTIF_SCAN_WRITER, "DB::table('deliveries')->where('id', 1)->delete();"],
+    'raw delete' => ['packages/notifications/src/Plant.php', "\$c->statement('delete from deliveries');"],
+    'truncate' => ['packages/customers/src/Plant.php', "DB::table('deliveries')->truncate();"],
+]);
+
+it('control: an unlocked terminal read in a rows class is reported, a locked or Unlocked-named one is not', function () {
+    $path = 'packages/notifications/src/Deliveries/DeliveryRows.php';
+    $read = static fn (string $body): array => qaNotifPlanted(
+        [$path => "<?php\nfinal class R {\n".$body."\n}\n"],
+        static fn (string $root): array => notifScanLockedReads($root, [$path]),
+    );
+
+    expect($read('public function bad(int $id): ?object { return $this->query()->where("id", $id)->first(); }'))->not->toBe([])
+        ->and($read('public function badCount(): int { return $this->query()->count(); }'))->not->toBe([])
+        ->and($read('public function ok(int $id): ?object { return $this->query()->where("id", $id)->lockForUpdate()->first(); }'))->toBe([])
+        ->and($read('public function shared(int $id): bool { return $this->query()->sharedLock()->exists(); }'))->toBe([])
+        ->and($read('public function findUnlocked(int $id): ?object { return $this->query()->first(); }'))->toBe([])
+        ->and($read('public function connection(): object { return $this->tenant->get()->table("x"); }'))->toBe([]);
+});
+
+it('control: a write slice calling a terminal read is reported, a read slice is not', function () {
+    $planted = static fn (string $slice): array => qaNotifPlanted(
+        ['packages/notifications/src/Features/'.$slice.'/H.php' => "<?php\n\$x = \$this->query()->where('a', 1)->first();\n"],
+        static fn (string $root): array => notifScanWriteSlices($root),
+    );
+
+    expect($planted('CreateThing'))->not->toBe([])
+        ->and($planted('RetryThing'))->not->toBe([])
+        ->and($planted('ListThings'))->toBe([])
+        ->and($planted('GetThing'))->toBe([])
+        ->and($planted('CountThings'))->toBe([]);
+});
+
+it('control: the encrypter named outside CredentialVault is reported', function (string $body) {
+    $found = qaNotifPlanted(
+        ['packages/notifications/src/Support/Plant.php' => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanEncrypter($root),
+    );
+
+    expect($found)->not->toBe([]);
+
+    $vault = qaNotifPlanted(
+        ['packages/notifications/src/Channels/CredentialVault.php' => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanEncrypter($root),
+    );
+
+    expect($vault)->toBe([]);
+})->with([
+    'facade' => ['Crypt::encryptString("x");'],
+    'container' => ['app("encrypter")->decryptString("x");'],
+    'helper' => ['$v = encrypt("x");'],
+    'import' => ['use Illuminate\Contracts\Encryption\StringEncrypter;'],
+]);
+
+it('control: a caller of recordProviderOutcome is reported, its own definition is not', function () {
+    $caller = qaNotifPlanted(
+        ['packages/customers/src/Plant.php' => "<?php\n\$writer->recordProviderOutcome(1, 'delivered');\n"],
+        static fn (string $root): array => notifScanInternalTransition($root),
+    );
+    $definition = qaNotifPlanted(
+        [NOTIF_SCAN_WRITER => "<?php\nfinal class W { public function recordProviderOutcome(int \$id): void {} }\n"],
+        static fn (string $root): array => notifScanInternalTransition($root),
+    );
+
+    expect($caller)->not->toBe([])
+        ->and($definition)->toBe([]);
+});
+
+it('control: a regex ending with a bare dollar is reported, one closed by backslash z or the D flag is not', function () {
+    $scan = static fn (string $literal): array => qaNotifPlanted(
+        ['packages/notifications/src/Plant.php' => "<?php\n\$p = '".$literal."';\n"],
+        static fn (string $root): array => notifScanRegexAnchors($root),
+    );
+
+    expect($scan('/^[a-z]+$/'))->not->toBe([])
+        ->and($scan('/^[a-z]+$/i'))->not->toBe([])
+        ->and($scan('#^[a-z]+$#'))->not->toBe([])
+        ->and($scan('/\A[a-z]+\z/'))->toBe([])
+        ->and($scan('/^[a-z]+$/D'))->toBe([])
+        ->and($scan('/cost \$/'))->toBe([]);
+});
+
+it('control: a contract importing anything but contracts and core is reported', function (string $body) {
+    $found = qaNotifPlanted(
+        ['packages/contracts/src/Notifications/Plant.php' => "<?php\nnamespace Flexipos\\Contracts\\Notifications;\n".$body."\n"],
+        static fn (string $root): array => notifScanContractsPurity($root),
+    );
+
+    expect($found)->not->toBe([]);
+})->with([
+    'vendor import' => ['use Illuminate\Support\Collection;'],
+    'kernel import' => ['use Flexipos\Kernel\Tenancy\Tenancy;'],
+    'inline qualified' => ['final class P { public function f(): \Carbon\Carbon {} }'],
+    'non core global' => ['use NotACoreClassAnywhere;'],
+]);
+
+it('control: a contract using core classes and sibling contracts is clean', function () {
+    $found = qaNotifPlanted(
+        ['packages/contracts/src/Notifications/Plant.php' => "<?php\nnamespace Flexipos\\Contracts\\Notifications;\nuse DateTimeImmutable;\nuse RuntimeException;\nuse Flexipos\\Contracts\\Customers\\CustomerContact;\nfinal class P extends RuntimeException { public function f(\\DateTimeImmutable \$d, \\Throwable \$t): ?CustomerContact { return null; } }\n"],
+        static fn (string $root): array => notifScanContractsPurity($root),
+    );
+
+    expect($found)->toBe([]);
+});
+
+it('control: a table migration that inserts is reported', function (string $body) {
+    $found = qaNotifPlanted(
+        ['modules/host/database/migrations-tenant/2026_11_20_004002_create_channel_configs_table.php' => "<?php\n".$body."\n"],
+        static fn (string $root): array => notifScanMigrationSeeds($root),
+    );
+
+    expect($found)->not->toBe([]);
+})->with([
+    'insert call' => ["DB::table('channel_configs')->insert(['id' => 'x']);"],
+    'insert or ignore' => ['$c->insertOrIgnore([]);'],
+    'raw insert' => ["DB::statement('insert into channel_configs (id) values (1)');"],
+]);
+
+it('control: a prose docblock naming an insert is not a finding', function () {
+    $found = qaNotifPlanted(
+        ['modules/host/database/migrations-tenant/2026_11_20_004002_create_channel_configs_table.php' => "<?php\n/** Seeds nothing: no ->insert( here, and no insert into anything. */\nSchema::create('channel_configs', fn () => null);\n"],
+        static fn (string $root): array => notifScanMigrationSeeds($root),
+    );
+
+    expect($found)->toBe([]);
+});
+
+it('control: prose that ends in a table word, and a private builder, are not findings', function () {
+    $prose = qaNotifPlanted(
+        ['packages/eventbus/src/Plant.php' => "<?php\n\$m = \"gave up after {\$n} deliveries\";\n\$k = 'notifications.deliveries.view';\n"],
+        static fn (string $root): array => [...notifScanTableNames($root), ...notifScanDeliveriesWriter($root)],
+    );
+    $private = qaNotifPlanted(
+        ['packages/notifications/src/Plant.php' => "<?php\nfinal class P { private function q(): \Illuminate\Database\Query\Builder { return DB::table('deliveries'); } }\n"],
+        static fn (string $root): array => notifScanDeliveriesWriter($root),
+    );
+
+    expect($prose)->toBe([])
+        ->and($private)->toBe([]);
+});

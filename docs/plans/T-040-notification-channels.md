@@ -734,7 +734,7 @@ These rules carry over from T-032 §6:
 
 #### Chunk E: scans, engine, documents, close-out of part 1
 
-- [ ] **Step 19: `QaNotificationsSourceRulesTest` and `QaNotificationsNoHttpSurfaceTest` (host)**, code only. The table and writer rules scan **production code** (`packages/*/src`, `modules/*/src`, `modules/host/app`, `modules/host/database`), never tests, which seed by raw insert.
+- [x] **Step 19: `QaNotificationsSourceRulesTest` and `QaNotificationsNoHttpSurfaceTest` (host)**, code only. The table and writer rules scan **production code** (`packages/*/src`, `modules/*/src`, `modules/host/app`, `modules/host/database`), never tests, which seed by raw insert.
   - **One writer:**
     - outside `DeliveryWriter`, no code names `table('deliveries')` together with `update(`/`insert(` naming `status`;
     - no code calls `delete(` on `deliveries` (T-040b step 24 narrows this to "only `PurgeDeliveriesHandler`");
@@ -751,7 +751,7 @@ These rules carry over from T-032 §6:
   - **Red-first:** each rule is fed a planted file and reports it; delete them.
   - **Targeted tests:** `H/Feature/QaNotificationsSourceRulesTest.php`, `H/Feature/QaNotificationsNoHttpSurfaceTest.php`.
   - *(AC-6 boundary, AC-72, AC-82, AC-105, AC-110 construction halves, AC-111 migration half, AC-119 merge half.)*
-- [ ] **Step 20: `NotificationsSchemaEngineTest`.** Under the hold only the "refuses to reach the engine" case runs. Written for G-1, with explicit ids and connection B calling the **real** handler:
+- [x] **Step 20: `NotificationsSchemaEngineTest`.** Under the hold only the "refuses to reach the engine" case runs. Written for G-1, with explicit ids and connection B calling the **real** handler:
   - **AC-17:** two simultaneous activations give one winner;
   - **AC-26:** `welcome` against a raw `WELCOME` on the real collation is refused by the key (the stand-in proves the regex);
   - **AC-57:** two simultaneous requests with one key give one delivery, and the other returns it;
