@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Flexipos\Finance\Cash;
 
 use Flexipos\Finance\Support\TenantConnection;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use LogicException;
 
@@ -38,17 +39,23 @@ class FinancialAccountWriter
     /**
      * @param  array<string, mixed>  $row
      *
-     * @throws UniqueConstraintViolationException
+     * @throws UniqueConstraintViolationException a duplicate key, with no statement and no bindings
+     * @throws FinancialAccountWriteFailed any other database failure, with no statement and no bindings
      */
     public function insert(array $row): void
     {
-        $this->tenant->get()->table('financial_accounts')->insert($row);
+        try {
+            $this->tenant->get()->table('financial_accounts')->insert($row);
+        } catch (QueryException $failure) {
+            throw FinancialAccountWriteFailed::from($failure, 'insert');
+        }
     }
 
     /**
      * @param  array<string, mixed>  $columns  keys from {@see self::UPDATABLE} only
      *
      * @throws LogicException for any other key, before anything is written
+     * @throws FinancialAccountWriteFailed a database failure, with no statement and no bindings
      */
     public function update(string $id, array $columns, string $now): void
     {
@@ -58,7 +65,11 @@ class FinancialAccountWriter
             throw new LogicException('financial_accounts cannot be updated on: '.implode(', ', $foreign).'.');
         }
 
-        $this->tenant->get()->table('financial_accounts')->where('id', $id)->update($columns + ['updated_at' => $now]);
+        try {
+            $this->tenant->get()->table('financial_accounts')->where('id', $id)->update($columns + ['updated_at' => $now]);
+        } catch (QueryException $failure) {
+            throw FinancialAccountWriteFailed::from($failure, 'update');
+        }
     }
 
     /**
