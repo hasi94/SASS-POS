@@ -421,11 +421,12 @@ it('AC-77: every T-033 catalogue row is not destructive, and the phases are expa
         ->and(jmigSet()->entryFor(jmigVersion(JMIG_LINES))->phase)->toBe(MigrationPhase::Expand)
         ->and(jmigSet()->entryFor(jmigVersion(JMIG_SEQUENCE))->phase)->toBe(MigrationPhase::Backfill)
         ->and(jmigSet()->entryFor(jmigVersion(JMIG_CONTRACT))->phase)->toBe(MigrationPhase::Contract)
-        // Consecutive, and the contract file is the top of the shipped tree.
+        // Consecutive, and the contract file was the top of the shipped tree
+        // until T-042 put its two expand files on top of it (+ 2).
         ->and(jmigVersion(JMIG_LINES))->toBe(jmigVersion(JMIG_ENTRIES) + 1)
         ->and(jmigVersion(JMIG_SEQUENCE))->toBe(jmigVersion(JMIG_LINES) + 1)
         ->and(jmigVersion(JMIG_CONTRACT))->toBe(jmigVersion(JMIG_SEQUENCE) + 1)
-        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT));
+        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT) + 2);
 });
 
 it('AC-77 and S1: no T-033 file changes or tightens a column, and a contract written as a change is reported', function () {
@@ -492,7 +493,7 @@ it('AC-77: the planner plans the contract file only once every tenant is at the 
         app(PlanMigrationRunHandler::class)->handle(new PlanMigrationRun(set: $set, targetVersion: null));
 
         expect(runFixtureRunRows())->toHaveCount(1)
-            ->and(array_values(array_unique(array_map(static fn (array $job): int => (int) $job['to_version'], runFixtureJobRows()))))->toBe([$v]);
+            ->and(array_values(array_unique(array_map(static fn (array $job): int => (int) $job['to_version'], runFixtureJobRows()))))->toBe([$set->highestVersion()]);
     } finally {
         migrateFixtureTearDown();
     }

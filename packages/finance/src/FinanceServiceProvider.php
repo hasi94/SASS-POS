@@ -7,13 +7,18 @@ namespace Flexipos\Finance;
 use Flexipos\Contracts\Access\DeclaresPermissions;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
+use Flexipos\Contracts\Finance\AccountReferrers;
 use Flexipos\Contracts\Finance\AccountUsage;
 use Flexipos\Contracts\Finance\ChartOfAccounts;
+use Flexipos\Contracts\Finance\DeclaresAccountReferrers;
+use Flexipos\Contracts\Finance\FinancialAccounts;
 use Flexipos\Contracts\Finance\FiscalYearUsage;
 use Flexipos\Contracts\Finance\PeriodCloseBlockers;
 use Flexipos\Contracts\Finance\PeriodGate;
 use Flexipos\Contracts\Finance\PostingService;
 use Flexipos\Finance\Accounts\DatabaseChartOfAccounts;
+use Flexipos\Finance\Cash\DatabaseFinancialAccounts;
+use Flexipos\Finance\Cash\FinancialAccountReferrers;
 use Flexipos\Finance\Journal\DatabasePostingService;
 use Flexipos\Finance\Journal\Ports\JournalAccountUsage;
 use Flexipos\Finance\Journal\Ports\JournalFiscalYearUsage;
@@ -39,18 +44,34 @@ use Illuminate\Support\ServiceProvider;
  * tests that need the old answer. Bound with `bind`, not `singleton`, because a
  * port is stateless and a test double replaces it by rebinding the interface.
  *
+ * **`FinancialAccounts` is the published read side of the cash and bank
+ * register** (T-042 AC-4): other modules read a financial account, its
+ * usability and its balance only through it.
+ *
  * It declares no route, no command and no job.
  */
-final class FinanceServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresPermissions
+final class FinanceServiceProvider extends ServiceProvider implements DeclaresAccountReferrers, DeclaresAuditActions, DeclaresPermissions
 {
     public function register(): void
     {
         $this->app->bind(ChartOfAccounts::class, DatabaseChartOfAccounts::class);
         $this->app->bind(PeriodGate::class, DatabasePeriodGate::class);
         $this->app->bind(PostingService::class, DatabasePostingService::class);
+        $this->app->bind(FinancialAccounts::class, DatabaseFinancialAccounts::class);
         $this->app->bind(AccountUsage::class, JournalAccountUsage::class);
         $this->app->bind(FiscalYearUsage::class, JournalFiscalYearUsage::class);
         $this->app->bind(PeriodCloseBlockers::class, JournalPeriodCloseBlockers::class);
+    }
+
+    /**
+     * The referrers this package provides to its own chart of accounts (T-042
+     * AC-30): a financial account names the ledger account it maps.
+     *
+     * @return list<class-string<AccountReferrers>>
+     */
+    public function accountReferrers(): array
+    {
+        return [FinancialAccountReferrers::class];
     }
 
     /**

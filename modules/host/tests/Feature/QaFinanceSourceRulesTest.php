@@ -80,6 +80,9 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // T-033 step D2 (Ruling 12, Ruling 15): the two read slices answer from plain reads, like every read slice before them.
     'Features/GetJournalEntry/GetJournalEntryHandler.php' => ['entryByIdUnlocked', 'byKeyUnlocked', 'linesOfEntryUnlocked'],
     'Features/ListJournalEntries/ListJournalEntriesHandler.php' => ['entriesPageUnlocked'],
+    // T-042 step C2 (plan section 8 row 13): the published contract answers `byId` and `balance` from plain reads, with no
+    // transaction and no lock by design (AC-2, AC-3); `usable` takes its shared lock through `anySharedLock`.
+    'Cash/DatabaseFinancialAccounts.php' => ['byIdUnlocked', 'balanceUnlocked'],
 ];
 
 /**

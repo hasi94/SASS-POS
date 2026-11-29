@@ -336,6 +336,14 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'approval_requests.decided_by -> employees.id',
         'approval_requests.requested_by -> employees.id',
         'approval_requests.terminal_id -> terminals.id',
+        // T-042 step A1: the two cash and bank tables' nine foreign keys (the
+        // `financial_accounts.*` three are below, sorted).
+        'bank_transactions.contra_financial_account_id -> financial_accounts.id',
+        'bank_transactions.created_by -> employees.id',
+        'bank_transactions.financial_account_id -> financial_accounts.id',
+        'bank_transactions.journal_entry_id -> journal_entries.id',
+        'bank_transactions.reversal_entry_id -> journal_entries.id',
+        'bank_transactions.reversed_by -> employees.id',
         'branches.created_by -> employees.id',
         'branches.default_location_id -> locations.id',
         'branches.updated_by -> employees.id',
@@ -385,6 +393,9 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'employee_roles.role_id -> roles.id',
         'employees.created_by -> employees.id',
         'employees.updated_by -> employees.id',
+        'financial_accounts.account_id -> accounts.id',
+        'financial_accounts.branch_id -> branches.id',
+        'financial_accounts.created_by -> employees.id',
         // T-032 step 2: the three finance tables' six foreign keys (the
         // `accounts.*` three are above, sorted).
         'fiscal_periods.closed_by -> employees.id',
@@ -527,6 +538,8 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         // with a key to branches.
         'customer_ledger',
         'employee_branches', 'employee_permissions', 'employee_roles',
+        // T-042 step A1: financial_accounts.branch_id.
+        'financial_accounts',
         // T-033 step A2: journal_entries.branch_id and journal_lines.branch_id.
         'journal_entries', 'journal_lines',
         'locations', 'number_sequences',

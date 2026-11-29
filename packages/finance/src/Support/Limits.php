@@ -59,6 +59,24 @@ final class Limits
     /** `journal_entries.payload_fingerprint`: lower-case hex SHA-256 (T-033 AC-35). */
     public const FINGERPRINT = 64;
 
+    /** `financial_accounts.bank_name` (T-042 AC-12). */
+    public const BANK_NAME = 100;
+
+    /** `financial_accounts.branch_name`, the request field `bank_branch_name` (T-042 AC-12). */
+    public const BANK_BRANCH_NAME = 100;
+
+    /** `financial_accounts.account_no` (T-042 AC-12). */
+    public const ACCOUNT_NO = 50;
+
+    /** `financial_accounts.iban` (T-042 AC-12). */
+    public const IBAN = 34;
+
+    /** `financial_accounts.swift` (T-042 AC-12). */
+    public const SWIFT = 11;
+
+    /** `bank_transactions.reference` (T-042 AC-43). */
+    public const REFERENCE = 100;
+
     /** The fewest lines an entry may carry (T-033 AC-12). */
     public const MIN_LINES = 2;
 

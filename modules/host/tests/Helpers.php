@@ -603,6 +603,10 @@ function tenantTreeTables(): array
         // 6.10).
         'journal_entries',
         'journal_lines',
+        // T-042 step A1: the two cash and bank tables (docs/database.md
+        // section 6.10).
+        'financial_accounts',
+        'bank_transactions',
     ]);
 
     sort($tables);

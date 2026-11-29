@@ -678,5 +678,21 @@
         "checksum": "f12552169ac1145de76e7ac2c76bbc7c01bcd55fa71788e87c443dbc2b9de2b8",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 86,
+        "migration": "2026_11_17_004201_create_financial_accounts_table",
+        "phase": "expand",
+        "checksum": "5145dafa4b1963de8c76601f0a5e4eb71c5591f932afc1ada819510e2dc3dabb",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 87,
+        "migration": "2026_11_17_004202_create_bank_transactions_table",
+        "phase": "expand",
+        "checksum": "71570abdd647bffed494cc0e68460fe25428942ee281ed2578342a8421d7f77b",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

@@ -113,6 +113,7 @@ it('is the catalogue top entry, phase expand, version 43', function () {
         true
     );
 
+    // T-042 step A1 puts the two cash and bank create steps on top (85 becomes 87).
     // T-033 step A3 puts the retained-earnings key, a contract step, on top (84 becomes 85).
     // T-033 step A2 put the journal seed backfill on top (81 became 84).
     // T-032 step 17 puts the owed-account contract file on top (77 becomes 81).
@@ -123,7 +124,7 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // alone for the reason the notes above give.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(85)
-        ->and($top['migration'])->toBe('2026_11_16_003304_add_retained_earnings_entry_foreign_key')
-        ->and($top['phase'])->toBe('contract');
+    expect($top['version'])->toBe(87)
+        ->and($top['migration'])->toBe('2026_11_17_004202_create_bank_transactions_table')
+        ->and($top['phase'])->toBe('expand');
 });

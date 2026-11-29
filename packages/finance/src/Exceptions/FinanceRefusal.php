@@ -103,4 +103,78 @@ enum FinanceRefusal: string
      * `PostingRefusal::EntryNotFound`, so a caller switches on one code whichever door it came through.
      */
     case EntryNotFound = 'entry_not_found';
+
+    // Cash and bank (T-042 AC-80). Where `PostingRefusal` carries the same string, the meaning is the same.
+
+    /** The body names a key the operation does not define; every offender is named (AC-14, AC-44). */
+    case UnknownField = 'unknown_field';
+
+    /** The financial account type is not exactly one lower-case documented value (AC-8). */
+    case InvalidType = 'invalid_type';
+
+    /** The type is documented but not accepted yet (AC-8, D-5). */
+    case TypeNotSupported = 'type_not_supported';
+
+    /** The ledger account is not an asset of the subtype the financial account type needs, or the offset is not equity (AC-9, AC-19). */
+    case LedgerAccountMismatch = 'ledger_account_mismatch';
+
+    /** A live financial account already holds the ledger account (AC-10). */
+    case LedgerAccountInUse = 'ledger_account_in_use';
+
+    /** An update names a field that never changes after creation (AC-24, D-7). */
+    case FieldImmutable = 'field_immutable';
+
+    /** `allow_negative` cannot be turned off while the balance is below zero (AC-25). */
+    case BalanceNegative = 'balance_negative';
+
+    /** An account cannot be deactivated while its balance is not zero (AC-26). */
+    case BalanceNotZero = 'balance_not_zero';
+
+    /** A movement names the account, as account or as contra, so it cannot be deleted (AC-29). */
+    case HasMovements = 'has_movements';
+
+    /** The transfer id is absent, null or not a 26-character ULID (AC-39). */
+    case InvalidTransferId = 'invalid_transfer_id';
+
+    /** Source and destination are one account (AC-40). */
+    case SameAccount = 'same_account';
+
+    /** An amount is not a plain non-negative decimal string within the column (AC-20, AC-41). */
+    case InvalidAmount = 'invalid_amount';
+
+    /** A transfer amount is zero (AC-41). */
+    case AmountNotPositive = 'amount_not_positive';
+
+    /** The source would go below zero and does not allow it (AC-56, AC-64). */
+    case InsufficientBalance = 'insufficient_balance';
+
+    /** A transfer id was used before with a different payload (AC-51). */
+    case IdempotencyConflict = 'idempotency_conflict';
+
+    /** No transfer has the id asked for (AC-60, AC-67). */
+    case TransferNotFound = 'transfer_not_found';
+
+    /** The transfer was reversed before, with another date or reason (AC-60). */
+    case AlreadyReversed = 'already_reversed';
+
+    /** A movement of the transfer is reconciled, so the transfer cannot be reversed (AC-65). */
+    case TransferReconciled = 'transfer_reconciled';
+
+    /** The reversal reason is over-long, not a string or holds a control character (AC-61). */
+    case InvalidReason = 'invalid_reason';
+
+    /** No financial account has the id (AC-24, AC-49). Also published as `FinancialAccountRefusal`. */
+    case FinancialAccountNotFound = 'financial_account_not_found';
+
+    /** The financial account is soft-deleted (AC-24, AC-49). Also published as `FinancialAccountRefusal`. */
+    case FinancialAccountNotLive = 'financial_account_not_live';
+
+    /** The financial account is deactivated and may not take a movement (AC-28). Also published as `FinancialAccountRefusal`. */
+    case FinancialAccountInactive = 'financial_account_inactive';
+
+    /** The branch id is not a 26-character ULID (AC-11). */
+    case InvalidBranch = 'invalid_branch';
+
+    /** A named branch does not exist or is deleted (AC-11). */
+    case UnknownReference = 'unknown_reference';
 }

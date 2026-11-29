@@ -154,6 +154,8 @@ it('matches T-027s own exact column map: quantities/money (18,4), factor columns
         // T-033 step A2: the two journal tables' four decimals, all (18, 4).
         '2026_11_16_003301_create_journal_entries_table.php' => [['total_debit', 18, 4], ['total_credit', 18, 4]],
         '2026_11_16_003302_create_journal_lines_table.php' => [['debit', 18, 4], ['credit', 18, 4]],
+        // T-042 step A1: the one decimal of the movement table, the signed amount.
+        '2026_11_17_004202_create_bank_transactions_table.php' => [['amount', 18, 4]],
     ];
 
     foreach ($expected as $file => $columns) {
