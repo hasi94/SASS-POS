@@ -235,10 +235,14 @@ it('changes no perm_version or identity row, writes no access_log row, and write
         ->and($permAfter)->toBe($permBefore)
         ->and($after)->toBe($before)
         ->and($accessAfter)->toBe($accessBefore)
-        ->and($tables)->not->toContain('employees', 'employee_profiles', 'access_log', 'departments', 'designations')
         // The liveness of the write scan: the scenario did write, to attendance and the audit trail.
         ->and($tables)->toContain('audit_logs', 'attendance_records', 'attendance_days', 'attendance_corrections', 'overtime_records', 'shifts')
         ->and(AttendanceQueryLog::masterWrites($log->entries))->toBe([]);
+
+    // One table per assertion: a negated multi-needle contains passes as soon as any one needle is absent.
+    foreach (['employees', 'employee_profiles', 'access_log', 'departments', 'designations'] as $identityTable) {
+        expect($tables)->not->toContain($identityTable);
+    }
 
     // Mutation: a bump of one employee's perm_version is seen by the comparison, and a master write is reported.
     $victim = (string) array_key_first($permBefore);

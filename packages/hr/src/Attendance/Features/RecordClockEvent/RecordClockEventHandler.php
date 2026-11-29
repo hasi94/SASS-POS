@@ -62,8 +62,10 @@ use LogicException;
  * Nothing here relies on a gap lock.
  *
  * A clock-in over a stale open session first has the system close that session
- * (a `clock_out`, source `system`, at the session's own clock-in instant, so no
- * pay is invented, AC-36); the close is exempt from the punch limit (Q-14). The
+ * (a `clock_out`, source `system`, at the session's own clock-in instant, or the
+ * first free millisecond after it when a voided row holds that key, so no pay
+ * is invented, AC-36, {@see self::closeInstant()}); the close is exempt from the
+ * punch limit (Q-14). The
  * candidate is inserted before the close so that a unique-key violation on the
  * caller's own id (the second send of one event, racing the first) leaves
  * nothing behind. Then every affected day and its overtime record are
@@ -399,13 +401,19 @@ final class RecordClockEventHandler
      * own clock-in instant, so it adds no worked minutes (AC-36). Returns the
      * business date of the session, whose day must be recomputed too.
      *
+     * **The close's instant is {@see self::closeInstant()}**: the session's
+     * clock-in instant, or the first whole millisecond after it that no
+     * `clock_out` of the employee holds, voided rows included (AC-38). A
+     * correction can void a system close and add nothing; the session is then
+     * open and stale again and the voided row still holds the unique key
+     * (employee, clock_out, instant), so the next close takes the next free
+     * millisecond instead of refusing the employee a clock-in they are owed.
+     *
      * @throws HrRefused duplicate_punch
      */
     private function closeStale(string $employeeId, Punch $session, object $sessionRow, int $nowMs): string
     {
-        if ($this->punches->byKeyShared($employeeId, PunchType::ClockOut, $session->at) !== null) {
-            throw $this->duplicate();
-        }
+        $at = $this->closeInstant($employeeId, $session);
 
         $date = $this->punches->dateOf($sessionRow);
 
@@ -415,7 +423,7 @@ final class RecordClockEventHandler
                 'employee_id' => $employeeId,
                 'branch_id' => $session->branchId,
                 'type' => PunchType::ClockOut->value,
-                'punched_at' => WallClock::formatStorage($session->at),
+                'punched_at' => WallClock::formatStorage($at),
                 'business_date' => $date,
                 'source' => PunchSource::System->value,
                 'terminal_id' => null,
@@ -430,6 +438,48 @@ final class RecordClockEventHandler
         }
 
         return $date;
+    }
+
+    /**
+     * Where the system close of a stale session is keyed (BUG-1, AC-36, AC-38,
+     * D-13).
+     *
+     * **The rule**: scan the instants `S`, `S + 1 ms`, `S + 2 ms` ... from the
+     * session's clock-in instant `S` and take the first at which the employee
+     * holds no `clock_out` row, a voided row counting as held (the unique key
+     * is (employee, type, instant), AC-38). With no voided close in the way
+     * that is `S` itself, exactly as before.
+     *
+     * The answer is a pure function of what is stored: the same rows give the
+     * same instant, nothing random and no clock is read, so a retry that finds
+     * the same rows writes the same close and a clock-in replayed by its id
+     * never gets here (it is answered from its own row, Ruling 7). The scan is
+     * under the employee's exclusive row lock like every write, so no
+     * concurrent write of that employee can take the instant between the read
+     * and the insert; the unique key remains the backstop.
+     *
+     * **It invents no time (D-13)**: the offset is under one second, and worked
+     * time is counted in whole seconds then whole minutes, so the session still
+     * adds zero worked minutes, and the day is still flagged for review because
+     * the close is a system one. It cannot move the close past the new
+     * clock-in either: the session is stale only past `max_session_hours`, many
+     * hours later than any offset the scan may reach. A session that would need
+     * a thousand voided closes before it is closed again is refused as
+     * `duplicate_punch`, as it was before this rule existed.
+     *
+     * @throws HrRefused duplicate_punch
+     */
+    private function closeInstant(string $employeeId, Punch $session): int
+    {
+        for ($offset = 0; $offset < AttendanceLimits::MILLIS_PER_SECOND; $offset++) {
+            $at = $session->at + $offset;
+
+            if ($this->punches->byKeyShared($employeeId, PunchType::ClockOut, $at) === null) {
+                return $at;
+            }
+        }
+
+        throw $this->duplicate();
     }
 
     /**
