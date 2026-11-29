@@ -431,6 +431,67 @@ it('[ENGINE] AC-54: a movement insert for a transfer id the other session holds 
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
 
+it('[ENGINE] AC-54: a post for the whole balance that lost the race reads a balance that already counts the winner, and finds the winner\'s legs in the same view', function () {
+    $db = EngineDatabase::engine();
+    $tenantName = cashEngineTenantName();
+
+    $db->recreate($tenantName);
+
+    try {
+        $sessions = cashEngineTwoSessions();
+        ['first' => $first, 'second' => $second] = $sessions;
+
+        $ledger = cashEngineId();
+        $other = cashEngineId();
+        $account = cashEngineAccount(['account_id' => $ledger]);
+        $contra = cashEngineAccount();
+        $first->table('financial_accounts')->insert([$account, $contra]);
+        cashEngineTransferEntry($first, 'JE-910001', $ledger, $other, '100.0000');
+
+        $transfer = cashEngineId();
+
+        $balance = static fn (string $session): string => cashEngineAs($session, static fn (): string => app(LedgerReads::class)->balanceUnlocked($ledger));
+        $legs = static fn (string $session): array => cashEngineAs($session, static fn (): array => app(BankTransactionRows::class)->legsOfTransferUnlocked($transfer));
+
+        // The loser (session 1) holds its row lock and has built no read view. The winner (session 2) then commits one
+        // entry and both legs under the transfer id, moving the whole 100.0000 out of the ledger account. The loser's
+        // amount equals the balance it expected, so the balance it now reads is 0.0000 and the amount is over it: only
+        // the winner's legs, read in the same view as that balance, tell the loser that it is a replay, not an overdraft.
+        $first->beginTransaction();
+
+        try {
+            cashEngineAs($sessions['firstName'], static fn () => app(FinancialAccountRows::class)->anyForUpdate($account['id']));
+
+            $second->beginTransaction();
+
+            try {
+                $entry = cashEngineTransferEntry($second, 'JE-910002', $other, $ledger, '100.0000');
+                $second->table('bank_transactions')->insert([
+                    cashEngineLeg($account['id'], 'transfer_out', $transfer, ['amount' => '-100.0000', 'contra_financial_account_id' => $contra['id'], 'journal_entry_id' => $entry]),
+                    cashEngineLeg($contra['id'], 'transfer_in', $transfer, ['amount' => '100.0000', 'contra_financial_account_id' => $account['id'], 'journal_entry_id' => $entry]),
+                ]);
+                $second->commit();
+            } finally {
+                if ($second->transactionLevel() > 0) {
+                    $second->rollBack();
+                }
+            }
+
+            expect($balance($sessions['firstName']))->toBe('0.0000')
+                ->and(count($legs($sessions['firstName'])))->toBe(2);
+
+            $first->commit();
+        } finally {
+            if ($first->transactionLevel() > 0) {
+                $first->rollBack();
+            }
+        }
+    } finally {
+        DB::purge('t042_second');
+        $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
 it('[ENGINE] AC-57: a transfer holding the financial account rows makes the next one wait at the first of them, in ascending id order, and never deadlocks A to B against B to A', function () {
     $db = EngineDatabase::engine();
     $tenantName = cashEngineTenantName();

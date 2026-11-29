@@ -14,11 +14,15 @@ use LogicException;
  * immutable {@see FinancialAccountSnapshot} it returns; no model, query
  * builder or table name crosses the boundary.
  *
- * **A caller that will credit a financial account's ledger account must lock
- * the financial account first** (`usable`, inside its own transaction, takes
- * the shared lock; the exclusive lock is the register's own). The register's
- * overdraft rule is enforced among its own writers; a posting by another path
- * to the same ledger account is not serialised with it (T-042 Q-3).
+ * **A caller that will credit a financial account's ledger account locks the
+ * ledger account first**, as the register's own lock order does (the ledger
+ * account shared, then the financial account), and only then calls `usable`.
+ * `usable` takes the financial account row's **shared** lock only: it makes a
+ * concurrent delete or deactivation wait, and it does not make a caller's own
+ * overdraft check safe (the exclusive lock is the register's own). The
+ * register's overdraft rule is enforced among its own writers; a posting by
+ * another path to the same ledger account is not serialised with it (T-042
+ * Q-3).
  */
 interface FinancialAccounts
 {

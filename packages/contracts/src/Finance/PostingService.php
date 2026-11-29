@@ -32,6 +32,13 @@ interface PostingService
     /**
      * Reverse one posted entry with a new entry (AC-49).
      *
+     * **An entry a source document owns** (a transfer, for one) must be
+     * reversed through that document's own operation, which flips the
+     * document with the entry. This contract does not know who owns an entry
+     * and refuses nothing on that ground: the guard lives in the handlers
+     * (`reversal_owned_by_source` on the manual journal path), so a direct
+     * caller that reverses such an entry leaves the document out of step.
+     *
      * @throws PostingRefused
      */
     public function reverse(ReversalRequest $request): PostedEntry;

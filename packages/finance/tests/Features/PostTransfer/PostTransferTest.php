@@ -22,6 +22,7 @@ use Flexipos\Finance\Exceptions\FinanceRefusal;
 use Flexipos\Finance\Exceptions\FinanceRefused;
 use Flexipos\Finance\Features\PostTransfer\PostTransfer;
 use Flexipos\Finance\Features\PostTransfer\PostTransferHandler;
+use Flexipos\Finance\Journal\LedgerReads;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Support\TenantConnection;
 use Flexipos\Finance\Tests\Support\CashPostingSpy;
@@ -446,6 +447,88 @@ it('maps a race lost to a competing post to a replay or an idempotency_conflict,
 })->with([
     'the same payload' => ['30.0000', true],
     'a different payload' => ['31.0000', false],
+]);
+
+it('answers a race lost for the whole balance from the winner\'s legs, never as insufficient_balance (AC-54)', function (?string $winnerReference, bool $replayed) {
+    $x = ptrWorld();
+    $body = ptrBody($x, ['amount' => '100']);
+    $real = app(PostingService::class);
+    $connection = FinanceSeed::connection();
+
+    // The loser blocks on the account lock, then its balance read sees the winner's committed transfer: the first call to
+    // the balance read commits the winner's entry and both legs, under the same id, for the whole balance.
+    app()->singleton(LedgerReads::class, fn () => new class(app(TenantConnection::class), $real, $x, $body, $winnerReference) extends LedgerReads
+    {
+        private bool $committed = false;
+
+        /**
+         * @param  array<string, mixed>  $x
+         * @param  array<string, mixed>  $body
+         */
+        public function __construct(TenantConnection $tenant, private readonly PostingService $real, private readonly array $x, private readonly array $body, private readonly ?string $reference)
+        {
+            parent::__construct($tenant);
+        }
+
+        public function balanceUnlocked(string $accountId, ?string $asOf = null): string
+        {
+            if (! $this->committed) {
+                $this->committed = true;
+
+                $posted = $this->real->post(new PostingRequest(
+                    'bank_transaction', (string) $this->body['transfer_id'], 'transfer', '2026-03-15', null, null,
+                    [new PostingLine($this->x['w']['bank'], '100.0000', '0', null, []), new PostingLine($this->x['w']['cash'], '0', '100.0000', null, ['branch_id' => $this->x['branch']])],
+                    $this->x['actor'],
+                ));
+
+                CashSeed::leg($this->x['till'], ['type' => 'transfer_out', 'amount' => '-100.0000', 'contra_financial_account_id' => $this->x['bank'], 'transfer_id' => $this->body['transfer_id'], 'journal_entry_id' => $posted->id, 'transaction_date' => '2026-03-15', 'reference' => $this->reference]);
+                CashSeed::leg($this->x['bank'], ['type' => 'transfer_in', 'amount' => '100.0000', 'contra_financial_account_id' => $this->x['till'], 'transfer_id' => $this->body['transfer_id'], 'journal_entry_id' => $posted->id, 'transaction_date' => '2026-03-15', 'reference' => $this->reference]);
+            }
+
+            return parent::balanceUnlocked($accountId, $asOf);
+        }
+    });
+
+    if ($replayed) {
+        $view = ptrPost($x['actor'], $body);
+
+        expect($view->replayed)->toBeTrue()
+            ->and($view->amount)->toBe('100.0000')
+            ->and(cashState())->toMatchArray(['entries' => 2, 'legs' => 2])
+            ->and($connection->table('journal_entries')->where('source_type', 'bank_transaction')->count())->toBe(1)
+            ->and(ptrBalance($x['till']))->toBe('0.0000');
+
+        return;
+    }
+
+    // The loser is refused and rolled back; on the stand-in the winner shared its transaction, so it goes too.
+    FinanceRefusals::expect(FinanceRefusal::IdempotencyConflict, fn () => ptrPost($x['actor'], $body));
+
+    expect(cashState())->toMatchArray(['entries' => 1, 'legs' => 0]);
+})->with([
+    'the same payload' => [null, true],
+    'a different payload' => ['OTHER', false],
+]);
+
+it('throws a RuntimeException, not the service\'s refusal, when an entry exists under the key and the transfer has no legs (plan Ruling 7 step 8)', function (string $winnerAmount) {
+    $x = ptrWorld();
+    $body = ptrBody($x);
+    $real = app(PostingService::class);
+
+    // A competing entry under the transfer id, with no legs: the same payload gives `replayed`, another `idempotency_conflict`.
+    app()->instance(PostingService::class, new CashPostingSpy($real, function (PostingRequest $request) use ($real, $x, $winnerAmount): void {
+        $real->post(new PostingRequest(
+            $request->sourceType, $request->sourceId, $request->sourcePurpose, $request->entryDate, $request->description, null,
+            [new PostingLine($x['w']['bank'], $winnerAmount, '0', null, []), new PostingLine($x['w']['cash'], '0', $winnerAmount, null, ['branch_id' => $x['branch']])],
+            $request->actorId,
+        ));
+    }));
+
+    expect(fn () => ptrPost($x['actor'], $body))->toThrow(RuntimeException::class, 'no movements')
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+})->with([
+    'the same payload' => ['30.0000'],
+    'a different payload' => ['31.0000'],
 ]);
 
 it('replays for another employee and refuses a caller without finance.cash.transfer before any look-up (AC-55)', function () {

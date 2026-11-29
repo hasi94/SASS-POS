@@ -89,24 +89,28 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // transaction and no lock by design (AC-2, AC-3); `usable` takes its shared lock through `anySharedLock`.
     'Cash/DatabaseFinancialAccounts.php' => ['byIdUnlocked', 'balanceUnlocked'],
     // T-042 step D2 (plan section 8 row 13): the balance is a plain read made after the row lock, which is the one place
-    // these two writes may make it (Ruling 9 L4, AC-25 and AC-26 read it under the lock); Reactivate peeks the mapped
-    // ledger account before its transaction so that it can lock that account first (Ruling 9 L0 and L1).
-    // T-042 step E3: the transfers' two reads, from the stored movements and the entry numbers, with no lock (AC-67, AC-68).
-    'Features/GetTransfer/GetTransferHandler.php' => ['legsOfTransferUnlocked', 'numbersUnlocked'],
-    'Features/ListTransfers/ListTransfersHandler.php' => ['transfersPageUnlocked'],
+    // these two writes may make it (Ruling 9 L4, AC-25 and AC-26 read it under the lock).
+    'Features/UpdateFinancialAccount/UpdateFinancialAccountHandler.php' => ['balanceUnlocked'],
+    'Features/DeactivateFinancialAccount/DeactivateFinancialAccountHandler.php' => ['balanceUnlocked'],
+    // T-042 step D2: Reactivate peeks the mapped ledger account before its transaction so that it can lock that account
+    // first (Ruling 9 L0 and L1).
+    'Features/ReactivateFinancialAccount/ReactivateFinancialAccountHandler.php' => ['ledgerAccountsUnlocked'],
     // T-042 step D3: the register's two reads answer from plain reads, like every read slice before them.
     'Features/GetFinancialAccount/GetFinancialAccountHandler.php' => ['byIdUnlocked', 'balanceUnlocked'],
     'Features/ListFinancialAccounts/ListFinancialAccountsHandler.php' => ['pageUnlocked', 'balancesUnlocked'],
-    // T-042 steps E1 and E2 (plan section 8 row 13): the replay look-up and the ledger peek are plain by design and made
-    // **before** the transaction opens, the balance is the first plain read inside it and the entry numbers are read for the
-    // answer (Ruling 9 items 4 and 5).
+    // T-042 step E3: the transfers' two reads, from the stored movements and the entry numbers, with no lock (AC-67, AC-68).
+    'Features/GetTransfer/GetTransferHandler.php' => ['legsOfTransferUnlocked', 'numbersUnlocked'],
+    'Features/ListTransfers/ListTransfersHandler.php' => ['transfersPageUnlocked'],
     // T-042 step E4 (plan Q-1): a plain peek of the entry's immutable source type, after the permission check and before any transaction.
     'Features/ReverseJournalEntry/ReverseJournalEntryHandler.php' => ['entryByIdUnlocked'],
+    // T-042 steps E1 and E2 (plan section 8 row 13): the replay look-up and the ledger peek are plain by design and made
+    // **before** the transaction opens, the balance is the first plain read inside it and the entry numbers are read for the
+    // answer (Ruling 9 items 4 and 5). The post's race loser also re-reads the legs plainly, after the balance and in its view
+    // (AC-54, review R-1).
     'Features/PostTransfer/PostTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked', 'balanceUnlocked', 'numbersUnlocked'],
-    'Features/ReverseTransfer/ReverseTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked', 'balanceUnlocked', 'numbersUnlocked'],
-    'Features/UpdateFinancialAccount/UpdateFinancialAccountHandler.php' => ['balanceUnlocked'],
-    'Features/DeactivateFinancialAccount/DeactivateFinancialAccountHandler.php' => ['balanceUnlocked'],
-    'Features/ReactivateFinancialAccount/ReactivateFinancialAccountHandler.php' => ['ledgerAccountsUnlocked'],
+    // T-042 review W-2 (plan section 9a, D-9): a plain peek of the original entry's status, after the look-up and before
+    // the transaction opens, so the destination overdraft check is skipped when the entry is already reversed.
+    'Features/ReverseTransfer/ReverseTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked', 'balanceUnlocked', 'numbersUnlocked'],
 ];
 
 /**

@@ -6,6 +6,7 @@ namespace Flexipos\Finance\Features\ReverseTransfer;
 
 use Brick\Math\BigDecimal;
 use Flexipos\Contracts\Audit\AuditTrail;
+use Flexipos\Contracts\Finance\JournalEntryStatus;
 use Flexipos\Contracts\Finance\PostingRefused;
 use Flexipos\Contracts\Finance\PostingService;
 use Flexipos\Contracts\Finance\ReversalRequest;
@@ -22,6 +23,7 @@ use Flexipos\Finance\Cash\TransferLegs;
 use Flexipos\Finance\Cash\TransferView;
 use Flexipos\Finance\Exceptions\FinanceRefusal;
 use Flexipos\Finance\Exceptions\FinanceRefused;
+use Flexipos\Finance\Journal\JournalRows;
 use Flexipos\Finance\Journal\LedgerReads;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Support\Authorize;
@@ -40,7 +42,8 @@ use RuntimeException;
  * snapshot must not start before the balance is read): an unknown transfer is
  * `transfer_not_found`, and a reversed one answers the identical request (same
  * date, same reason) as a replay and any other as `already_reversed`. A
- * reversal never answers `idempotency_conflict` (AC-60).
+ * reversal never answers `idempotency_conflict` (AC-60). The original entry is
+ * peeked there too, for its status alone (see the catch-up below).
  *
  * **Inside the transaction**, the lock order of a post: the two ledger accounts
  * shared, ascending; the two financial accounts `FOR UPDATE`, ascending, judged
@@ -53,7 +56,10 @@ use RuntimeException;
  *
  * If the service answers `replayed`, the entry was already reversed with these
  * exact values through the manual journal path (Q-1), and the legs catch up
- * with the ledger instead of staying wrong for good.
+ * with the ledger instead of staying wrong for good. Then no money moves, and
+ * the balance of the destination, already restored by that reversal, is not
+ * judged: the destination overdraft check runs only when the peeked entry is
+ * not `reversed` (plan section 9a, D-9).
  */
 final class ReverseTransferHandler
 {
@@ -66,6 +72,7 @@ final class ReverseTransferHandler
         private readonly BankTransactionRows $legs,
         private readonly BankTransactionWriter $writer,
         private readonly AccountRows $ledgerAccounts,
+        private readonly JournalRows $entries,
         private readonly LedgerReads $ledger,
         private readonly PostingService $posting,
         private readonly RunnerClock $clock,
@@ -98,13 +105,19 @@ final class ReverseTransferHandler
 
         $ledgerOf = $this->accounts->ledgerAccountsUnlocked([$legs->fromId(), $legs->toId()]);
 
-        return $this->tenant->get()->transaction(fn (): TransferView => $this->reverse($draft, $legs, $ledgerOf, $actorId), 2);
+        // A plain peek, outside the transaction: an entry that is already reversed (through the journal path, Q-1) moves no
+        // money when the service answers its replay, so the destination's overdraft rule has nothing to judge. `reversed`
+        // is terminal, so a peek that says so stays true.
+        $entry = $this->entries->entryByIdUnlocked($legs->entryId());
+        $alreadyReversed = $entry !== null && $entry->status === JournalEntryStatus::Reversed->value;
+
+        return $this->tenant->get()->transaction(fn (): TransferView => $this->reverse($draft, $legs, $ledgerOf, $alreadyReversed, $actorId), 2);
     }
 
     /**
      * @param  array<string, string>  $ledgerOf
      */
-    private function reverse(ReversalDraft $draft, TransferLegs $looked, array $ledgerOf, string $actorId): TransferView
+    private function reverse(ReversalDraft $draft, TransferLegs $looked, array $ledgerOf, bool $alreadyReversed, string $actorId): TransferView
     {
         $this->lockLedgerAccounts($ledgerOf);
 
@@ -133,7 +146,7 @@ final class ReverseTransferHandler
 
         $amount = Money::format($legs->amount());
 
-        if (! (bool) $to->allow_negative) {
+        if (! $alreadyReversed && ! (bool) $to->allow_negative) {
             $balance = $this->ledger->balanceUnlocked((string) $to->account_id);
 
             if ($legs->amount()->compareTo(BigDecimal::of($balance)) > 0) {

@@ -408,23 +408,24 @@ it('asserts that its compare-and-set changed exactly two rows, and rolls back wh
         ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
 });
 
-it('catches the legs up when the entry was already reversed with the same date and reason through the journal path (plan Ruling 8 step 9, Q-1)', function () {
+it('catches the legs up when the entry was already reversed with the same date and reason through the journal path, even into a destination that may not go negative (plan Ruling 8 step 9, Q-1, D-9)', function () {
     $x = rtrWorld();
     $connection = FinanceSeed::connection();
 
-    // The journal path has already taken the 30.0000 back out of the bank account, so the destination's overdraft rule
-    // (AC-64, checked before the service is called, as the plan orders it) would refuse unless the account may go negative.
-    $connection->table('financial_accounts')->where('id', $x['bank'])->update(['allow_negative' => true]);
-
+    // The journal path has already taken the 30.0000 back out of the bank account, which may not go negative: its balance
+    // is now below the amount. The catch-up moves no money, so the destination's overdraft rule (AC-64) is not applied.
     $reversal = $connection->transaction(fn () => app(PostingService::class)->reverse(new ReversalRequest($x['view']->journalEntryId, '2026-03-20', 'Posted to the wrong account', $x['actor'])));
 
-    expect(array_column(rtrLegs($x['id']), 'status'))->toBe(['pending', 'pending']);
+    expect(array_column(rtrLegs($x['id']), 'status'))->toBe(['pending', 'pending'])
+        ->and((bool) $connection->table('financial_accounts')->where('id', $x['bank'])->value('allow_negative'))->toBeFalse()
+        ->and(rtrBalance($x['bank']))->toBe('0.0000');
 
     $view = rtrReverse($x['actor'], rtrBody($x));
 
     expect($view->status)->toBe(TransferStatus::Reversed)
         ->and($view->replayed)->toBeFalse()
         ->and($view->reversalEntryId)->toBe($reversal->id)
+        ->and(rtrBalance($x['bank']))->toBe('0.0000')
         ->and(array_column(rtrLegs($x['id']), 'status'))->toBe(['cancelled', 'cancelled'])
         ->and($connection->table('journal_entries')->whereNotNull('reversal_of_id')->count())->toBe(1)
         ->and($connection->table('audit_logs')->where('action', 'transfer_reversed')->count())->toBe(1);

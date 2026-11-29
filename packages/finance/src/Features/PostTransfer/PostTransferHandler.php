@@ -59,7 +59,11 @@ use RuntimeException;
  *
  * **A lost race is a replay or a conflict, never a key error** (AC-54): when
  * the service answers `replayed`, or refuses `idempotency_conflict`, the winner's
- * legs are re-read under a lock and the request is judged against them.
+ * legs are re-read under a lock and the request is judged against them. A loser
+ * whose amount is the whole balance never reaches the service: it reads a
+ * balance that already counts the winner's transfer, so before the overdraft
+ * refusal it looks for the winner's legs (a plain read, in the balance's view)
+ * and answers from them; only with no legs does it refuse for the balance.
  *
  * Opens its own transaction, with one retry for an engine deadlock
  * (`attempts: 2`). Every refusal of the posting service, the period gate and
@@ -120,6 +124,14 @@ final class PostTransferHandler
             $balance = $this->ledger->balanceUnlocked((string) $from->account_id);
 
             if ($draft->amount->compareTo(BigDecimal::of($balance)) > 0) {
+                // A race loser reads a balance that already counts the winner's transfer (the same view as the balance
+                // read, AC-54): the winner's legs, if any, answer before the overdraft refusal does.
+                $winner = $this->legs->legsOfTransferUnlocked($draft->transferId);
+
+                if ($winner !== []) {
+                    return $this->answer(TransferLegs::of($winner), $draft);
+                }
+
                 throw FinanceRefused::because(
                     FinanceRefusal::InsufficientBalance,
                     'The amount is more than the balance of the source account.',
@@ -136,11 +148,11 @@ final class PostTransferHandler
                 throw $refused;
             }
 
-            return $this->lostRace($draft, $refused);
+            return $this->lostRace($draft);
         }
 
         if ($posted->replayed) {
-            return $this->lostRace($draft, null);
+            return $this->lostRace($draft);
         }
 
         $now = $this->clock->timestamp();
@@ -310,15 +322,15 @@ final class PostTransferHandler
 
     /**
      * The request came second: judge it against the winner's legs, read under a
-     * lock (AC-54). No legs under an entry that exists is a broken invariant,
-     * except when the service itself refused the key, which is then the answer.
+     * lock (AC-54). No legs under an entry that exists is a broken invariant
+     * (plan Ruling 7 step 8), whatever the service answered about the key.
      */
-    private function lostRace(TransferDraft $draft, ?PostingRefused $refused): TransferView
+    private function lostRace(TransferDraft $draft): TransferView
     {
         $stored = $this->legs->legsOfTransferForUpdate($draft->transferId);
 
         if ($stored === []) {
-            throw $refused ?? new RuntimeException('A journal entry exists under the transfer key but the transfer has no movements.');
+            throw new RuntimeException('A journal entry exists under the transfer key but the transfer has no movements.');
         }
 
         return $this->answer(TransferLegs::of($stored), $draft);
