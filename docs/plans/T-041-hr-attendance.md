@@ -86,6 +86,8 @@ Lock order per operation:
 | Shift create, update, deactivate, reactivate | shift `ForUpdate` (create: the code check `Shared` over the unique index, backstop the unique violation mapped to `code_in_use`) |
 | Shift delete | shift `ForUpdate` → assignment and day counts `Shared` |
 
+> **Note added after review (W-4), 2026-11-30; NOT VERIFIED on an engine; nothing was changed in this task; follow-up FP-527.** This table orders attendance writers among themselves only. Code outside it orders differently: the access seat count (`EmployeeSeats::count`) and last-owner check (`LastOwner`) lock `employees` rows in scan order, after the target employee's row, not in ascending id order. Inside attendance, delete-shift takes the shift row before the shift's assignments (`DeleteShiftHandler`), while assign-shift takes the employee, then that employee's assignments, then the shift (`AssignShiftHandler`). Deadlock cycles between these are therefore possible, and the access handlers do not retry. Whether they occur, and the fix, need a real engine; that work is FP-527.
+
 Deadlock reasoning (NOT VERIFIED on an engine):
 - Attendance rows of employee E are written only by a transaction holding E's row. A single-employee transaction holds its employee rows, then requests only E's attendance rows, which nobody else can hold without first holding E. No cycle among attendance writers.
 - Multi-employee transactions (payroll lock, unlock, and the two-row sets above) acquire employee rows in ascending order; with every transaction ordering the same way, no cycle among employee rows (lock-ordering argument).
@@ -434,6 +436,7 @@ Rules carried from T-038 §6: red-first by fixture or omission; unique test base
 - [x] **Step 22: `modules/host/tests/Engine/HrAttendanceEngineTest.php`** (database `flexipos_t8test_t041_tenant`, created and dropped by **exact name** through `EngineDatabase`, never a `LIKE` sweep). Under the hold only the "refuses to reach the engine" case runs. Written in the T-038 two-session shape: AC-1 live listing; AC-3 `information_schema` types (CHAR(26) `ascii_bin`, DATETIME(3), TIME, DECIMAL(9,4)); AC-4 two-engine comparison; AC-22 two overlapping assignments; AC-43 two clock-ins (one `already_clocked_in`), two sends of one id (one row, one replay), a clock event against a correction approval and against a payroll lock on the same day; the docblock states that no attendance guard relies on a gap lock (FP-468). *(Every `[ENGINE]` clause; NOT VERIFIED under ENGINE_HOLD.)*
 - [x] **Step 23 (`architect`): `docs/database.md` §6.12.** Insert the "As built (T-041)" text of the next section after the "As built (T-038)" paragraph, describing and never quoting retired vocabulary. *(D-1.)*
 - [ ] **Step 24: final.** `lead` runs `COMPOSER check` from `modules/host`, with counts and `test` seconds compared with step 0. *(AC-8.)*
+  - *Note (2026-11-30):* the full gate ran at `ebe1dc5` and reported 12 failed tests: nine environment-only, the baseline sweep, and two defects (QA BUG-1 and BUG-2) since fixed in `c3716f0`. Those fixes were verified by targeted runs only; the full gate has not been re-run after them, so this step stays open.
 
 ## Built as (2026-11-30, `architect`, steps 0 to 23)
 
@@ -467,6 +470,24 @@ Read against commits `6f670b1`, `906f639`, `0fdff40` and the three developer han
 - The stale session's locked-day check (deviation 8) runs after the unique-key pre-check, so a request failing both answers `duplicate_punch`, not `day_locked`, against AC-27's locked-before-duplicate order. Edge case; move the check up to just after step 7.4 if QA wants the strict order.
 - Payroll lock checks `day_locked` (another reference) before `not_ready`; the plan names both but no order. It also locks the actor's row with the listed employees, which is harmless.
 - Everything else is built as written: permission first, then shape, replay, employee, acting, branch and terminal, settings and time, then in the transaction lock, replay again, locked day, punch limit (voided rows counted, system close exempt), sequence, unique key, inserts and recompute, `attempts: 2` everywhere; the lock sequences of the Ruling 4 table for clock, request, approve, reject and cancel correction, overtime decisions, rebuild, assignments and shifts.
+
+### After review and QA (2026-11-30, `architect`)
+
+Review fixes in `ebe1dc5`, QA fixes in `c3716f0`; each line checked in the code named.
+- **R-1:** a correction is judged, at request and at approval, against the employee's effective punches on neighbouring dates as well as its own date (`CorrectionChanges::assertBetweenNeighbours`, fed by `CorrectionDay`); this is residual (a) above, built.
+- **W-1:** a new expand migration `2026_11_29_004108` adds an index on `attendance_records (employee_id, punched_at)`, tenant catalogue version 88; the shipped table migration was not edited. Plan shape NOT VERIFIED on an engine.
+- **W-2:** a soft-deleted branch still answers its timezone (`DatabaseBranchTimezones`, contract docblock in `BranchTimezones`); a missing row or an invalid zone still fails closed.
+- **W-3:** payroll unlock clears only the employees it found and locked (`DayRows::byReferenceForUpdate($reference, $carrying)`); this is residual (b) above, built.
+- **W-5:** the source rule for the one discovery read before the employee lock now expands private helpers, keys its exemptions by type and method, and limits the lock pattern to the employee-lock helpers, with planted controls (`QaHrAttendanceSourceRulesTest`).
+- **Conformance point 1:** the duplicate-punch fallback re-reads the winning row under a shared lock.
+- **Conformance point 2:** the locked-day refusal for a stale session now comes before the duplicate refusal (AC-27 order).
+- **S-1:** a comment corrected (an unknown id is not found; a row at another branch is not permitted).
+- **S-3:** an overtime record takes the day's current branch on reopen and on revive (`OvertimeReactor`).
+- **S-4:** the payroll lock and unlock actor must name a live employee, checked before any lock is taken (`DatabasePayrollAttendance::actor`).
+- **S-7:** shift and assignment handlers normalise the actor and read the clock once.
+- **QA BUG-1:** the system close of a stale session is written at the session's clock-in instant, or at the first free millisecond after it, within one second, when a row such as a voided earlier close holds that unique key (`RecordClockEventHandler::closeInstant`); a clock-in after a voided system close is no longer refused.
+- **QA BUG-2:** the written-tables assertion of `AttendanceQueryLogTest` checks one table per assertion.
+- **Not changed:** W-4 (see the note under the Ruling 4 table; FP-527).
 
 ## `docs/database.md` §6.12 as-built text (applied at step 23)
 
