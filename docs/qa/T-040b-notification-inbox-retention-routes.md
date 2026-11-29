@@ -55,7 +55,7 @@ QA tests added: 95 (QH) + 4 (QC) + 10 (QP) = 109 cases, all green.
 No other defect. Observations (not defects, no test fails):
 - O-1. The framework trims surrounding whitespace and control bytes from query values before the controller, so `limit=%205`, `5%20`, `5%0A`, `5%00` are accepted as 5. Pinned as a characterisation (honoured as exactly 5, not clamped or defaulted). Inner whitespace is refused.
 - O-2. The spec text says `--tenant=*`; as built (C-6) the option is a repeatable array and a literal `*` is an unknown tenant id (exit 1, named in the output). Pinned in QP. Documentation only.
-- O-3. A delivery id of 20 or more digits is 422 `validation`, 19 digits above int64 is 404 (the cast saturates); neither is a 500.
+- O-3. (Superseded in Round 2 by S-1.) Round 1: 19-digit ids above int64 were 404 because the cast saturates. Now every digit string above the integer maximum is 422 `validation` naming `delivery_id`; the maximum itself is 404; none is a 500.
 - O-4. The purge treats `sent` as terminal and deletable, as B4 states.
 
 ## Mutation testing
@@ -128,6 +128,43 @@ Note on M10: the developer pinned the cutoff boundary for terminal rows only. A 
 6. Collation-dependent behaviour of the ULID comparisons in the inbox (case folding relies on `strtoupper` in the handler; the stand-in compares bytes).
 7. Real mail, SMS and third-party calls: none made, none possible.
 
-## History
 
-Run 1: PASS (conditional, one minor ruling, BUG-1).
+## Round 2: review fix round (`fa601b9..4fc3c97`)
+
+### Verdict: FAIL (one minor defect, BUG-2, in a developer test file)
+
+Every fix verified; BUG-1 is closed as ruled. The only red is that the vocabulary sweep reports 3 hits instead of the baseline 2.
+
+### Ruled, not a defect: BUG-1
+An unknown body key answers 422 `notifications.validation` with `field: null`; caller-supplied key names are never echoed back (lead ruling, logged as a decision). My characterisation case is renamed accordingly and stays green.
+
+### Defects
+BUG-2 (minor) | sweep | failing test: `modules/host/tests/Feature/QaVocabularyRenameSweepTest.php` ("has no file whose name or contents carries the old vocabulary") | expected exactly 2 baseline hits (an old developer memory note line 43, `frontend/package-lock.json:2371`) | actual 3: the new hit is `modules/host/tests/Feature/QaNotificationsNoSendRouteTest.php:223` (the `$servicePath` assignment, flagged as the former singular path helper), introduced by commit `4fc3c97` (S-4). Fix: rename the variable in that file (a developer file; not touched by QA). The failure count stays 10 because the sweep was already a baseline failure, so a count comparison would hide it.
+
+### Fix verification
+- S-1: digit strings above the integer maximum (`9223372036854775808`, `9999999999999999999`) now 422 `notifications.validation` naming `delivery_id` on get and retry; `9223372036854775807` stays 404. Dataset rows and test title updated; the earlier observation about 404 for those is superseded.
+- W-1, S-2: my purge tests (batch sizes 1/2/3/7/500, three-run lifecycle, queued boundary, tenant isolation) hold unchanged with the new order and per-status delete.
+- Mutants (production edited in place, restored byte-for-byte, `git status` shows no production change):
+
+| Id | Mutant | Result |
+|----|--------|--------|
+| R1 | expire select ordered by id only | killed |
+| R2 | per-status delete select ordered by id only | killed |
+| R2b | per-status delete select drops the id tie-break | killed |
+| R3 | per-status limit uses the whole batch instead of the room left (merge exceeds the batch) | killed |
+| R4 | first status dropped from the per-status loop | killed |
+| R4b | last status dropped from the per-status loop | killed |
+| R5 | expire select no longer filters on `queued` (non-queued row selected) | killed (31 failures) |
+| R6 | S-1 round-trip check removed | killed |
+| S-3 | counts leaking across tenants | not mutated: no practical one-line mutant; covered by value in the sweep, which asserts each tenant sees only its own counts |
+
+### Gate (final tree, run after every edit)
+- `composer lint` passed; phpstan after `clear-result-cache`: `[OK] No errors`; deptrac 0 violations.
+- Targeted runs (`packages/notifications/tests`, `packages/customers/tests`, host `Notifications*`, `QaNotifications*`, cross-tenant sweep, access surface, guard isolation, owed-column migrations, toolchain coverage, vocabulary sweep): 767 passed, 1 failed (the sweep, BUG-2).
+- Full Pest: 10 failed, 5,963 warnings, 1,749 passed, 45,853 assertions, 1,555 s. The 10 are the same 9 env-only child-Pest cases plus the vocabulary sweep (3 hits, BUG-2).
+
+### NOT VERIFIED (additions)
+- W-1: the actual index plan (the `(status, created_at)` range scan stopping at `LIMIT`) and the lock footprint of the purge selects on a real engine; the held engine case was never run.
+- Everything in the Run 1 list.
+
+History: Run 1: PASS (conditional) -> Run 2: FAIL (BUG-2, vocabulary sweep 3 hits).

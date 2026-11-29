@@ -331,12 +331,12 @@ dataset('qnh bad delivery ids', [
     'ULID' => [QNH_ULID, 422],
     'sql' => ['1%20OR%201=1', 422],
     'int64 max' => ['9223372036854775807', 404],
-    'int64 max plus one' => ['9223372036854775808', 404],
-    'nineteen nines' => ['9999999999999999999', 404],
+    'int64 max plus one' => ['9223372036854775808', 422],
+    'nineteen nines' => ['9999999999999999999', 422],
     'twenty digits' => ['99999999999999999999', 422],
 ]);
 
-it('B13: a delivery id in the URL that is not a plain whole number is validation naming delivery_id; a huge one is 404, never a 500, on get and on retry', function (string $segment, int $status) {
+it('B13: a delivery id in the URL that is not a plain whole number is validation naming delivery_id; a digit string above the integer maximum is refused the same way, and the maximum itself is 404, never a 500, on get and on retry', function (string $segment, int $status) {
     $world = orgHttpWorld();
     $token = orgHttpToken($world, $world['owner']);
 
@@ -392,7 +392,7 @@ dataset('qnh bad config bodies', [
     'daily_limit is a float' => [['channel' => 'email', 'provider' => 'log', 'daily_limit' => 1.5]],
 ]);
 
-it('BUG-1 (characterisation, ruling needed): an unknown body key is 422 notifications.validation with field null, so the client is not told which key; B13 says every refusal names the field', function () {
+it('ruled (BUG-1, closed as built): an unknown body key is 422 notifications.validation with field null; caller-supplied key names are never echoed back', function () {
     $world = orgHttpWorld();
     $token = orgHttpToken($world, $world['owner']);
 
@@ -400,7 +400,7 @@ it('BUG-1 (characterisation, ruling needed): an unknown body key is 422 notifica
 
     qnhExpectCleanRefusal($response, 'unknown key');
 
-    // Pinned as built. When the ruling lands (name the first unknown key as `field`), flip this to ->toBe('is_admin').
+    // Ruled by the lead: stays as built, key names are never echoed.
     expect($response->getStatusCode())->toBe(422)
         ->and($response->json('errors.0.code'))->toBe('notifications.validation')
         ->and($response->json('errors.0.field'))->toBeNull()
