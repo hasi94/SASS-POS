@@ -11,6 +11,7 @@ use Flexipos\Access\Support\SystemRole;
 use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
+use Flexipos\Hr\Attendance\Registry\AttendanceAuditActions;
 use Flexipos\Hr\HrServiceProvider;
 use Flexipos\Hr\Registry\HrAuditActions;
 use Flexipos\Hr\Registry\HrPermissions;
@@ -94,7 +95,8 @@ it('is found by the registry sweep and writes the ten rows with their attributes
 
     $rows = HrSeed::connection()->table('permissions')->where('module', 'hr')->orderBy('key')->get();
 
-    expect($rows)->toHaveCount(10);
+    // T-041 step 5: attendance adds ten keys to the module (10 becomes 20).
+    expect($rows)->toHaveCount(20);
 
     foreach (HrPermissions::declarations() as $declaration) {
         $row = $rows->firstWhere('key', $declaration->key);
@@ -151,7 +153,8 @@ it('declares its audit actions to the catalogue through the provider (AC-9)', fu
     $provider = app()->getProvider(HrServiceProvider::class);
 
     expect($provider)->toBeInstanceOf(DeclaresAuditActions::class);
-    expect($provider->auditActions())->toBe(['hr' => HrAuditActions::ALL]);
+    // T-041 step 5: attendance's actions follow T-038's eighteen, in the same module.
+    expect($provider->auditActions())->toBe(['hr' => [...HrAuditActions::ALL, ...AttendanceAuditActions::ALL]]);
     // Grows with each slice: the plan's full set of eighteen is complete
     // when the document slices land. 11 in chunk C, 14 with the profiles,
     // 18 with the documents.

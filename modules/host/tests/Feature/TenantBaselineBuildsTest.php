@@ -334,6 +334,23 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'approval_requests.decided_by -> employees.id',
         'approval_requests.requested_by -> employees.id',
         'approval_requests.terminal_id -> terminals.id',
+        // T-041 step 1: the seven attendance tables' 22 foreign keys (sorted
+        // in among the rest): eleven onto employees, five onto branches, one
+        // onto terminals, two onto shifts, and one each onto
+        // attendance_records, attendance_corrections and attendance_days.
+        'attendance_corrections.branch_id -> branches.id',
+        'attendance_corrections.decided_by -> employees.id',
+        'attendance_corrections.employee_id -> employees.id',
+        'attendance_corrections.requested_by -> employees.id',
+        'attendance_days.employee_id -> employees.id',
+        'attendance_days.shift_id -> shifts.id',
+        'attendance_record_voids.correction_id -> attendance_corrections.id',
+        'attendance_record_voids.record_id -> attendance_records.id',
+        'attendance_record_voids.voided_by -> employees.id',
+        'attendance_records.branch_id -> branches.id',
+        'attendance_records.employee_id -> employees.id',
+        'attendance_records.entered_by -> employees.id',
+        'attendance_records.terminal_id -> terminals.id',
         'branches.created_by -> employees.id',
         'branches.default_location_id -> locations.id',
         'branches.updated_by -> employees.id',
@@ -414,6 +431,11 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'modifiers.linked_product_id -> products.id',
         'modifiers.linked_unit_id -> units.id',
         'number_sequences.branch_id -> branches.id',
+        'overtime_records.approved_by -> employees.id',
+        'overtime_records.attendance_day_id -> attendance_days.id',
+        'overtime_records.branch_id -> branches.id',
+        'overtime_records.employee_id -> employees.id',
+        'overtime_records.rejected_by -> employees.id',
         // T-019 step 4: plugin_settings.updated_by -> employees.id (AC-18).
         'plugin_settings.updated_by -> employees.id',
         'price_list_assignments.price_list_id -> price_lists.id',
@@ -469,6 +491,10 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'sales.voided_by -> employees.id',
         'settings.key -> settings_registry.key',
         'settings.updated_by -> employees.id',
+        'shift_assignments.branch_id -> branches.id',
+        'shift_assignments.employee_id -> employees.id',
+        'shift_assignments.shift_id -> shifts.id',
+        'shifts.branch_id -> branches.id',
         'tax_group_taxes.tax_group_id -> tax_groups.id',
         'tax_group_taxes.tax_id -> taxes.id',
         'tax_rates.tax_id -> taxes.id',
@@ -514,18 +540,26 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
 
     expect($referencing)->toBe([
         // T-030 step 6: three Sales tables key onto branches.
-        'approval_requests', 'cash_shifts',
+        'approval_requests',
+        // T-041 step 1: attendance_corrections.branch_id and attendance_records.branch_id.
+        'attendance_corrections', 'attendance_records',
+        'cash_shifts',
         // T-028 step 3: customer_ledger.branch_id joins the list of tables
         // with a key to branches.
         'customer_ledger',
         // T-038 step 2: departments.branch_id and employee_profiles.branch_id.
         'departments',
         'employee_branches', 'employee_permissions', 'employee_profiles', 'employee_roles', 'locations', 'number_sequences',
+        // T-041 step 1: overtime_records.branch_id.
+        'overtime_records',
         // T-027 step 3: product_branches.branch_id joins the list of tables
         // with a key to branches.
         'product_branches',
         // T-030 step 6: sales.branch_id.
-        'sales', 'terminals',
+        'sales',
+        // T-041 step 1: shifts.branch_id and shift_assignments.branch_id.
+        'shift_assignments', 'shifts',
+        'terminals',
         // T-020 step 3: workflow_instances.branch_id joins the list of
         // tables with a key to branches.
         'workflow_instances',

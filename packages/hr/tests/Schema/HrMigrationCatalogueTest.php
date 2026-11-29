@@ -64,8 +64,9 @@ it('keeps the HR rows on top, with versions increasing by one from one (AC-5)', 
     $rows = hrCatalogue();
     $versions = array_column($rows, 'version');
 
+    // T-041 step 1: its seven attendance tables sit on top of the four HR rows now.
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_16_003804_create_employee_documents_table');
+        ->and(end($rows)['migration'])->toBe('2026_11_29_004107_create_overtime_records_table');
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-5)', function () {

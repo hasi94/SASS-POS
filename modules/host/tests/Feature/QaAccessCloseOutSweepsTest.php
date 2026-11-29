@@ -154,7 +154,14 @@ function closeOutNewTables(): array
     // never writes a department, a designation, a profile or a document.
     $t038 = ['departments', 'designations', 'employee_documents', 'employee_profiles'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038));
+    // T-041's seven attendance tables are excluded the same way: this sweep's
+    // exercise never writes a shift, a punch, a day or an overtime record.
+    $t041 = [
+        'attendance_corrections', 'attendance_days', 'attendance_record_voids', 'attendance_records',
+        'overtime_records', 'shift_assignments', 'shifts',
+    ];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038, $t041));
 }
 
 /**

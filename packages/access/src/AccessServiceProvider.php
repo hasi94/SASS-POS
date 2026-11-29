@@ -20,6 +20,7 @@ use Flexipos\Access\Support\ClientIp;
 use Flexipos\Access\Support\ClientUserAgent;
 use Flexipos\Access\Support\DatabaseEmployeeDirectory;
 use Flexipos\Access\Support\DatabaseEmployeeIdentities;
+use Flexipos\Access\Support\DatabaseEmployeeStandings;
 use Flexipos\Access\Support\DatabaseRoleHolders;
 use Flexipos\Access\Support\EmployeeStatus;
 use Flexipos\Access\Support\PinPolicy;
@@ -29,6 +30,7 @@ use Flexipos\Contracts\Access\EmployeeClaimSource;
 use Flexipos\Contracts\Access\EmployeeDirectory;
 use Flexipos\Contracts\Access\EmployeeIdentities;
 use Flexipos\Contracts\Access\EmployeeStalenessCheck;
+use Flexipos\Contracts\Access\EmployeeStandings;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Access\PermissionResolver;
 use Flexipos\Contracts\Access\PinVerifier;
@@ -145,6 +147,11 @@ final class AccessServiceProvider extends ServiceProvider implements DeclaresAud
         // separate contract from EmployeeDirectory, whose test doubles a
         // widened interface would break.
         $this->app->singleton(EmployeeIdentities::class, DatabaseEmployeeIdentities::class);
+
+        // T-041 Rulings 2 and 4, D-59. Whether an employee may act, and the
+        // exclusive lock on the employee row every attendance write opens
+        // with. A separate contract for the same reason as the one above.
+        $this->app->singleton(EmployeeStandings::class, DatabaseEmployeeStandings::class);
         $this->app->singleton(TerminalLoginLog::class, TerminalLoginLogWriter::class);
 
         // T-020 Ruling 6a. What the workflow engine asks of access through

@@ -8,7 +8,8 @@ namespace Flexipos\Hr\Exceptions;
  * The closed refusal vocabulary {@see HrRefused} carries (T-038 spec, the
  * list at the head of the acceptance criteria; D-20).
  *
- * Exactly twenty-seven cases. Every case is a stable snake_case identifier a
+ * Exactly forty-seven cases: T-038's twenty-seven and T-041's twenty (D-27).
+ * Every case is a stable snake_case identifier a
  * client may switch on, so a rename is a coordinated edit and `HrRefusalTest`
  * pins the set in both directions. A criterion that proves a refusal asserts
  * the cause, never just "refused".
@@ -107,4 +108,66 @@ enum HrRefusal: string
 
     /** The row exists but its bytes are missing, foreign or fail their checksum. */
     case DocumentCorrupt = 'document_corrupt';
+
+    // Attendance (T-041 D-27): the twenty cases the clock, corrections, overtime and lock add.
+
+    /** The employee exists but its status is outside access's acting set. */
+    case EmployeeNotActive = 'employee_not_active';
+
+    /** The terminal is not active (paused and revoked are not told apart). */
+    case TerminalNotActive = 'terminal_not_active';
+
+    /** The event's branch is not the terminal's branch, or not the open session's branch. */
+    case BranchMismatch = 'branch_mismatch';
+
+    /** A clock-in while a session is open. */
+    case AlreadyClockedIn = 'already_clocked_in';
+
+    /** A clock-out, break start or break end with no open session. */
+    case NotClockedIn = 'not_clocked_in';
+
+    /** A break start while on a break. */
+    case AlreadyOnBreak = 'already_on_break';
+
+    /** A break end while not on a break. */
+    case NotOnBreak = 'not_on_break';
+
+    /** The open session is older than the stale limit, so the hours would be implausible. */
+    case SessionStale = 'session_stale';
+
+    /** Inserting the punch at its time would leave the ordered sequence invalid. */
+    case SequenceInvalid = 'sequence_invalid';
+
+    /** A device time later than the server clock plus the skew. */
+    case TimeInFuture = 'time_in_future';
+
+    /** A device time older than the offline limit. */
+    case EventTooOld = 'event_too_old';
+
+    /** The business date is locked by payroll. */
+    case DayLocked = 'day_locked';
+
+    /** The event id is already stored with a different payload. */
+    case ReplayConflict = 'replay_conflict';
+
+    /** A different id names an employee, type and instant already stored. */
+    case DuplicatePunch = 'duplicate_punch';
+
+    /** The employee already holds the most punches one business date may carry. */
+    case PunchLimit = 'punch_limit';
+
+    /** An assignment overlaps another of the employee on dates and weekdays. */
+    case Overlap = 'overlap';
+
+    /** The decider is the requester or the employee concerned. */
+    case SelfApproval = 'self_approval';
+
+    /** The correction or overtime record is no longer pending. */
+    case NotPending = 'not_pending';
+
+    /** The range cannot be locked yet. */
+    case NotReady = 'not_ready';
+
+    /** A date range or an employee list is outside its bound. */
+    case RangeInvalid = 'range_invalid';
 }

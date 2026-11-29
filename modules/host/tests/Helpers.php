@@ -608,6 +608,15 @@ function tenantTreeTables(): array
         'designations',
         'employee_profiles',
         'employee_documents',
+        // T-041 step 1: the seven attendance tables (docs/database.md section
+        // 6.12).
+        'shifts',
+        'shift_assignments',
+        'attendance_records',
+        'attendance_record_voids',
+        'attendance_corrections',
+        'attendance_days',
+        'overtime_records',
     ]);
 
     sort($tables);

@@ -638,5 +638,61 @@
         "checksum": "136837b38fd23c738f4751f3506607c3cad2442dc6247d6f35b70afe372b1f5a",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 81,
+        "migration": "2026_11_29_004101_create_shifts_table",
+        "phase": "expand",
+        "checksum": "342a158c6efd8951086b8913716087fa0a91214db6945ce8dd79e5e020f0e8ea",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 82,
+        "migration": "2026_11_29_004102_create_shift_assignments_table",
+        "phase": "expand",
+        "checksum": "4c1f291578131dd16a3bd73174c5000decb130416d6016cfe056a1532bf33402",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 83,
+        "migration": "2026_11_29_004103_create_attendance_records_table",
+        "phase": "expand",
+        "checksum": "dadfd1556e438093a7b1bc1ed39fd00c70b0e9179f0f41334ff0f2d04d20ea64",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 84,
+        "migration": "2026_11_29_004104_create_attendance_corrections_table",
+        "phase": "expand",
+        "checksum": "3fb00fc7af5ce9aeb741ea72693337691655b97e218cefe99fdae7ca4bbdfde3",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 85,
+        "migration": "2026_11_29_004105_create_attendance_record_voids_table",
+        "phase": "expand",
+        "checksum": "bddb1507e9b282566183d59df7f533ca801c6169b17f70efc397c6b4086a87c0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 86,
+        "migration": "2026_11_29_004106_create_attendance_days_table",
+        "phase": "expand",
+        "checksum": "ccf684126b6bdfa161926abacc0cf944e98adc9bb7a8088456594fedfe1c5890",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 87,
+        "migration": "2026_11_29_004107_create_overtime_records_table",
+        "phase": "expand",
+        "checksum": "40f1aae819c7daa69ea6cd9a1aa460160c5a27df53d580251bc6e19c4e753f61",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

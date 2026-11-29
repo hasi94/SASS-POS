@@ -117,9 +117,11 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // migrations on top (63 becomes 73), the last of which is a contract step
     // (the one loyalty_transactions.sale_id key). Stale by name again, left
     // alone for the reason the notes above give.
+    // T-041 step 1 republished it again with its seven attendance tables on
+    // top (80 becomes 87), all expand.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(80)
-        ->and($top['migration'])->toBe('2026_11_16_003804_create_employee_documents_table')
+    expect($top['version'])->toBe(87)
+        ->and($top['migration'])->toBe('2026_11_29_004107_create_overtime_records_table')
         ->and($top['phase'])->toBe('expand');
 });

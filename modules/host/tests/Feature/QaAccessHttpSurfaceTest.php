@@ -680,8 +680,18 @@ it('reports a tenant route declaring a branch-scoped key (AC-63, mutation contro
     );
 
     // Sales (T-030) declares the real branch-scoped keys, so the scratch key is asserted
-    // as present rather than as the only one.
-    expect(accessBranchScopedKeys())->toBe(['fixture.at_branch', 'sales.approvals.decide', 'sales.shifts.reconcile']);
+    // as present rather than as the only one. HR attendance (T-041, D-5) declares the five
+    // branch-scoped acts: clock, clock for others, request, approve corrections, approve overtime.
+    expect(accessBranchScopedKeys())->toBe([
+        'fixture.at_branch',
+        'hr.attendance.approve_corrections',
+        'hr.attendance.approve_overtime',
+        'hr.attendance.clock',
+        'hr.attendance.clock_others',
+        'hr.attendance.request_corrections',
+        'sales.approvals.decide',
+        'sales.shifts.reconcile',
+    ]);
 
     Route::middleware([
         'api',

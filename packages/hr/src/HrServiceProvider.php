@@ -10,6 +10,11 @@ use Flexipos\Contracts\Access\EmployeeDependents;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
 use Flexipos\Contracts\Hr\OrgChart;
+use Flexipos\Contracts\Organization\DeclaresSettings;
+use Flexipos\Contracts\Organization\SettingDeclaration;
+use Flexipos\Hr\Attendance\Registry\AttendanceAuditActions;
+use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
+use Flexipos\Hr\Attendance\Settings\AttendanceSettings;
 use Flexipos\Hr\Documents\FilesystemStagedFileReader;
 use Flexipos\Hr\Documents\StagedFileReader;
 use Flexipos\Hr\Org\DatabaseOrgChart;
@@ -30,7 +35,7 @@ use Illuminate\Support\ServiceProvider;
  *
  * It declares no route, no command and no job (D-38).
  */
-final class HrServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresEmployeeDependents, DeclaresPermissions
+final class HrServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresEmployeeDependents, DeclaresPermissions, DeclaresSettings
 {
     public function register(): void
     {
@@ -71,16 +76,30 @@ final class HrServiceProvider extends ServiceProvider implements DeclaresAuditAc
      */
     public function auditActions(): array
     {
-        return [HrAuditActions::MODULE => HrAuditActions::ALL];
+        return [HrAuditActions::MODULE => [...HrAuditActions::ALL, ...AttendanceAuditActions::ALL]];
     }
 
     /**
-     * This package's ten keys (AC-11, D-8).
+     * This package's keys: T-038's ten (AC-11, D-8), all company-wide,
+     * followed by attendance's ten (T-041 AC-9, D-5), five of them
+     * branch-scoped.
      *
      * @return list<PermissionDeclaration>
      */
     public function permissionDeclarations(): array
     {
-        return HrPermissions::declarations();
+        return [...HrPermissions::declarations(), ...AttendancePermissions::declarations()];
+    }
+
+    /**
+     * Attendance's eight settings, declared once (T-041 AC-12, D-42). The
+     * organization registry sync writes them to `settings_registry`; this
+     * package never does.
+     *
+     * @return list<SettingDeclaration>
+     */
+    public function settingDeclarations(): array
+    {
+        return AttendanceSettings::declarations();
     }
 }

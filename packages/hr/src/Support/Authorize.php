@@ -50,4 +50,34 @@ final class Authorize
     {
         return $actorId !== null && $this->resolver->decide($actorId, $key, null)->allowed;
     }
+
+    /**
+     * {@see self::require()} for a branch-scoped key, asked at a branch
+     * (T-041 plan Ruling 3, D-5, D-44).
+     *
+     * The branch is named by the caller from the command, **without reading any
+     * HR table**, so permission stays the first statement. A branch-scoped key
+     * asked with no branch is refused by the resolver, which reads here as
+     * `not_permitted`; a company-wide grant satisfies any branch.
+     *
+     * @throws HrRefused not_permitted
+     */
+    public function requireAt(?string $actorId, string $key, ?string $branchId): void
+    {
+        if ($this->holdsAt($actorId, $key, $branchId)) {
+            return;
+        }
+
+        throw HrRefused::because(
+            HrRefusal::NotPermitted,
+            "The permission [{$key}] is required.",
+            null,
+            ['permission' => $key],
+        );
+    }
+
+    public function holdsAt(?string $actorId, string $key, ?string $branchId): bool
+    {
+        return $actorId !== null && $this->resolver->decide($actorId, $key, $branchId)->allowed;
+    }
 }

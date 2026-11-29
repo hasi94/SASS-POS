@@ -14,21 +14,28 @@ use Flexipos\Hr\Exceptions\HrRefused;
 | here, and a code removed fails here too.
 */
 
-it('has exactly the twenty-seven codes of the spec, as a closed set', function () {
+it('has exactly the forty-seven codes of the spec, as a closed set', function () {
     $values = array_map(static fn (HrRefusal $case): string => $case->value, HrRefusal::cases());
 
     sort($values);
 
     expect($values)->toBe([
         'already_active',
+        'already_clocked_in',
         'already_inactive',
+        'already_on_break',
+        'branch_mismatch',
         'code_in_use',
         'cursor_invalid',
         'cycle',
         'date_order',
+        'day_locked',
         'depth_exceeded',
         'document_corrupt',
         'document_limit',
+        'duplicate_punch',
+        'employee_not_active',
+        'event_too_old',
         'file_empty',
         'file_too_large',
         'file_type_not_allowed',
@@ -36,18 +43,31 @@ it('has exactly the twenty-seven codes of the spec, as a closed set', function (
         'has_dependents',
         'in_use',
         'name_in_use',
+        'not_clocked_in',
         'not_found',
+        'not_on_break',
+        'not_pending',
         'not_permitted',
+        'not_ready',
         'not_updatable_here',
+        'overlap',
         'page_size_invalid',
         'profile_exists',
         'profile_not_found',
+        'punch_limit',
+        'range_invalid',
         'reference_inactive',
         'reference_not_found',
+        'replay_conflict',
+        'self_approval',
         'self_reference',
+        'sequence_invalid',
+        'session_stale',
         'storage_unavailable',
+        'terminal_not_active',
+        'time_in_future',
         'validation',
-    ])->and($values)->toHaveCount(27);
+    ])->and($values)->toHaveCount(47);
 });
 
 it('is only constructible through a cause, and carries reason, field and context', function () {

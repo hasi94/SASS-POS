@@ -8,16 +8,22 @@ use Flexipos\Contracts\Access\DeclaresPermissions;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
 use Flexipos\Contracts\Organization\BranchDirectory;
+use Flexipos\Contracts\Organization\BranchTimezones;
 use Flexipos\Contracts\Organization\DefaultBranch;
 use Flexipos\Contracts\Organization\DocumentNumbers;
+use Flexipos\Contracts\Organization\EffectiveSettings;
+use Flexipos\Contracts\Organization\SettingsRegistrySync;
 use Flexipos\Contracts\Organization\TerminalActivation;
 use Flexipos\Contracts\Organization\TerminalAuthority;
 use Flexipos\Organization\Features\ActivateTerminal\ActivateTerminalHandler;
+use Flexipos\Organization\Features\SyncSettingsRegistry\SyncSettingsRegistryHandler;
 use Flexipos\Organization\Numbering\DatabaseDocumentNumbers;
 use Flexipos\Organization\Registry\OrganizationAuditActions;
 use Flexipos\Organization\Registry\OrganizationPermissions;
 use Flexipos\Organization\Support\DatabaseBranchDirectory;
+use Flexipos\Organization\Support\DatabaseBranchTimezones;
 use Flexipos\Organization\Support\DatabaseDefaultBranch;
+use Flexipos\Organization\Support\DatabaseEffectiveSettings;
 use Flexipos\Organization\Support\DatabaseTerminalAuthority;
 use Illuminate\Support\ServiceProvider;
 
@@ -65,6 +71,16 @@ final class OrganizationServiceProvider extends ServiceProvider implements Decla
         // `number_sequences`, callable inside the caller's own transaction. It
         // reads and locks before it writes, so there is no permissive state.
         $this->app->singleton(DocumentNumbers::class, DatabaseDocumentNumbers::class);
+
+        // T-041 Ruling 2. Three published reads and a writer, so a package
+        // that may not query `branches` or the settings tables still gets a
+        // branch's zone, the effective value of a setting, and (the one
+        // writer of `settings_registry`) the sync that registers what the
+        // booted providers declare. Each answers from the tenant database the
+        // process is entered into; none has a permissive state.
+        $this->app->singleton(BranchTimezones::class, DatabaseBranchTimezones::class);
+        $this->app->singleton(EffectiveSettings::class, DatabaseEffectiveSettings::class);
+        $this->app->singleton(SettingsRegistrySync::class, SyncSettingsRegistryHandler::class);
     }
 
     /**
