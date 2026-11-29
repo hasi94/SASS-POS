@@ -4,6 +4,15 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Attendance\Registry;
 
+use Flexipos\Hr\Attendance\Days\OvertimeReactor;
+use Flexipos\Hr\Attendance\Features\AssignShift\AssignShiftHandler;
+use Flexipos\Hr\Attendance\Features\CreateShift\CreateShiftHandler;
+use Flexipos\Hr\Attendance\Features\DeactivateShift\DeactivateShiftHandler;
+use Flexipos\Hr\Attendance\Features\DeleteShift\DeleteShiftHandler;
+use Flexipos\Hr\Attendance\Features\DeleteShiftAssignment\DeleteShiftAssignmentHandler;
+use Flexipos\Hr\Attendance\Features\EndShiftAssignment\EndShiftAssignmentHandler;
+use Flexipos\Hr\Attendance\Features\ReactivateShift\ReactivateShiftHandler;
+use Flexipos\Hr\Attendance\Features\UpdateShift\UpdateShiftHandler;
 use Flexipos\Hr\Registry\HrAuditActions;
 
 /**
@@ -40,7 +49,18 @@ final class AttendanceAuditActions
     /**
      * @var list<string>
      */
-    public const ALL = [];
+    public const ALL = [
+        CreateShiftHandler::ACTION,
+        UpdateShiftHandler::ACTION,
+        DeactivateShiftHandler::ACTION,
+        ReactivateShiftHandler::ACTION,
+        DeleteShiftHandler::ACTION,
+        AssignShiftHandler::ACTION,
+        EndShiftAssignmentHandler::ACTION,
+        DeleteShiftAssignmentHandler::ACTION,
+        OvertimeReactor::ACTION_REOPENED,
+        OvertimeReactor::ACTION_CANCELLED,
+    ];
 
     private function __construct() {}
 }

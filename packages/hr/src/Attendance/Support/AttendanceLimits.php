@@ -75,6 +75,9 @@ final class AttendanceLimits
     /** The most items one correction carries (AC-47). */
     public const CHANGES_MAX = 10;
 
+    /** How many times a write transaction is attempted: the engine rolls one deadlock victim back, and the retry gets it through. */
+    public const TRANSACTION_ATTEMPTS = 2;
+
     /** The most punch rows, voided ones included, one employee holds for one business date (D-31). */
     public const PUNCHES_PER_DAY_MAX = 50;
 

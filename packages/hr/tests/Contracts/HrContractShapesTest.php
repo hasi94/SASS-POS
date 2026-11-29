@@ -89,13 +89,13 @@ it('keeps every new contract free of imports outside contracts and PHP core', fu
         $files = array_merge($files, is_dir($path) ? glob($path.'/*.php') : [$path]);
     }
 
-    expect(count($files))->toBe(11);
+    expect(count($files))->toBe(19);
 
     foreach ($files as $file) {
         preg_match_all('/^use\s+([^;]+);/m', (string) file_get_contents($file), $uses);
 
         foreach ($uses[1] as $imported) {
-            expect(in_array($imported, ['InvalidArgumentException', 'LogicException'], true))->toBeTrue(basename($file).' imports '.$imported);
+            expect(in_array($imported, ['InvalidArgumentException', 'LogicException', 'RuntimeException'], true))->toBeTrue(basename($file).' imports '.$imported);
         }
     }
 });
