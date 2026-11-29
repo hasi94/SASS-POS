@@ -35,7 +35,7 @@ final class ListAttendanceRecordsHandler
     public const PERMISSION = AttendancePermissions::ATTENDANCE_VIEW;
 
     /** The cursor's list name: a cursor from another list is `cursor_invalid`. */
-    public const LIST = 'attendance_records';
+    public const LIST = 'punches';
 
     private const FILTERS = ['from', 'to'];
 

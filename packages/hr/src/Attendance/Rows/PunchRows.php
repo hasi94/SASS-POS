@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Attendance\Rows;
 
+use Flexipos\Hr\Attendance\Rules\CorrectionDay;
 use Flexipos\Hr\Attendance\Rules\Punch;
 use Flexipos\Hr\Attendance\Rules\WallClock;
 use Flexipos\Hr\Attendance\Support\PunchSource;
@@ -93,6 +94,24 @@ class PunchRows
     }
 
     /**
+     * One employee's business date as a correction judges it: every punch row
+     * (voided and system ones included, for the unique key and the 50-row
+     * limit) and the effective ones, read under shared locks.
+     */
+    public function correctionDayShared(string $employeeId, string $businessDate, string $branchId, string $timezone): CorrectionDay
+    {
+        $rows = $this->forDateShared($employeeId, $businessDate);
+
+        return new CorrectionDay(
+            $businessDate,
+            $branchId,
+            $timezone,
+            $this->effectivePunches($rows),
+            array_map($this->punchOf(...), $rows),
+        );
+    }
+
+    /**
      * The effective punches at or before an instant, latest first: at most one
      * tie window of them, which is all the predecessor of a candidate needs.
      *
@@ -163,7 +182,68 @@ class PunchRows
         $this->query()->insert($row);
     }
 
+    /**
+     * **The one place a punch is cancelled**: a row of `attendance_record_voids`
+     * pointing at it, written by an approved correction (AC-50). The punch row
+     * itself is never touched, so this class still has no update and no delete.
+     * The primary key on the punch id means a second void of one punch is
+     * refused by the engine as well as by the correction's own checks (AC-52).
+     */
+    public function insertCancellation(string $recordId, string $correctionId, string $voidedBy, int $voidedAtMs): void
+    {
+        $this->tenant->get()->table('attendance_record_voids')->insert([
+            'record_id' => $recordId,
+            'correction_id' => $correctionId,
+            'voided_by' => $voidedBy,
+            'voided_at' => WallClock::formatStorage($voidedAtMs),
+        ]);
+    }
+
+    /**
+     * The business dates on which the employee holds a punch row, voided ones
+     * included, within an inclusive range: the dates a rebuild recomputes.
+     *
+     * @return list<string>
+     */
+    public function businessDatesInRangeShared(string $employeeId, string $from, string $to): array
+    {
+        return array_values(array_map(
+            static fn (object $row): string => substr((string) $row->business_date, 0, 10),
+            $this->query()
+                ->select('business_date')
+                ->distinct()
+                ->where('employee_id', $employeeId)
+                ->where('business_date', '>=', $from)
+                ->where('business_date', '<=', $to)
+                ->orderBy('business_date')
+                ->sharedLock()
+                ->get()
+                ->all(),
+        ));
+    }
+
     // -- Plain reads: the read slices and the replay lookup ---------------
+
+    /**
+     * The employees who hold a punch row on a business date within an inclusive
+     * range, in id order: the set a rebuild with no employee named walks (AC-61).
+     *
+     * @return list<string>
+     */
+    public function employeesInRangeUnlocked(string $from, string $to): array
+    {
+        return array_values(array_map(
+            static fn (object $row): string => (string) $row->employee_id,
+            $this->query()
+                ->select('employee_id')
+                ->distinct()
+                ->where('business_date', '>=', $from)
+                ->where('business_date', '<=', $to)
+                ->orderBy('employee_id')
+                ->get()
+                ->all(),
+        ));
+    }
 
     /** One punch by id, voided or not, no lock: the replay lookup before a transaction opens (Ruling 7). */
     public function byIdUnlocked(string $id): ?object

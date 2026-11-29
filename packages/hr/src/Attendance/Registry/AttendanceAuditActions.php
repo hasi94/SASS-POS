@@ -5,14 +5,21 @@ declare(strict_types=1);
 namespace Flexipos\Hr\Attendance\Registry;
 
 use Flexipos\Hr\Attendance\Days\OvertimeReactor;
+use Flexipos\Hr\Attendance\Features\ApproveCorrection\ApproveCorrectionHandler;
+use Flexipos\Hr\Attendance\Features\ApproveOvertime\ApproveOvertimeHandler;
 use Flexipos\Hr\Attendance\Features\AssignShift\AssignShiftHandler;
+use Flexipos\Hr\Attendance\Features\CancelCorrection\CancelCorrectionHandler;
 use Flexipos\Hr\Attendance\Features\CreateShift\CreateShiftHandler;
 use Flexipos\Hr\Attendance\Features\DeactivateShift\DeactivateShiftHandler;
 use Flexipos\Hr\Attendance\Features\DeleteShift\DeleteShiftHandler;
 use Flexipos\Hr\Attendance\Features\DeleteShiftAssignment\DeleteShiftAssignmentHandler;
 use Flexipos\Hr\Attendance\Features\EndShiftAssignment\EndShiftAssignmentHandler;
 use Flexipos\Hr\Attendance\Features\ReactivateShift\ReactivateShiftHandler;
+use Flexipos\Hr\Attendance\Features\RejectCorrection\RejectCorrectionHandler;
+use Flexipos\Hr\Attendance\Features\RejectOvertime\RejectOvertimeHandler;
+use Flexipos\Hr\Attendance\Features\RequestCorrection\RequestCorrectionHandler;
 use Flexipos\Hr\Attendance\Features\UpdateShift\UpdateShiftHandler;
+use Flexipos\Hr\Attendance\Payroll\DatabasePayrollAttendance;
 use Flexipos\Hr\Registry\HrAuditActions;
 
 /**
@@ -58,8 +65,16 @@ final class AttendanceAuditActions
         AssignShiftHandler::ACTION,
         EndShiftAssignmentHandler::ACTION,
         DeleteShiftAssignmentHandler::ACTION,
+        RequestCorrectionHandler::ACTION,
+        ApproveCorrectionHandler::ACTION,
+        RejectCorrectionHandler::ACTION,
+        CancelCorrectionHandler::ACTION,
+        ApproveOvertimeHandler::ACTION,
+        RejectOvertimeHandler::ACTION,
         OvertimeReactor::ACTION_REOPENED,
         OvertimeReactor::ACTION_CANCELLED,
+        DatabasePayrollAttendance::ACTION_LOCKED,
+        DatabasePayrollAttendance::ACTION_UNLOCKED,
     ];
 
     private function __construct() {}

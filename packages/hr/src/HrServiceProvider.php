@@ -10,8 +10,10 @@ use Flexipos\Contracts\Access\EmployeeDependents;
 use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
 use Flexipos\Contracts\Hr\OrgChart;
+use Flexipos\Contracts\Hr\PayrollAttendance;
 use Flexipos\Contracts\Organization\DeclaresSettings;
 use Flexipos\Contracts\Organization\SettingDeclaration;
+use Flexipos\Hr\Attendance\Payroll\DatabasePayrollAttendance;
 use Flexipos\Hr\Attendance\Registry\AttendanceAuditActions;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
 use Flexipos\Hr\Attendance\Settings\AttendanceSettings;
@@ -42,6 +44,9 @@ final class HrServiceProvider extends ServiceProvider implements DeclaresAuditAc
         // Plan Ruling 4, AC-82: the one read contract other packages ask who
         // manages whom. Exactly one implementation, so a container binding.
         $this->app->singleton(OrgChart::class, DatabaseOrgChart::class);
+
+        // T-041 Ruling 9: what payroll reads and locks of attendance, and nothing else.
+        $this->app->singleton(PayrollAttendance::class, DatabasePayrollAttendance::class);
 
         // Plan Ruling 11: every touch of a staged file's bytes goes through
         // this one seam, so a test binds a counting reader.

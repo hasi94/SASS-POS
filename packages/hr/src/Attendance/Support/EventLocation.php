@@ -46,9 +46,11 @@ final class EventLocation
     }
 
     /**
-     * The upper-cased id when the value is a 26-character ULID, else null.
+     * The upper-cased id when the value is a 26-character ULID, else null. The
+     * branch a decision names (a correction, an overtime record) is read the
+     * same way: a missing or malformed one asks the permission at no branch.
      */
-    private static function wellFormed(mixed $value): ?string
+    public static function wellFormed(mixed $value): ?string
     {
         if (! is_string($value) || strlen($value) !== 26 || ! Str::isUlid($value)) {
             return null;

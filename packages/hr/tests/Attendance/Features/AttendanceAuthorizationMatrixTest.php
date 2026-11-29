@@ -182,14 +182,14 @@ it('refuses a caller without the key before any attendance statement runs, for e
 it('lets the holder of exactly the key past authorization, for every slice (the control)', function (string $slice) {
     $key = attKeysBySlice()[$slice];
 
-    $targets = AttendanceMatrix::targets();
     $actor = AttendanceSeed::actor('holder', [$key]);
+    $targets = AttendanceMatrix::forHolder(AttendanceMatrix::targets(), $slice, $actor);
 
     [$refused, $sql, $begins] = attRunRecorded(AttendanceMatrix::slices()[$slice], $actor, $targets);
 
     // The listener's liveness: a write slice that got past authorization opened a transaction,
     // so a zero in the refusal case above is a reading, not a listener that sees nothing.
-    if (in_array($key, [AttendancePermissions::SHIFTS_MANAGE, AttendancePermissions::SHIFTS_ASSIGN], true)) {
+    if (in_array($key, [AttendancePermissions::SHIFTS_MANAGE, AttendancePermissions::SHIFTS_ASSIGN, AttendancePermissions::ATTENDANCE_REQUEST_CORRECTIONS, AttendancePermissions::ATTENDANCE_APPROVE_CORRECTIONS, AttendancePermissions::ATTENDANCE_APPROVE_OVERTIME, AttendancePermissions::ATTENDANCE_RECALCULATE], true)) {
         expect($begins)->toBeGreaterThan(0);
     }
 

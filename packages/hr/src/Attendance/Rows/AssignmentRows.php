@@ -97,6 +97,28 @@ class AssignmentRows
     }
 
     /**
+     * The employees with an assignment whose range meets an inclusive date range, in id order: part of the set a rebuild with no employee named walks (AC-61).
+     *
+     * @return list<string>
+     */
+    public function employeesInRangeUnlocked(string $from, string $to): array
+    {
+        return array_values(array_map(
+            static fn (object $row): string => (string) $row->employee_id,
+            $this->query()
+                ->select('employee_id')
+                ->distinct()
+                ->where('effective_from', '<=', $to)
+                ->where(static function (Builder $window) use ($from): void {
+                    $window->whereNull('effective_to')->orWhere('effective_to', '>=', $from);
+                })
+                ->orderBy('employee_id')
+                ->get()
+                ->all(),
+        ));
+    }
+
+    /**
      * An employee's assignments in date order: what the shift in force is
      * resolved from.
      *

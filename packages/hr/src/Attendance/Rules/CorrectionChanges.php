@@ -61,6 +61,27 @@ final class CorrectionChanges
     }
 
     /**
+     * The items as the `changes` column stores them: the canonical spelling of
+     * what {@see self::parse()} accepts, so a stored correction parses again to
+     * the same items.
+     *
+     * @param  list<CorrectionChange>  $changes
+     * @return list<array<string, string>>
+     */
+    public static function toStored(array $changes): array
+    {
+        $stored = [];
+
+        foreach ($changes as $change) {
+            $stored[] = $change->type === null
+                ? ['op' => 'void', 'record_id' => (string) $change->recordId]
+                : ['op' => 'add', 'type' => $change->type->value, 'at' => WallClock::formatIso((int) $change->at)];
+        }
+
+        return $stored;
+    }
+
+    /**
      * The employee's effective punches for the date after the correction.
      *
      * @param  list<CorrectionChange>  $changes

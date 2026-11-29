@@ -569,7 +569,7 @@ it('looks at the files each rule is about (the scope proof)', function () {
     fwrite(STDOUT, "\nwrite handlers: ".count($writes)."\n*Rows classes: ".implode(', ', $rows)."\n");
 
     expect(count($writes))->toBe(16)
-        ->and($rows)->toBe(['Attendance/Rows/AssignmentRows.php', 'Attendance/Rows/DayRows.php', 'Attendance/Rows/OvertimeRows.php', 'Attendance/Rows/PunchRows.php', 'Attendance/Rows/ShiftRows.php', 'Departments/DepartmentRows.php', 'Designations/DesignationRows.php', 'Documents/DocumentRows.php', 'Profiles/ProfileRows.php'])
+        ->and($rows)->toBe(['Attendance/Rows/AssignmentRows.php', 'Attendance/Rows/CorrectionRows.php', 'Attendance/Rows/DayRows.php', 'Attendance/Rows/OvertimeRows.php', 'Attendance/Rows/PunchRows.php', 'Attendance/Rows/ShiftRows.php', 'Departments/DepartmentRows.php', 'Designations/DesignationRows.php', 'Documents/DocumentRows.php', 'Profiles/ProfileRows.php'])
         ->and(count(qaHrCode($src)))->toBeGreaterThan(80)
         ->and(count(qaHrCode(qaHrRealPath('packages/contracts/src/Hr'))))->toBeGreaterThanOrEqual(6);
 

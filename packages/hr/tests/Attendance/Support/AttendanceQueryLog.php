@@ -32,6 +32,9 @@ final class AttendanceQueryLog
 
     public bool $recording = false;
 
+    /** When set, every statement is attributed to this class: the way a rule about a caller this package may not name is shown a violation. */
+    public ?string $forcedCaller = null;
+
     /**
      * @var list<array{connection: string, sql: string, caller: string}>
      */
@@ -58,7 +61,7 @@ final class AttendanceQueryLog
                 }
             }
 
-            $log->entries[] = ['connection' => $query->connectionName, 'sql' => $query->sql, 'caller' => $caller];
+            $log->entries[] = ['connection' => $query->connectionName, 'sql' => $query->sql, 'caller' => $log->forcedCaller ?? $caller];
         });
 
         return $log;
@@ -87,6 +90,76 @@ final class AttendanceQueryLog
     public static function touchesAttendanceTable(string $sql): bool
     {
         return preg_match('/\b('.implode('|', self::TABLES).')\b/i', $sql) === 1;
+    }
+
+    public static function touchesEmployees(string $sql): bool
+    {
+        return preg_match('/\bemployees\b/i', $sql) === 1;
+    }
+
+    /**
+     * AC-2: the statements that name a tenant column on an attendance table.
+     *
+     * @param  list<array{connection: string, sql: string, caller: string}>  $entries
+     * @return list<string>
+     */
+    public static function tenantPredicates(array $entries): array
+    {
+        $found = [];
+
+        foreach ($entries as $entry) {
+            if (self::touchesAttendanceTable($entry['sql']) && preg_match('/\btenant_id\b/i', $entry['sql']) === 1) {
+                $found[] = $entry['sql'];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * AC-2: a statement on an attendance table from a frame outside HR, and a
+     * statement on `employees` from an HR frame (identity is read through
+     * access's contract only). Each is reported with its caller.
+     *
+     * @param  list<array{connection: string, sql: string, caller: string}>  $entries
+     * @return list<string>
+     */
+    public static function crossModuleTouches(array $entries): array
+    {
+        $found = [];
+
+        foreach ($entries as $entry) {
+            $fromHr = str_starts_with($entry['caller'], 'Flexipos\\Hr\\');
+
+            if (self::touchesAttendanceTable($entry['sql']) && ! $fromHr) {
+                $found[] = "{$entry['caller']} touched an attendance table: {$entry['sql']}";
+            }
+
+            if (self::touchesEmployees($entry['sql']) && $fromHr) {
+                $found[] = "{$entry['caller']} read employees itself: {$entry['sql']}";
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * AC-2: a write on the master connection.
+     *
+     * @param  list<array{connection: string, sql: string, caller: string}>  $entries
+     * @return list<string>
+     */
+    public static function masterWrites(array $entries): array
+    {
+        $found = [];
+
+        foreach ($entries as $entry) {
+            if ($entry['connection'] === 'master' && self::isWrite($entry['sql'])) {
+                $found[] = $entry['sql'];
+            }
+        }
+
+        return $found;
     }
 
     public static function isWrite(string $sql): bool

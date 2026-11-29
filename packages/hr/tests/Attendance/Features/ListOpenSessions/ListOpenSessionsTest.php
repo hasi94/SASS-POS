@@ -168,6 +168,31 @@ it('pages by a keyset cursor, also under stale_only, every session once and in o
         ->and($stale2->nextCursor)->toBeNull();
 });
 
+it('pages across a tie on the instant: the cursor sits between two sessions that began together, and the second is not skipped (AC-53)', function () {
+    $branch = AttendanceSeed::branch();
+    $together = [AttendanceSeed::employee('tie-a'), AttendanceSeed::employee('tie-b'), AttendanceSeed::employee('tie-c')];
+    $later = AttendanceSeed::employee('later');
+    sort($together, SORT_STRING);
+
+    foreach ($together as $employee) {
+        AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-02T01:00:00Z', '2026-03-02');
+    }
+
+    AttendanceSeed::punch($later, $branch, 'clock_in', '2026-03-02T02:00:00Z', '2026-03-02');
+
+    // A page of one: every cursor but the last lands inside the tie.
+    $seen = [];
+    $cursor = null;
+
+    do {
+        $page = attListOpen([], 1, $cursor);
+        $seen = [...$seen, ...attOpenEmployees($page)];
+        $cursor = $page->nextCursor;
+    } while ($cursor !== null);
+
+    expect($seen)->toBe([...$together, $later]);
+});
+
 it('refuses a bad filter, a page size outside 1 to 200 and a foreign or half-key cursor (AC-53, AC-75)', function () {
     foreach ([['stale_only' => 'yes'], ['branch_id' => 'nope'], ['colour' => 'red']] as $filters) {
         HrRefusals::expect(HrRefusal::Validation, fn () => attListOpen($filters));

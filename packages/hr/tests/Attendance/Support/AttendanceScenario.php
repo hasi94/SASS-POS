@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Tests\Attendance\Support;
 
+use Flexipos\Hr\Attendance\Features\ApproveCorrection\ApproveCorrection;
+use Flexipos\Hr\Attendance\Features\ApproveCorrection\ApproveCorrectionHandler;
+use Flexipos\Hr\Attendance\Features\ApproveOvertime\ApproveOvertime;
+use Flexipos\Hr\Attendance\Features\ApproveOvertime\ApproveOvertimeHandler;
 use Flexipos\Hr\Attendance\Features\AssignShift\AssignShift;
 use Flexipos\Hr\Attendance\Features\AssignShift\AssignShiftHandler;
+use Flexipos\Hr\Attendance\Features\CancelCorrection\CancelCorrection;
+use Flexipos\Hr\Attendance\Features\CancelCorrection\CancelCorrectionHandler;
 use Flexipos\Hr\Attendance\Features\CreateShift\CreateShift;
 use Flexipos\Hr\Attendance\Features\CreateShift\CreateShiftHandler;
 use Flexipos\Hr\Attendance\Features\DeactivateShift\DeactivateShift;
@@ -16,24 +22,44 @@ use Flexipos\Hr\Attendance\Features\DeleteShiftAssignment\DeleteShiftAssignment;
 use Flexipos\Hr\Attendance\Features\DeleteShiftAssignment\DeleteShiftAssignmentHandler;
 use Flexipos\Hr\Attendance\Features\EndShiftAssignment\EndShiftAssignment;
 use Flexipos\Hr\Attendance\Features\EndShiftAssignment\EndShiftAssignmentHandler;
+use Flexipos\Hr\Attendance\Features\GetAttendanceDay\GetAttendanceDay;
+use Flexipos\Hr\Attendance\Features\GetAttendanceDay\GetAttendanceDayHandler;
 use Flexipos\Hr\Attendance\Features\GetClockStatus\GetClockStatus;
 use Flexipos\Hr\Attendance\Features\GetClockStatus\GetClockStatusHandler;
+use Flexipos\Hr\Attendance\Features\GetCorrection\GetCorrection;
+use Flexipos\Hr\Attendance\Features\GetCorrection\GetCorrectionHandler;
+use Flexipos\Hr\Attendance\Features\GetOvertimeRecord\GetOvertimeRecord;
+use Flexipos\Hr\Attendance\Features\GetOvertimeRecord\GetOvertimeRecordHandler;
 use Flexipos\Hr\Attendance\Features\GetShift\GetShift;
 use Flexipos\Hr\Attendance\Features\GetShift\GetShiftHandler;
 use Flexipos\Hr\Attendance\Features\GetShiftForDate\GetShiftForDate;
 use Flexipos\Hr\Attendance\Features\GetShiftForDate\GetShiftForDateHandler;
+use Flexipos\Hr\Attendance\Features\ListAttendanceDays\ListAttendanceDays;
+use Flexipos\Hr\Attendance\Features\ListAttendanceDays\ListAttendanceDaysHandler;
 use Flexipos\Hr\Attendance\Features\ListAttendanceRecords\ListAttendanceRecords;
 use Flexipos\Hr\Attendance\Features\ListAttendanceRecords\ListAttendanceRecordsHandler;
+use Flexipos\Hr\Attendance\Features\ListCorrections\ListCorrections;
+use Flexipos\Hr\Attendance\Features\ListCorrections\ListCorrectionsHandler;
 use Flexipos\Hr\Attendance\Features\ListOpenSessions\ListOpenSessions;
 use Flexipos\Hr\Attendance\Features\ListOpenSessions\ListOpenSessionsHandler;
+use Flexipos\Hr\Attendance\Features\ListOvertimeRecords\ListOvertimeRecords;
+use Flexipos\Hr\Attendance\Features\ListOvertimeRecords\ListOvertimeRecordsHandler;
 use Flexipos\Hr\Attendance\Features\ListShiftAssignments\ListShiftAssignments;
 use Flexipos\Hr\Attendance\Features\ListShiftAssignments\ListShiftAssignmentsHandler;
 use Flexipos\Hr\Attendance\Features\ListShifts\ListShifts;
 use Flexipos\Hr\Attendance\Features\ListShifts\ListShiftsHandler;
 use Flexipos\Hr\Attendance\Features\ReactivateShift\ReactivateShift;
 use Flexipos\Hr\Attendance\Features\ReactivateShift\ReactivateShiftHandler;
+use Flexipos\Hr\Attendance\Features\RebuildAttendanceDays\RebuildAttendanceDays;
+use Flexipos\Hr\Attendance\Features\RebuildAttendanceDays\RebuildAttendanceDaysHandler;
 use Flexipos\Hr\Attendance\Features\RecordClockEvent\RecordClockEvent;
 use Flexipos\Hr\Attendance\Features\RecordClockEvent\RecordClockEventHandler;
+use Flexipos\Hr\Attendance\Features\RejectCorrection\RejectCorrection;
+use Flexipos\Hr\Attendance\Features\RejectCorrection\RejectCorrectionHandler;
+use Flexipos\Hr\Attendance\Features\RejectOvertime\RejectOvertime;
+use Flexipos\Hr\Attendance\Features\RejectOvertime\RejectOvertimeHandler;
+use Flexipos\Hr\Attendance\Features\RequestCorrection\RequestCorrection;
+use Flexipos\Hr\Attendance\Features\RequestCorrection\RequestCorrectionHandler;
 use Flexipos\Hr\Attendance\Features\UpdateShift\UpdateShift;
 use Flexipos\Hr\Attendance\Features\UpdateShift\UpdateShiftHandler;
 use Flexipos\Hr\Exceptions\HrRefusal;
@@ -126,6 +152,77 @@ final class AttendanceScenario
                 'success' => fn (string $a, array $t) => app(RecordClockEventHandler::class)->handle(new RecordClockEvent(['employee_id' => $t['employee'], 'type' => 'clock_in', 'source' => 'web', 'branch_id' => $t['branch']], null, $a)),
                 'refusal' => [HrRefusal::NotClockedIn, fn (string $a, array $t) => app(RecordClockEventHandler::class)->handle(new RecordClockEvent(['employee_id' => $t['employee'], 'type' => 'break_start', 'source' => 'web', 'branch_id' => $t['branch']], null, $a))],
             ],
+            'RequestCorrection' => [
+                'success' => fn (string $a, array $t) => app(RequestCorrectionHandler::class)->handle(new RequestCorrection(self::correctionFields($t), $a)),
+                'refusal' => [HrRefusal::Validation, fn (string $a, array $t) => app(RequestCorrectionHandler::class)->handle(new RequestCorrection(['reason' => 'no'] + self::correctionFields($t), $a))],
+            ],
+            'ApproveCorrection' => [
+                'success' => fn (string $a, array $t) => app(ApproveCorrectionHandler::class)->handle(new ApproveCorrection($t['correction'], $t['branch'], $a)),
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(ApproveCorrectionHandler::class)->handle(new ApproveCorrection($nobody(), $t['branch'], $a))],
+            ],
+            'RejectCorrection' => [
+                'success' => fn (string $a, array $t) => app(RejectCorrectionHandler::class)->handle(new RejectCorrection($t['correction'], $t['branch'], 'Not this one.', $a)),
+                'refusal' => [HrRefusal::Validation, fn (string $a, array $t) => app(RejectCorrectionHandler::class)->handle(new RejectCorrection($t['correction'], $t['branch'], 'x', $a))],
+            ],
+            // Only the requester may cancel, so the script asks for a correction as the actor and cancels it.
+            'CancelCorrection' => [
+                'success' => function (string $a, array $t): void {
+                    $made = app(RequestCorrectionHandler::class)->handle(new RequestCorrection(self::correctionFields($t), $a));
+
+                    app(CancelCorrectionHandler::class)->handle(new CancelCorrection($made->id, $t['branch'], $a));
+                },
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(CancelCorrectionHandler::class)->handle(new CancelCorrection($nobody(), $t['branch'], $a))],
+            ],
+            'ListCorrections' => [
+                'success' => fn (string $a, array $t) => app(ListCorrectionsHandler::class)->handle(new ListCorrections([], null, null, $a)),
+                'refusal' => [HrRefusal::PageSizeInvalid, fn (string $a, array $t) => app(ListCorrectionsHandler::class)->handle(new ListCorrections([], 0, null, $a))],
+            ],
+            'GetCorrection' => [
+                'success' => fn (string $a, array $t) => app(GetCorrectionHandler::class)->handle(new GetCorrection($t['correction'], $a)),
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(GetCorrectionHandler::class)->handle(new GetCorrection($nobody(), $a))],
+            ],
+            'RebuildAttendanceDays' => [
+                'success' => fn (string $a, array $t) => app(RebuildAttendanceDaysHandler::class)->handle(new RebuildAttendanceDays(['from' => '2026-03-02', 'to' => '2026-03-02', 'employee_id' => $t['punched']], $a)),
+                'refusal' => [HrRefusal::Validation, fn (string $a, array $t) => app(RebuildAttendanceDaysHandler::class)->handle(new RebuildAttendanceDays(['from' => '2026-03-02'], $a))],
+            ],
+            'ListAttendanceDays' => [
+                'success' => fn (string $a, array $t) => app(ListAttendanceDaysHandler::class)->handle(new ListAttendanceDays([], null, null, $a)),
+                'refusal' => [HrRefusal::PageSizeInvalid, fn (string $a, array $t) => app(ListAttendanceDaysHandler::class)->handle(new ListAttendanceDays([], 0, null, $a))],
+            ],
+            'GetAttendanceDay' => [
+                'success' => fn (string $a, array $t) => app(GetAttendanceDayHandler::class)->handle(new GetAttendanceDay($t['day'], $a)),
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(GetAttendanceDayHandler::class)->handle(new GetAttendanceDay($nobody(), $a))],
+            ],
+            'ApproveOvertime' => [
+                'success' => fn (string $a, array $t) => app(ApproveOvertimeHandler::class)->handle(new ApproveOvertime($t['overtime'], $t['branch'], $a)),
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(ApproveOvertimeHandler::class)->handle(new ApproveOvertime($nobody(), $t['branch'], $a))],
+            ],
+            'RejectOvertime' => [
+                'success' => fn (string $a, array $t) => app(RejectOvertimeHandler::class)->handle(new RejectOvertime($t['overtime'], $t['branch'], 'Not this one.', $a)),
+                'refusal' => [HrRefusal::Validation, fn (string $a, array $t) => app(RejectOvertimeHandler::class)->handle(new RejectOvertime($t['overtime'], $t['branch'], 'x', $a))],
+            ],
+            'ListOvertimeRecords' => [
+                'success' => fn (string $a, array $t) => app(ListOvertimeRecordsHandler::class)->handle(new ListOvertimeRecords([], null, null, $a)),
+                'refusal' => [HrRefusal::PageSizeInvalid, fn (string $a, array $t) => app(ListOvertimeRecordsHandler::class)->handle(new ListOvertimeRecords([], 0, null, $a))],
+            ],
+            'GetOvertimeRecord' => [
+                'success' => fn (string $a, array $t) => app(GetOvertimeRecordHandler::class)->handle(new GetOvertimeRecord($t['overtime'], $a)),
+                'refusal' => [HrRefusal::NotFound, fn (string $a, array $t) => app(GetOvertimeRecordHandler::class)->handle(new GetOvertimeRecord($nobody(), $a))],
+            ],
+        ];
+    }
+
+    /**
+     * A request for the punched employee's missing clock-out.
+     *
+     * @param  array<string, string>  $t
+     * @return array<string, mixed>
+     */
+    private static function correctionFields(array $t): array
+    {
+        return [
+            'employee_id' => $t['punched'], 'branch_id' => $t['branch'], 'business_date' => '2026-03-02', 'reason' => 'Forgot to clock out.',
+            'changes' => [['op' => 'add', 'type' => 'clock_out', 'at' => '2026-03-02T11:30:00Z']],
         ];
     }
 

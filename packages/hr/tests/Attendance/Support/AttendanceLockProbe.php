@@ -98,6 +98,38 @@ final class AttendanceLockProbe
     }
 
     /**
+     * What ran inside the **last** top-level transaction, nested ones included,
+     * without the markers: for an operation whose earlier transactions are a
+     * separate phase (a payroll lock rebuilds first, one transaction per employee).
+     *
+     * @param  list<string>  $log
+     * @return list<string>
+     */
+    public static function inLastTransaction(array $log): array
+    {
+        $begins = [];
+        $depth = 0;
+
+        foreach ($log as $position => $entry) {
+            if ($entry === self::BEGIN) {
+                if ($depth === 0) {
+                    $begins[] = $position;
+                }
+
+                $depth++;
+            } elseif ($entry === self::END) {
+                $depth--;
+            }
+        }
+
+        if ($begins === []) {
+            return [];
+        }
+
+        return self::inTransaction(array_slice($log, $begins[count($begins) - 1]));
+    }
+
+    /**
      * The position of the first statement naming a table, or null.
      *
      * @param  list<string>  $statements
