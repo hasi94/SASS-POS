@@ -33,10 +33,18 @@ final readonly class FinancialAccountChanges
         $columns = [];
 
         foreach ($this->values as $field => $value) {
-            $columns[self::COLUMN[$field] ?? $field] = $value;
+            $columns[self::column($field)] = $value;
         }
 
         return $columns;
+    }
+
+    /**
+     * The stored column of one request field.
+     */
+    public static function column(string $field): string
+    {
+        return self::COLUMN[$field] ?? $field;
     }
 
     /**

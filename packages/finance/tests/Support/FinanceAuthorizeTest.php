@@ -45,7 +45,7 @@ afterAll(function () {
     AccessTenantFixture::deleteRoot();
 });
 
-it('declares exactly the ten keys, none branch-scoped, all in the finance module', function () {
+it('declares exactly the fourteen keys, none branch-scoped, all in the finance module', function () {
     $declarations = FinancePermissions::declarations();
 
     expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations))->toBe([
@@ -59,6 +59,10 @@ it('declares exactly the ten keys, none branch-scoped, all in the finance module
         'finance.journal.view',
         'finance.journal.post_manual',
         'finance.journal.reverse',
+        'finance.cash.view',
+        'finance.cash.manage',
+        'finance.cash.transfer',
+        'finance.cash.reverse',
     ])->and(FinancePermissions::KEYS)->toBe(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations));
 
     foreach ($declarations as $declaration) {
@@ -75,6 +79,10 @@ it('is found by the registry sweep through the booted provider', function () {
         ->and($registry->keysByProvider()[FinanceServiceProvider::class])->toBe([
             'finance.accounts.manage',
             'finance.accounts.view',
+            'finance.cash.manage',
+            'finance.cash.reverse',
+            'finance.cash.transfer',
+            'finance.cash.view',
             'finance.journal.post_manual',
             'finance.journal.reverse',
             'finance.journal.view',
@@ -104,6 +112,43 @@ it('declares the three journal keys under the journal group and seeds them into 
 
     // No role seed here (the roles task grants them): a fresh tenant holds no journal key in any role.
     expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.journal.%')->count())->toBe(0);
+});
+
+it('declares the four cash keys under the cash group and seeds them into no role (T-042 AC-70)', function () {
+    $cash = array_values(array_filter(
+        FinancePermissions::declarations(),
+        static fn (PermissionDeclaration $d): bool => str_starts_with($d->key, 'finance.cash.'),
+    ));
+
+    expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $cash))->toBe([
+        FinancePermissions::CASH_VIEW,
+        FinancePermissions::CASH_MANAGE,
+        FinancePermissions::CASH_TRANSFER,
+        FinancePermissions::CASH_REVERSE,
+    ]);
+
+    foreach ($cash as $declaration) {
+        expect($declaration->group)->toBe('cash')->and($declaration->module)->toBe('finance')->and($declaration->isBranchScoped)->toBeFalse();
+    }
+
+    expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.cash.%')->count())->toBe(0);
+});
+
+it('answers allows() true for a holder and false for anyone else without refusing (T-042 AC-32)', function () {
+    $holder = FinanceSeed::actor('holder', FinancePermissions::CASH_MANAGE);
+    $other = FinanceSeed::actor('other', FinancePermissions::CASH_VIEW);
+
+    /** @var Authorize $authorize */
+    $authorize = app(Authorize::class);
+
+    expect($authorize->allows($holder, FinancePermissions::CASH_MANAGE))->toBeTrue()
+        ->and($authorize->allows($other, FinancePermissions::CASH_MANAGE))->toBeFalse()
+        ->and($authorize->allows(null, FinancePermissions::CASH_MANAGE))->toBeFalse()
+        ->and($authorize->allows((string) Str::ulid(), FinancePermissions::CASH_MANAGE))->toBeFalse();
+
+    FinanceSeed::connection()->table('employees')->where('id', $holder)->update(['deleted_at' => FinanceSeed::NOW]);
+
+    expect($authorize->allows($holder, FinancePermissions::CASH_MANAGE))->toBeFalse();
 });
 
 it('allows a holder of the key and refuses everyone else not_permitted', function () {

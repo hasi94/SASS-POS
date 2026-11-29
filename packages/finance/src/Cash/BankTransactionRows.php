@@ -42,6 +42,55 @@ class BankTransactionRows
         return array_values($this->query()->where('transfer_id', $transferId)->orderByDesc('type')->get()->all());
     }
 
+    /**
+     * One keyset page of transfers, newest first (AC-68). A transfer is read as
+     * its `transfer_out` leg alone, so there is one row per transfer and the
+     * in leg is never joined. Ordered by `transaction_date` then `transfer_id`,
+     * both descending; `$limit` is the page size plus one. The filters arrive
+     * validated: `from` and `to` bound the date inclusively, `status` is
+     * `posted` (the leg is not cancelled) or `reversed` (it is), and
+     * `financial_account_id` matches a transfer whose source or destination it is.
+     * The cursor is both parts or neither.
+     *
+     * @param  array{from?: string, to?: string, status?: string, financial_account_id?: string}  $filters
+     * @return list<object>
+     */
+    public function transfersPageUnlocked(array $filters, int $limit, ?string $afterDate, ?string $afterTransferId): array
+    {
+        $query = $this->query()->where('type', BankTransactionType::TransferOut->value);
+
+        if (isset($filters['from'])) {
+            $query->where('transaction_date', '>=', $filters['from']);
+        }
+
+        if (isset($filters['to'])) {
+            $query->where('transaction_date', '<=', $filters['to']);
+        }
+
+        if (isset($filters['status'])) {
+            $filters['status'] === TransferStatus::Reversed->value
+                ? $query->where('status', BankTransactionStatus::Cancelled->value)
+                : $query->where('status', '<>', BankTransactionStatus::Cancelled->value);
+        }
+
+        if (isset($filters['financial_account_id'])) {
+            $account = $filters['financial_account_id'];
+
+            $query->where(function (Builder $names) use ($account): void {
+                $names->where('financial_account_id', $account)->orWhere('contra_financial_account_id', $account);
+            });
+        }
+
+        if ($afterDate !== null && $afterTransferId !== null) {
+            $query->where(function (Builder $page) use ($afterDate, $afterTransferId): void {
+                $page->where('transaction_date', '<', $afterDate)
+                    ->orWhere(fn (Builder $same) => $same->where('transaction_date', $afterDate)->where('transfer_id', '<', $afterTransferId));
+            });
+        }
+
+        return array_values($query->orderByDesc('transaction_date')->orderByDesc('transfer_id')->limit($limit)->get()->all());
+    }
+
     // -- Locking reads: the write path ----------------------------------
 
     /**

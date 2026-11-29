@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Flexipos\Finance\Features\ReverseJournalEntry;
 
+use Flexipos\Contracts\Finance\JournalSourceType;
 use Flexipos\Contracts\Finance\PostedEntry;
 use Flexipos\Contracts\Finance\PostingRefused;
 use Flexipos\Contracts\Finance\PostingService;
 use Flexipos\Contracts\Finance\ReversalRequest;
+use Flexipos\Finance\Exceptions\FinanceRefusal;
 use Flexipos\Finance\Exceptions\FinanceRefused;
+use Flexipos\Finance\Journal\JournalRows;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Support\Authorize;
 use Flexipos\Finance\Support\TenantConnection;
@@ -24,6 +27,17 @@ use LogicException;
  * {@see FinanceRefused}; every other refusal is the service's
  * {@see PostingRefused}, unchanged. The actor is the authenticated employee.
  *
+ * **An entry a transfer owns is refused** (T-042 plan Q-1, step E4): when the
+ * entry's `source_type` is `bank_transaction`, reversing it here would reverse
+ * the ledger while the transfer's two movements stayed `pending` and the
+ * transfer still read `posted`, wrong for good. It is refused
+ * `reversal_owned_by_source`, before any transaction opens; the transfer is
+ * reversed through its own operation, which flips the movements with the entry.
+ * The look-up is a plain read of an immutable column, made after the permission
+ * check so a caller without the key learns nothing about whose entry this is. An
+ * id that names no entry, or is not an id, falls through to the service
+ * unchanged. `opening` entries stay reversible here (T-042 AC-23).
+ *
  * Opens its own transaction, with one retry for an engine deadlock
  * (`attempts: 2`).
  */
@@ -33,6 +47,7 @@ final class ReverseJournalEntryHandler
         private readonly TenantConnection $tenant,
         private readonly Authorize $authorize,
         private readonly PostingService $service,
+        private readonly JournalRows $entries,
     ) {}
 
     /**
@@ -45,8 +60,33 @@ final class ReverseJournalEntryHandler
 
         $actorId = $command->actorId ?? throw new LogicException('Authorization passed for a null actor.');
 
+        $this->refuseTransferEntry($command->entryId);
+
         $request = new ReversalRequest($command->entryId, $command->entryDate, $command->reason, $actorId);
 
         return $this->tenant->get()->transaction(fn (): PostedEntry => $this->service->reverse($request), 2);
+    }
+
+    /**
+     * @throws FinanceRefused reversal_owned_by_source
+     */
+    private function refuseTransferEntry(mixed $entryId): void
+    {
+        if (! is_string($entryId) || preg_match('/\A[0-9A-Za-z]{26}\z/', $entryId) !== 1) {
+            return;
+        }
+
+        $entry = $this->entries->entryByIdUnlocked(strtoupper($entryId));
+
+        if ($entry === null || $entry->source_type !== JournalSourceType::BankTransaction->value) {
+            return;
+        }
+
+        throw FinanceRefused::because(
+            FinanceRefusal::ReversalOwnedBySource,
+            'The entry belongs to a transfer, which is reversed through its own operation.',
+            'entry_id',
+            ['source_type' => (string) $entry->source_type, 'source_id' => (string) $entry->source_id],
+        );
     }
 }

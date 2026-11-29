@@ -177,4 +177,10 @@ enum FinanceRefusal: string
 
     /** A named branch does not exist or is deleted (AC-11). */
     case UnknownReference = 'unknown_reference';
+
+    /**
+     * The entry belongs to a transfer, which is corrected by its own reversal and not through the journal (plan Q-1, step
+     * E4). `field` is `entry_id` and `context` carries the entry's `source_type` and `source_id`.
+     */
+    case ReversalOwnedBySource = 'reversal_owned_by_source';
 }

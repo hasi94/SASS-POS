@@ -8,7 +8,8 @@ use Flexipos\Contracts\Access\PermissionDeclaration;
 
 /**
  * The permission keys this package owns: seven from T-032 (AC-64, D-24, plan
- * Ruling 5) and three journal keys from T-033 (AC-72).
+ * Ruling 5), three journal keys from T-033 (AC-72) and four cash keys from
+ * T-042 (AC-70, D-13).
  *
  * **All of them are `is_branch_scoped = false`.** The chart and the calendar
  * belong to the tenant, not to a branch, and every handler asks the resolver
@@ -44,6 +45,14 @@ final class FinancePermissions
 
     public const JOURNAL_REVERSE = 'finance.journal.reverse';
 
+    public const CASH_VIEW = 'finance.cash.view';
+
+    public const CASH_MANAGE = 'finance.cash.manage';
+
+    public const CASH_TRANSFER = 'finance.cash.transfer';
+
+    public const CASH_REVERSE = 'finance.cash.reverse';
+
     /** The module name every declaration here carries. */
     public const MODULE = 'finance';
 
@@ -63,6 +72,10 @@ final class FinancePermissions
         self::JOURNAL_VIEW,
         self::JOURNAL_POST_MANUAL,
         self::JOURNAL_REVERSE,
+        self::CASH_VIEW,
+        self::CASH_MANAGE,
+        self::CASH_TRANSFER,
+        self::CASH_REVERSE,
     ];
 
     /**
@@ -81,6 +94,10 @@ final class FinancePermissions
             new PermissionDeclaration(self::JOURNAL_VIEW, self::MODULE, 'journal', 'List and read journal entries.', false),
             new PermissionDeclaration(self::JOURNAL_POST_MANUAL, self::MODULE, 'journal', 'Post a manual journal entry.', false),
             new PermissionDeclaration(self::JOURNAL_REVERSE, self::MODULE, 'journal', 'Reverse a posted journal entry.', false),
+            new PermissionDeclaration(self::CASH_VIEW, self::MODULE, 'cash', 'List and read financial accounts, their balances and transfers.', false),
+            new PermissionDeclaration(self::CASH_MANAGE, self::MODULE, 'cash', 'Create, update, deactivate, reactivate and delete financial accounts, and see their bank details in full.', false),
+            new PermissionDeclaration(self::CASH_TRANSFER, self::MODULE, 'cash', 'Post a transfer between two financial accounts.', false),
+            new PermissionDeclaration(self::CASH_REVERSE, self::MODULE, 'cash', 'Reverse a posted transfer.', false),
         ];
     }
 

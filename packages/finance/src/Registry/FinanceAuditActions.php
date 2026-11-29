@@ -6,17 +6,24 @@ namespace Flexipos\Finance\Registry;
 
 use Flexipos\Finance\Features\CloseFiscalYear\CloseFiscalYearHandler;
 use Flexipos\Finance\Features\CreateAccount\CreateAccountHandler;
+use Flexipos\Finance\Features\CreateFinancialAccount\CreateFinancialAccountHandler;
 use Flexipos\Finance\Features\CreateFiscalYear\CreateFiscalYearHandler;
 use Flexipos\Finance\Features\DeactivateAccount\DeactivateAccountHandler;
+use Flexipos\Finance\Features\DeactivateFinancialAccount\DeactivateFinancialAccountHandler;
 use Flexipos\Finance\Features\DeleteAccount\DeleteAccountHandler;
+use Flexipos\Finance\Features\DeleteFinancialAccount\DeleteFinancialAccountHandler;
 use Flexipos\Finance\Features\DeleteFiscalYear\DeleteFiscalYearHandler;
+use Flexipos\Finance\Features\PostTransfer\PostTransferHandler;
 use Flexipos\Finance\Features\ReactivateAccount\ReactivateAccountHandler;
+use Flexipos\Finance\Features\ReactivateFinancialAccount\ReactivateFinancialAccountHandler;
 use Flexipos\Finance\Features\RenameFiscalPeriod\RenameFiscalPeriodHandler;
 use Flexipos\Finance\Features\RenameFiscalYear\RenameFiscalYearHandler;
 use Flexipos\Finance\Features\ReopenFiscalYear\ReopenFiscalYearHandler;
 use Flexipos\Finance\Features\ReparentAccount\ReparentAccountHandler;
+use Flexipos\Finance\Features\ReverseTransfer\ReverseTransferHandler;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriodHandler;
 use Flexipos\Finance\Features\UpdateAccount\UpdateAccountHandler;
+use Flexipos\Finance\Features\UpdateFinancialAccount\UpdateFinancialAccountHandler;
 use Flexipos\Finance\Journal\DatabasePostingService;
 
 /**
@@ -56,6 +63,14 @@ final class FinanceAuditActions
         ReopenFiscalYearHandler::ACTION,
         DatabasePostingService::ACTION_POSTED,
         DatabasePostingService::ACTION_REVERSED,
+        // T-042 (Ruling 11): the seven cash and bank actions.
+        CreateFinancialAccountHandler::ACTION,
+        UpdateFinancialAccountHandler::ACTION,
+        DeactivateFinancialAccountHandler::ACTION,
+        ReactivateFinancialAccountHandler::ACTION,
+        DeleteFinancialAccountHandler::ACTION,
+        PostTransferHandler::ACTION,
+        ReverseTransferHandler::ACTION,
     ];
 
     private function __construct() {}

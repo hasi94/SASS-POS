@@ -28,11 +28,21 @@ final class Authorize
     public function __construct(private readonly PermissionResolver $resolver) {}
 
     /**
+     * Whether the actor holds the key, at a null scope, without refusing. A
+     * read slice uses it to decide how much to show, never whether to answer
+     * (T-042 AC-32: bank details are masked for a caller who may only view).
+     */
+    public function allows(?string $actorId, string $key): bool
+    {
+        return $actorId !== null && $this->resolver->decide($actorId, $key, null)->allowed;
+    }
+
+    /**
      * @throws FinanceRefused not_permitted
      */
     public function require(?string $actorId, string $key): void
     {
-        if ($actorId !== null && $this->resolver->decide($actorId, $key, null)->allowed) {
+        if ($this->allows($actorId, $key)) {
             return;
         }
 

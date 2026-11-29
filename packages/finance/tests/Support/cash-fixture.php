@@ -1,7 +1,12 @@
 <?php
 
+use Flexipos\Contracts\Finance\AccountRefused;
+use Flexipos\Contracts\Finance\PostingRefused;
+use Flexipos\Finance\Exceptions\FinanceRefused;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Query\Grammars\MySqlGrammar;
+use PHPUnit\Framework\Assert;
 
 /*
 |--------------------------------------------------------------------------
@@ -108,4 +113,98 @@ function cashCompiled(callable $work): array
     }
 
     return array_map(static fn (array $entry): string => (string) $entry['query'], $log);
+}
+
+/**
+ * What a refusal must leave untouched: the cash, journal and audit counts and
+ * the next journal number.
+ *
+ * @return array{accounts: int, legs: int, entries: int, lines: int, audit: int, next: int}
+ */
+function cashState(): array
+{
+    $connection = FinanceSeed::connection();
+
+    return [
+        'accounts' => $connection->table('financial_accounts')->count(),
+        'legs' => $connection->table('bank_transactions')->count(),
+        'entries' => $connection->table('journal_entries')->count(),
+        'lines' => $connection->table('journal_lines')->count(),
+        'audit' => $connection->table('audit_logs')->count(),
+        'next' => (int) $connection->table('number_sequences')->where('document_type', 'journal_entry')->value('next_number'),
+    ];
+}
+
+/**
+ * The refusal a call ends in, whichever of the three refusal types it is. It
+ * fails the test when nothing is thrown.
+ */
+function cashRefusal(callable $call): FinanceRefused|AccountRefused|PostingRefused
+{
+    try {
+        $call();
+    } catch (FinanceRefused|AccountRefused|PostingRefused $refused) {
+        return $refused;
+    }
+
+    Assert::fail('The call was expected to be refused and succeeded.');
+}
+
+/**
+ * The statements `$work` sends, split at the first transaction it opens:
+ * `[before the BEGIN, after the BEGIN, what it threw]`. The stand-in logs no
+ * statement for the BEGIN itself, so the event is the only marker. The fourth
+ * element holds the bindings of each statement after the BEGIN, in the same
+ * order, so a test can see which ids a lock was taken on.
+ *
+ * @return array{0: list<string>, 1: list<string>, 2: ?Throwable, 3: list<list<mixed>>}
+ */
+function cashStatementsAroundTransaction(callable $work): array
+{
+    $recorder = new class
+    {
+        public bool $active = true;
+
+        public bool $begun = false;
+
+        /** @var list<string> */
+        public array $before = [];
+
+        /** @var list<string> */
+        public array $after = [];
+
+        /** @var list<list<mixed>> */
+        public array $bindings = [];
+    };
+
+    $connection = FinanceSeed::connection();
+
+    $connection->listen(function ($query) use ($recorder): void {
+        if ($recorder->active) {
+            if ($recorder->begun) {
+                $recorder->after[] = $query->sql;
+                $recorder->bindings[] = $query->bindings;
+            } else {
+                $recorder->before[] = $query->sql;
+            }
+        }
+    });
+
+    $connection->getEventDispatcher()?->listen(TransactionBeginning::class, function () use ($recorder): void {
+        if ($recorder->active) {
+            $recorder->begun = true;
+        }
+    });
+
+    $thrown = null;
+
+    try {
+        $work();
+    } catch (Throwable $caught) {
+        $thrown = $caught;
+    } finally {
+        $recorder->active = false;
+    }
+
+    return [$recorder->before, $recorder->after, $thrown, $recorder->bindings];
 }
