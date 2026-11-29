@@ -220,24 +220,24 @@ function qaNoSendPlantChain(string $import, string $serviceParameter, bool $cycl
     $service = 'QaNoSendService'.$suffix;
     $controller = 'QaNoSendDeep'.$suffix;
     $dir = sys_get_temp_dir().'/qa_nosend_'.bin2hex(random_bytes(6));
-    $servicePath = $dir.'/'.$service.'.php';
+    $serviceFile = $dir.'/'.$service.'.php';
     $controllerPath = $dir.'/'.$controller.'.php';
     $back = $cycle ? ", private readonly {$controller}Peer \$peer" : '';
 
     File::ensureDirectoryExists($dir);
 
     // Two files, so the controller's own source never names the sender: only the walk of its constructor types can find it.
-    file_put_contents($servicePath, "<?php\n\nnamespace App\\QaPlanted;\n\n{$import}\n\n"
+    file_put_contents($serviceFile, "<?php\n\nnamespace App\\QaPlanted;\n\n{$import}\n\n"
         .($cycle ? "final class {$controller}Peer\n{\n    public function __construct(private readonly {$service} \$service) {}\n}\n\n" : '')
         ."final class {$service}\n{\n    public function __construct({$serviceParameter}{$back}) {}\n}\n");
     file_put_contents($controllerPath, "<?php\n\nnamespace App\\QaPlanted;\n\n"
         ."final class {$controller}\n{\n    public function __construct(private readonly {$service} \$service) {}\n\n    public function __invoke(): void {}\n}\n");
 
-    require_once $servicePath;
+    require_once $serviceFile;
     require_once $controllerPath;
 
-    register_shutdown_function(static function () use ($servicePath, $controllerPath, $dir): void {
-        @unlink($servicePath);
+    register_shutdown_function(static function () use ($serviceFile, $controllerPath, $dir): void {
+        @unlink($serviceFile);
         @unlink($controllerPath);
         @rmdir($dir);
     });
