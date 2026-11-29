@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Attendance\Rows;
 
+use Flexipos\Hr\Attendance\Rules\CorrectionChange;
+use Flexipos\Hr\Attendance\Rules\CorrectionChanges;
 use Flexipos\Hr\Attendance\Rules\CorrectionDay;
 use Flexipos\Hr\Attendance\Rules\Punch;
 use Flexipos\Hr\Attendance\Rules\WallClock;
@@ -96,18 +98,79 @@ class PunchRows
     /**
      * One employee's business date as a correction judges it: every punch row
      * (voided and system ones included, for the unique key and the 50-row
-     * limit) and the effective ones, read under shared locks.
+     * limit), the effective ones, and the effective punches of **other** business
+     * dates next to where the changes would put the date's first punch, whatever
+     * those punches' dates say (the neighbours the sequence is judged against),
+     * all read under shared locks.
+     *
+     * @param  list<CorrectionChange>  $changes
      */
-    public function correctionDayShared(string $employeeId, string $businessDate, string $branchId, string $timezone): CorrectionDay
+    public function correctionDayShared(string $employeeId, string $businessDate, string $branchId, string $timezone, array $changes): CorrectionDay
     {
         $rows = $this->forDateShared($employeeId, $businessDate);
 
-        return new CorrectionDay(
+        $day = new CorrectionDay(
             $businessDate,
             $branchId,
             $timezone,
             $this->effectivePunches($rows),
             array_map($this->punchOf(...), $rows),
+        );
+
+        $first = CorrectionChanges::firstResulting($changes, $day);
+
+        if ($first === null) {
+            return $day;
+        }
+
+        return $day->withNeighbours(array_map($this->punchOf(...), [
+            ...$this->effectiveOutsideDateAtOrBeforeShared($employeeId, $businessDate, $first->at),
+            ...$this->effectiveOutsideDateAtOrAfterShared($employeeId, $businessDate, $first->at),
+        ]));
+    }
+
+    /**
+     * The effective punches of business dates other than one at or before an
+     * instant, latest first, at most one tie window of them. The supporting index
+     * is `(employee_id, punched_at)`.
+     *
+     * @return list<object>
+     */
+    public function effectiveOutsideDateAtOrBeforeShared(string $employeeId, string $businessDate, int $instantMs): array
+    {
+        return array_values(
+            $this->withVoids()
+                ->whereNull('v.record_id')
+                ->where('r.employee_id', $employeeId)
+                ->where('r.business_date', '<>', $businessDate)
+                ->where('r.punched_at', '<=', WallClock::formatStorage($instantMs))
+                ->orderByDesc('r.punched_at')
+                ->limit(self::TIE_WINDOW)
+                ->sharedLock()
+                ->get()
+                ->all(),
+        );
+    }
+
+    /**
+     * The effective punches of business dates other than one at or after an
+     * instant, earliest first, at most one tie window of them.
+     *
+     * @return list<object>
+     */
+    public function effectiveOutsideDateAtOrAfterShared(string $employeeId, string $businessDate, int $instantMs): array
+    {
+        return array_values(
+            $this->withVoids()
+                ->whereNull('v.record_id')
+                ->where('r.employee_id', $employeeId)
+                ->where('r.business_date', '<>', $businessDate)
+                ->where('r.punched_at', '>=', WallClock::formatStorage($instantMs))
+                ->orderBy('r.punched_at')
+                ->limit(self::TIE_WINDOW)
+                ->sharedLock()
+                ->get()
+                ->all(),
         );
     }
 

@@ -694,5 +694,13 @@
         "checksum": "40f1aae819c7daa69ea6cd9a1aa460160c5a27df53d580251bc6e19c4e753f61",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 88,
+        "migration": "2026_11_29_004108_add_punched_at_index_to_attendance_records_table",
+        "phase": "expand",
+        "checksum": "649ffcf105c54316192acaeb23ff5b2ed86a8f5ed2f6327e1ebcd16855ec4587",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

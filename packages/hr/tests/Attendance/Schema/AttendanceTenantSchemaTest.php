@@ -289,8 +289,8 @@ it('builds none of the deferred columns, and no tenant_id anywhere (AC-2 source 
     expect(array_values(array_intersect(['punched_at'], $all)))->toBe(['punched_at']);
 
     // The same holds of every new migration file read as source.
-    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-7]_*.php');
-    expect($files)->toHaveCount(7);
+    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-8]_*.php');
+    expect($files)->toHaveCount(8);
 
     foreach ($files as $file) {
         $code = SourceRules::codeOnly((string) file_get_contents($file));
@@ -561,7 +561,7 @@ it('indexes the documented lookup columns (AC-1)', function () {
     expect($indexes('shifts'))->toBe(['code unique', 'id unique'])
         ->and($indexes('shift_assignments'))->toBe(['employee_id,effective_from', 'id unique'])
         ->and($indexes('attendance_records'))->toBe([
-            'business_date,branch_id', 'employee_id,business_date', 'employee_id,type,punched_at unique', 'id unique',
+            'business_date,branch_id', 'employee_id,business_date', 'employee_id,punched_at', 'employee_id,type,punched_at unique', 'id unique',
         ])
         ->and($indexes('attendance_corrections'))->toBe(['employee_id,business_date', 'id unique', 'status'])
         ->and($indexes('attendance_days'))->toBe([
@@ -678,10 +678,10 @@ it('runs cleanly twice as a no-op and completes a partial tenant in order (AC-76
 });
 
 it('declares every attendance migration expand with no down() and no tenant_id column (AC-2, AC-3)', function () {
-    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-7]_*.php');
+    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-8]_*.php');
 
-    // Seven files scanned, so an empty result is evidence and not an empty glob.
-    expect($files)->toHaveCount(7);
+    // Eight files scanned (the seven tables and the index file), so an empty result is evidence and not an empty glob.
+    expect($files)->toHaveCount(8);
 
     foreach ($files as $file) {
         $source = (string) file_get_contents($file);
@@ -692,11 +692,11 @@ it('declares every attendance migration expand with no down() and no tenant_id c
     }
 });
 
-it('reports no SourceRules violation across the seven attendance migrations (AC-3)', function () {
+it('reports no SourceRules violation across the attendance migrations (AC-3)', function () {
     $violations = [];
-    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-7]_*.php');
+    $files = glob(base_path((string) config('schema.tenant_migration_path')).'/2026_11_29_00410[1-8]_*.php');
 
-    expect($files)->toHaveCount(7);
+    expect($files)->toHaveCount(8);
 
     foreach ($files as $file) {
         $violations = array_merge($violations, SourceRules::inspect((string) file_get_contents($file), MigrationTree::Tenant));

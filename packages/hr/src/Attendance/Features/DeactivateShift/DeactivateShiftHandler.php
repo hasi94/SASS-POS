@@ -42,11 +42,15 @@ final class DeactivateShiftHandler
      */
     public function handle(DeactivateShift $command): void
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
+
+        $now = $this->clock->timestamp();
 
         $id = Input::id($command->shiftId, 'shift_id');
 
-        $this->tenant->get()->transaction(function () use ($command, $id): void {
+        $this->tenant->get()->transaction(function () use ($actorId, $id, $now): void {
             $row = $this->rows->liveForUpdate($id);
 
             if ($row === null) {
@@ -57,13 +61,13 @@ final class DeactivateShiftHandler
                 throw HrRefused::because(HrRefusal::AlreadyInactive, 'The shift is already inactive.', 'shift_id');
             }
 
-            $this->rows->update($id, ['is_active' => false, 'updated_at' => $this->clock->timestamp()]);
+            $this->rows->update($id, ['is_active' => false, 'updated_at' => $now]);
 
             $after = $this->rows->anyForUpdate($id);
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_SHIFT,
                 $id,

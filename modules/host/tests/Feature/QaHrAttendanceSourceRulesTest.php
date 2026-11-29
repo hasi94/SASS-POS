@@ -91,8 +91,20 @@ const QA_HR_ATT_TERMINAL_READS = ['first', 'get', 'value', 'pluck', 'count', 'ex
 /** What a transaction body must not touch before it has locked: a gateway or a service that reads a table. */
 const QA_HR_ATT_DATA_TYPES = '/(?:Rows|DayRecalculator|DayRebuilder|OvertimeReactor|ShiftResolver)\z/';
 
-/** The pre-transaction calls on a data collaborator that are not a read: the factory of the per-operation memory, and a delegate judged on its own. */
-const QA_HR_ATT_PURE_CALLS = ['context', 'rebuild'];
+/**
+ * The pre-transaction calls on a data collaborator that are not a read, **by the collaborator's type and the method**:
+ * the factory of the per-operation memory, a delegate judged on its own, and the punch gateway's row-to-value mappers
+ * (they touch no table: they turn a row already read into a punch, a date or an instant, which the replay answer of a
+ * clock event does before its transaction). A method of the same name on any other type is a read like any other.
+ */
+const QA_HR_ATT_PURE_CALLS = [
+    'DayRecalculator' => ['context'],
+    'DayRebuilder' => ['rebuild'],
+    'PunchRows' => ['punchOf', 'dateOf', 'instantOf', 'rankOf', 'effectivePunches'],
+];
+
+/** The types whose lock methods count as taking the employee lock: the helper, and the contract it wraps. */
+const QA_HR_ATT_LOCK_TYPES = ['EmployeeLocks', 'EmployeeStandings'];
 
 /** The tables a class that locks nothing may touch and still be exempt (by property): the shift row and what counts it. */
 const QA_HR_ATT_SHIFT_ONLY = ['ShiftRows', 'AssignmentRows', 'DayRows'];
@@ -424,8 +436,10 @@ function qaHrAttLockFirst(string $directory): array
         }
 
         $data = array_keys(array_filter($collaborators, static fn (string $type): bool => preg_match(QA_HR_ATT_DATA_TYPES, $type) === 1));
-        $dataPattern = '/\$this->(?:'.implode('|', array_map('preg_quote', $data === [] ? ['__none__'] : $data)).')->(\w+)\s*\(/';
-        $lockPattern = '/\$this->\w+->(?:lockStandingOf|lock|lockEach)\s*\(/';
+        $dataPattern = '/\$this->('.implode('|', array_map('preg_quote', $data === [] ? ['__none__'] : $data)).')->(\w+)\s*\(/';
+        // Only a property typed as the employee-lock helper or the standings contract can take the lock: a `lock(` on a gateway is no lock.
+        $lockers = array_keys(array_filter($collaborators, static fn (string $type): bool => in_array($type, QA_HR_ATT_LOCK_TYPES, true)));
+        $lockPattern = '/\$this->(?:'.implode('|', array_map('preg_quote', $lockers === [] ? ['__none__'] : $lockers)).')->(?:lockStandingOf|lock|lockEach)\s*\(/';
         $methods = qaHrAttMethods($code);
 
         foreach ($methods as $name => $body) {
@@ -435,14 +449,15 @@ function qaHrAttLockFirst(string $directory): array
                 continue;
             }
 
-            // Before the transaction: one plain discovery read, and the pure helpers.
-            $before = substr($body, 0, $at);
+            // Before the transaction: one plain discovery read, and the pure helpers. The private methods it calls are read in
+            // place, as inside the transaction, so a second read hidden in a helper is counted.
+            $before = qaHrAttExpand(substr($body, 0, $at), $methods);
             $reads = [];
 
-            if (preg_match_all($dataPattern, $before, $calls) > 0) {
-                foreach ($calls[1] as $method) {
-                    if (! in_array($method, QA_HR_ATT_PURE_CALLS, true)) {
-                        $reads[] = $method;
+            if (preg_match_all($dataPattern, $before, $calls, PREG_SET_ORDER) > 0) {
+                foreach ($calls as $call) {
+                    if (! in_array($call[2], QA_HR_ATT_PURE_CALLS[$collaborators[$call[1]] ?? ''] ?? [], true)) {
+                        $reads[] = $call[2];
                     }
                 }
             }
@@ -467,7 +482,7 @@ function qaHrAttLockFirst(string $directory): array
             }
 
             if (preg_match($dataPattern, $inside, $read, PREG_OFFSET_CAPTURE) === 1 && $read[0][1] < $lock[0][1]) {
-                $found[] = "{$relative}::{$name} reads through [{$read[1][0]}] before it locks an employee";
+                $found[] = "{$relative}::{$name} reads through [{$read[2][0]}] before it locks an employee";
             }
         }
     }
@@ -913,6 +928,69 @@ it('reports a transaction that reads before it locks, never locks, or hides a re
         ->and($judge($twoReads))->toHaveCount(1)
         ->and($judge($twoReads)[0])->toContain('more than once before its transaction')
         ->and($judge($lockingRead))->toBe(['Scratch/ScratchHandler.php::handle calls [byIdShared] before its transaction, and it is no plain discovery read']);
+});
+
+it('counts a read hidden in a private helper before the transaction, and reads a pure call by the type that carries it (L1)', function () {
+    $lock = "            \$this->employees->lockStandingOf('x');";
+    $peek = "    private function peek(): void\n    {\n        \$this->punches->latestEffectiveUnlocked('x');\n    }\n";
+    $judge = static fn (string $source): array => qaHrAttPlanted(['Scratch/ScratchHandler.php' => $source], qaHrAttLockFirst(...));
+
+    // One discovery read in the handler and a second one inside a helper it calls: two reads, however the second is spelled.
+    $hidden = qaHrAttTransactional($lock, $peek, "        \$a = \$this->punches->byIdUnlocked('x');\n        \$this->peek();");
+    // Control: the helper alone is the one discovery read.
+    $helperOnly = qaHrAttTransactional($lock, $peek, '        $this->peek();');
+    // A helper that reads through a locking method is no discovery read, wherever it is called from.
+    $lockingHelper = qaHrAttTransactional($lock, "    private function peek(): void\n    {\n        \$this->punches->byIdShared('x');\n    }\n", '        $this->peek();');
+
+    expect($judge($hidden))->toHaveCount(1)
+        ->and($judge($hidden)[0])->toContain('reads more than once before its transaction')
+        ->and($judge($helperOnly))->toBe([])
+        ->and($judge($lockingHelper))->toBe(['Scratch/ScratchHandler.php::handle calls [byIdShared] before its transaction, and it is no plain discovery read']);
+
+    // `context` is pure on the recalculator and nowhere else: the same name on the punch gateway is a read.
+    $recalculator = qaHrAttHandler(
+        "        \$this->recalculator->context();\n        \$this->tenant->get()->transaction(function () use (\$command): void {\n{$lock}\n        }, 2);",
+        '',
+        'private readonly DayRecalculator $recalculator, private readonly EmployeeStandings $employees, private readonly TenantConnection $tenant',
+    );
+    $gateway = qaHrAttTransactional($lock, '', '        $this->punches->context();');
+    // `rebuild` is exempt on the rebuilder only.
+    $rebuilder = qaHrAttHandler(
+        "        \$this->rebuilder->rebuild(['x']);\n        \$this->tenant->get()->transaction(function () use (\$command): void {\n{$lock}\n        }, 2);",
+        '',
+        'private readonly DayRebuilder $rebuilder, private readonly EmployeeStandings $employees, private readonly TenantConnection $tenant',
+    );
+    $punchRebuild = qaHrAttTransactional($lock, '', "        \$this->punches->rebuild(['x']);");
+
+    // The punch gateway's mappers read no table; its lookups do.
+    $mapper = qaHrAttTransactional($lock, '', "        \$found = \$this->punches->byIdUnlocked('x');
+        \$this->punches->dateOf(\$found);
+        \$this->punches->instantOf(\$found);");
+    $lookup = qaHrAttTransactional($lock, '', "        \$this->punches->forDateShared('e', 'd');");
+
+    expect($judge($recalculator))->toBe([])
+        ->and($judge($mapper))->toBe([])
+        ->and($judge($lookup))->toBe(['Scratch/ScratchHandler.php::handle calls [forDateShared] before its transaction, and it is no plain discovery read'])
+        ->and($judge($gateway))->toBe(['Scratch/ScratchHandler.php::handle calls [context] before its transaction, and it is no plain discovery read'])
+        ->and($judge($rebuilder))->toBe([])
+        ->and($judge($punchRebuild))->toBe(['Scratch/ScratchHandler.php::handle calls [rebuild] before its transaction, and it is no plain discovery read']);
+});
+
+it('takes a lock only from a property typed as an employee-lock helper, not from any `lock(` call (L1)', function () {
+    $judge = static fn (string $source): array => qaHrAttPlanted(['Scratch/ScratchHandler.php' => $source], qaHrAttLockFirst(...));
+
+    // A `lock(` on the punch gateway is no employee lock; the same call on the helper is.
+    $gatewayLock = qaHrAttTransactional("            \$this->punches->lock('x');\n            \$this->punches->byIdShared('y');");
+    $helperLock = qaHrAttHandler(
+        "        \$this->tenant->get()->transaction(function () use (\$command): void {\n            \$this->locks->lock('x');\n            \$this->punches->byIdShared('y');\n        }, 2);",
+        '',
+        'private readonly PunchRows $punches, private readonly EmployeeLocks $locks, private readonly TenantConnection $tenant',
+    );
+    $helperLockEach = str_replace('->lock(', '->lockEach(', $helperLock);
+
+    expect($judge($gatewayLock))->toBe(['Scratch/ScratchHandler.php::handle opens a transaction that never locks an employee'])
+        ->and($judge($helperLock))->toBe([])
+        ->and($judge($helperLockEach))->toBe([]);
 });
 
 it('exempts a class from the lock by property only: it writes through the shift gateway alone (L1)', function () {

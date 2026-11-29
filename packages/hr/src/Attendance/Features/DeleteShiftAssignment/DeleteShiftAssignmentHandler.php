@@ -49,7 +49,9 @@ final class DeleteShiftAssignmentHandler
      */
     public function handle(DeleteShiftAssignment $command): void
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
 
         $id = Input::id($command->assignmentId, 'assignment_id');
 
@@ -59,7 +61,7 @@ final class DeleteShiftAssignmentHandler
             throw Refusals::notFound('shift assignment', 'assignment_id');
         }
 
-        $this->tenant->get()->transaction(function () use ($command, $id, $found): void {
+        $this->tenant->get()->transaction(function () use ($actorId, $id, $found): void {
             $this->employees->lockStandingOf((string) $found->employee_id);
 
             $row = $this->rows->byIdForUpdate($id);
@@ -82,7 +84,7 @@ final class DeleteShiftAssignmentHandler
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_ASSIGNMENT,
                 $id,

@@ -34,7 +34,16 @@ use Illuminate\Support\Str;
  *    spans it) or another add: `duplicate_punch`;
  * 4. the date holds at most fifty rows once the adds are in: `punch_limit`;
  * 5. the alternation holds over the whole result, each session at one branch:
- *    `sequence_invalid`. The last session may be open.
+ *    `sequence_invalid`. The last session may be open;
+ * 6. the result sits **between its neighbours in time**, whatever their business
+ *    date says: the effective punch before the result's first must leave the
+ *    employee out and sort strictly before it, the first effective punch of
+ *    another date after it must sort strictly after the result's last, and a
+ *    result that ends with an open session has no effective punch after it
+ *    (`sequence_invalid`). Judged by {@see Punch::compare()}, so tie order
+ *    counts. Without this a correction could leave overlapping sessions, or an
+ *    open one behind later sessions, which the clock event's two-neighbour check
+ *    assumes cannot exist.
  *
  * The same check runs at request time and again at approval (AC-48).
  */
@@ -142,7 +151,40 @@ final class CorrectionChanges
             throw HrRefused::because(HrRefusal::SequenceInvalid, 'The punches that would remain are not a valid sequence.');
         }
 
+        self::assertBetweenNeighbours($result, $day->neighbours);
+
         return $result;
+    }
+
+    /**
+     * The punch that would open the date once the changes are in, or null when
+     * none would remain: what the gateway needs to know where to read the
+     * neighbours. Lenient where {@see self::apply()} refuses (a void naming an
+     * unknown record is ignored here), because `apply` judges the same changes
+     * next and refuses them.
+     *
+     * @param  list<CorrectionChange>  $changes
+     */
+    public static function firstResulting(array $changes, CorrectionDay $day): ?Punch
+    {
+        $voided = [];
+        $remaining = [];
+
+        foreach ($changes as $change) {
+            if ($change->type === null) {
+                $voided[(string) $change->recordId] = true;
+            } else {
+                $remaining[] = new Punch($change->type, (int) $change->at, $day->branchId, PunchSource::Manual);
+            }
+        }
+
+        foreach ($day->effective as $punch) {
+            if ($punch->id === null || ! isset($voided[$punch->id])) {
+                $remaining[] = $punch;
+            }
+        }
+
+        return Punch::sorted($remaining)[0] ?? null;
     }
 
     /**
@@ -204,6 +246,49 @@ final class CorrectionChanges
             }
 
             $seen[$key] = true;
+        }
+    }
+
+    /**
+     * The result against the punches of other dates around it (rule 6 above).
+     * The neighbours are split by the result's first punch: those sorting
+     * strictly before it, of which the last must leave the employee out, and the
+     * rest, of which the first must sort strictly after the result's last.
+     *
+     * @param  list<Punch>  $result  in sort order
+     * @param  list<Punch>  $neighbours
+     *
+     * @throws HrRefused sequence_invalid
+     */
+    private static function assertBetweenNeighbours(array $result, array $neighbours): void
+    {
+        if ($result === []) {
+            return;
+        }
+
+        $first = $result[0];
+        $last = $result[count($result) - 1];
+        $before = null;
+        $after = null;
+
+        foreach ($neighbours as $neighbour) {
+            if (Punch::compare($neighbour, $first) < 0) {
+                $before = $before === null || Punch::compare($neighbour, $before) > 0 ? $neighbour : $before;
+            } else {
+                $after = $after === null || Punch::compare($neighbour, $after) < 0 ? $neighbour : $after;
+            }
+        }
+
+        if ($before !== null && $before->type->stateAfter() !== ClockState::Out) {
+            throw HrRefused::because(HrRefusal::SequenceInvalid, 'The employee would still be in a session when the first punch of the date begins.');
+        }
+
+        if ($after !== null && Punch::compare($last, $after) >= 0) {
+            throw HrRefused::because(HrRefusal::SequenceInvalid, 'The punches would overlap those of another business date.');
+        }
+
+        if ($after !== null && $last->type->stateAfter() !== ClockState::Out) {
+            throw HrRefused::because(HrRefusal::SequenceInvalid, 'The date would end with an open session ahead of later punches.');
         }
     }
 

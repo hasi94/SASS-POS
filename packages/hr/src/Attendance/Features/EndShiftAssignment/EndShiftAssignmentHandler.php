@@ -49,7 +49,11 @@ final class EndShiftAssignmentHandler
      */
     public function handle(EndShiftAssignment $command): void
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
+
+        $now = $this->clock->timestamp();
 
         $id = Input::id($command->assignmentId, 'assignment_id');
         Input::date($command->effectiveTo, 'effective_to');
@@ -60,7 +64,7 @@ final class EndShiftAssignmentHandler
             throw Refusals::notFound('shift assignment', 'assignment_id');
         }
 
-        $this->tenant->get()->transaction(function () use ($command, $id, $found): void {
+        $this->tenant->get()->transaction(function () use ($command, $actorId, $id, $found, $now): void {
             $this->employees->lockStandingOf((string) $found->employee_id);
 
             $row = $this->rows->byIdForUpdate($id);
@@ -75,13 +79,13 @@ final class EndShiftAssignmentHandler
                 return;
             }
 
-            $this->rows->update($id, ['effective_to' => $command->effectiveTo, 'updated_at' => $this->clock->timestamp()]);
+            $this->rows->update($id, ['effective_to' => $command->effectiveTo, 'updated_at' => $now]);
 
             $after = $this->rows->byIdForUpdate($id);
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_ASSIGNMENT,
                 $id,

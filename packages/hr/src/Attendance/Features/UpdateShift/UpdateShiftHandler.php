@@ -51,13 +51,17 @@ final class UpdateShiftHandler
      */
     public function handle(UpdateShift $command): void
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
+
+        $now = $this->clock->timestamp();
 
         $id = Input::id($command->shiftId, 'shift_id');
 
         Fields::only($command->fields, ShiftRules::UPDATE_FIELDS, ShiftRules::NOT_UPDATABLE);
 
-        $this->tenant->get()->transaction(function () use ($command, $id): void {
+        $this->tenant->get()->transaction(function () use ($command, $actorId, $id, $now): void {
             $row = $this->rows->liveForUpdate($id);
 
             if ($row === null) {
@@ -87,14 +91,14 @@ final class UpdateShiftHandler
                 'full_day_hours' => $merged->fullDayHours,
                 'overtime_after_minutes' => $merged->overtimeAfterMinutes,
                 'branch_id' => $merged->branchId,
-                'updated_at' => $this->clock->timestamp(),
+                'updated_at' => $now,
             ]);
 
             $after = $this->rows->anyForUpdate($id);
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_SHIFT,
                 $id,

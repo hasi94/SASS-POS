@@ -308,3 +308,89 @@ it('builds a change from the two shapes', function () {
         ->and($void->isAdd())->toBeFalse()
         ->and([$void->type, $void->at, $void->recordId])->toBe([null, null, 'A1']);
 });
+
+/**
+ * A day with the punches of other business dates that sit next to it in time.
+ *
+ * @param  list<Punch>  $effective
+ * @param  list<Punch>  $neighbours
+ */
+function attCcDayBeside(array $effective, array $neighbours): CorrectionDay
+{
+    return attCcDay($effective)->withNeighbours($neighbours);
+}
+
+it('AC-48, across dates: refuses a result whose first punch does not sort strictly after the earlier date\'s last, tie order counting', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+    $add = [attCcAdd('clock_in', '08:00'), attCcAdd('clock_out', '08:30')];
+
+    // The earlier date's last punch is a clock-out, placed inside, at the start of, and clear of the added pair.
+    $night = static fn (string $local, string $type = 'clock_out'): CorrectionDay => attCcDayBeside($session, [attCcPunch($type, $local, 'N2')]);
+
+    expect(attCcRun($add, $night('08:15')))->toBe('sequence_invalid:')
+        // At the added clock-in's own instant the earlier clock-out would sort after it: tie order counts.
+        ->and(attCcRun($add, $night('08:00')))->toBe('sequence_invalid:')
+        // Control: strictly before the added clock-in.
+        ->and(attCcRun($add, attCcDayBeside($session, [new Punch(PunchType::ClockOut, attCcAt('08:00') - 1, ATT_CC_BRANCH, PunchSource::Web, attCcId('N2'))])))->toBe('ok:4')
+        ->and(attCcRun($add, $night('07:00')))->toBe('ok:4');
+});
+
+it('AC-48, across dates: refuses a first punch that begins while the earlier date\'s session is still open', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+
+    expect(attCcRun([attCcAdd('break_start', '10:00'), attCcAdd('break_end', '10:30')], attCcDayBeside($session, [attCcPunch('clock_in', '07:00', 'N1')])))->toBe('sequence_invalid:')
+        ->and(attCcRun([attCcAdd('break_start', '10:00'), attCcAdd('break_end', '10:30')], attCcDayBeside($session, [attCcPunch('break_end', '07:00', 'N1')])))->toBe('sequence_invalid:')
+        ->and(attCcRun([attCcAdd('break_start', '10:00'), attCcAdd('break_end', '10:30')], attCcDayBeside($session, [attCcPunch('break_start', '07:00', 'N1')])))->toBe('sequence_invalid:')
+        // Control: the earlier session ended.
+        ->and(attCcRun([attCcAdd('break_start', '10:00'), attCcAdd('break_end', '10:30')], attCcDayBeside($session, [attCcPunch('clock_out', '07:00', 'N1')])))->toBe('ok:4');
+});
+
+it('AC-48, across dates: refuses a result whose last punch does not sort strictly before the next date\'s first, tie order counting', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+    $later = static fn (string $type, int $at): CorrectionDay => attCcDayBeside($session, [new Punch(PunchType::from($type), $at, ATT_CC_BRANCH, PunchSource::Web, attCcId('L1'))]);
+    $voidOut = [attCcVoid('A2'), attCcAdd('clock_out', '20:00')];
+
+    expect(attCcRun($voidOut, $later('clock_in', attCcAt('19:00'))))->toBe('sequence_invalid:')
+        // At the same instant a clock-out sorts after the later clock-in.
+        ->and(attCcRun($voidOut, $later('clock_in', attCcAt('20:00'))))->toBe('sequence_invalid:')
+        // One millisecond clear of it, and the result sits before it.
+        ->and(attCcRun($voidOut, $later('clock_in', attCcAt('20:00') + 1)))->toBe('ok:2')
+        ->and(attCcRun($voidOut, $later('clock_in', attCcAt('21:00'))))->toBe('ok:2')
+        // A punch of another date that equals the result's last (same type, same instant) is not strictly after it.
+        ->and(attCcRun($voidOut, $later('clock_out', attCcAt('20:00'))))->toBe('sequence_invalid:')
+        ->and(attCcRun($voidOut, $later('clock_out', attCcAt('20:00') + 1)))->toBe('ok:2');
+});
+
+it('AC-48, across dates: refuses a result that ends with an open session while a later punch exists, and accepts it when none does', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+    $next = attCcPunch('clock_in', '08:00', 'L1');
+    $next = new Punch($next->type, $next->at + 24 * 3600 * 1000, $next->branchId, $next->source, $next->id);
+
+    expect(attCcRun([attCcVoid('A2')], attCcDayBeside($session, [$next])))->toBe('sequence_invalid:')
+        // Control: the same void with nothing after the date leaves the last session open, which is allowed.
+        ->and(attCcRun([attCcVoid('A2')], attCcDayBeside($session, [])))->toBe('ok:1')
+        // Control: a later punch beside a closed result.
+        ->and(attCcRun([attCcAdd('break_start', '10:00'), attCcAdd('break_end', '10:30')], attCcDayBeside($session, [$next])))->toBe('ok:4');
+});
+
+it('AC-48, across dates: judges nothing against the neighbours when the date would be left empty', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+
+    expect(attCcRun([attCcVoid('A1'), attCcVoid('A2')], attCcDayBeside($session, [attCcPunch('clock_in', '07:00', 'N1'), attCcPunch('clock_in', '20:00', 'L1')])))->toBe('ok:0');
+});
+
+it('AC-48, across dates: names the punch that would open the date after the changes, ignoring what apply would refuse', function () {
+    $session = [attCcPunch('clock_in', '09:00', 'A1'), attCcPunch('clock_out', '17:00', 'A2')];
+    $day = attCcDay($session);
+    $first = static fn (array $items): ?Punch => CorrectionChanges::firstResulting(CorrectionChanges::parse($items), $day);
+
+    expect($first([attCcAdd('break_start', '10:00')])?->at)->toBe(attCcAt('09:00'))
+        // An add that sorts earlier opens the date.
+        ->and($first([attCcAdd('clock_in', '07:00')])?->at)->toBe(attCcAt('07:00'))
+        // The first punch voided: the next one opens it.
+        ->and($first([attCcVoid('A1')])?->at)->toBe(attCcAt('17:00'))
+        // Everything voided: none.
+        ->and($first([attCcVoid('A1'), attCcVoid('A2')]))->toBeNull()
+        // A void naming a record the date does not hold changes nothing here (apply refuses it).
+        ->and($first([['op' => 'void', 'record_id' => '01JABCDEFGHJKMNPQRSTVWXYZ0']])?->at)->toBe(attCcAt('09:00'));
+});

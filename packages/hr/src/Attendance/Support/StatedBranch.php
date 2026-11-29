@@ -13,10 +13,12 @@ use Flexipos\Hr\Exceptions\HrRefused;
  *
  * A decision (approve, reject, cancel) states a `branch_id` and the permission
  * is asked there **before any attendance table is read**. Once the row is read,
- * a row stored at another branch than the one stated is `not_permitted`, the
- * same refusal a missing permission gives: the caller must not learn that a row
- * exists at a branch they did not name. The refusal carries the key and
- * nothing finer.
+ * the spec's two answers differ: an id that names no row is `not_found`, and a
+ * row stored at another branch than the one stated is `not_permitted`, the same
+ * refusal a missing permission gives. So a holder of the key at the stated
+ * branch can tell the two apart (the spec asks for that, AC-49, AC-51, AC-64);
+ * what the refusal never does is name the row's own branch: it carries the key
+ * and nothing finer.
  */
 final class StatedBranch
 {

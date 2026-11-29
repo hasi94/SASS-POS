@@ -157,14 +157,25 @@ class DayRows
     }
 
     /**
-     * Every day row carrying a lock reference, `FOR UPDATE`: what an unlock clears.
+     * The day rows of the given employees carrying a lock reference, `FOR UPDATE`:
+     * what an unlock clears. Scoped to the employees whose rows the caller holds,
+     * so a day stamped for another employee since the caller looked is left alone
+     * (written without that employee's row held it would break Ruling 4).
      *
+     * @param  list<string>  $employeeIds
      * @return list<object>
      */
-    public function byReferenceForUpdate(string $reference): array
+    public function byReferenceForUpdate(string $reference, array $employeeIds): array
     {
         return array_values(
-            $this->query()->where('locked_ref', $reference)->orderBy('employee_id')->orderBy('business_date')->lockForUpdate()->get()->all(),
+            $this->query()
+                ->where('locked_ref', $reference)
+                ->whereIn('employee_id', $employeeIds)
+                ->orderBy('employee_id')
+                ->orderBy('business_date')
+                ->lockForUpdate()
+                ->get()
+                ->all(),
         );
     }
 

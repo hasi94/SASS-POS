@@ -225,6 +225,26 @@ it('leaves a cancelled record at zero untouched, and revives it as pending with 
         ->and(HrSeed::audit())->toBe([]);
 });
 
+it('moves a record to the current branch of its day when it is reopened or revived, and leaves the branch of one that is updated, cancelled or untouched (AC-63)', function () {
+    $w = attOtWorld();
+    $moved = $w + ['elsewhere' => AttendanceSeed::branch()];
+
+    $approved = attOtRecord($w, 'approved', ['minutes' => 60, 'rate_multiplier' => '1.5000', 'approved_by' => $w['approver'], 'approved_at' => AttendanceSeed::NOW]);
+
+    // Untouched at the same minutes: the branch stays, whatever branch the day is at now.
+    expect(attReact($moved, 60, '2.0000', null, 'elsewhere')['branch_id'])->toBe($w['branch']);
+
+    // Reopened: the decision is cleared and the record follows the day to its branch.
+    expect(attReact($moved, 30, '2.0000', null, 'elsewhere'))->toMatchArray(['id' => $approved, 'status' => 'pending', 'branch_id' => $moved['elsewhere']]);
+
+    // Updated and then cancelled: the record keeps the branch it has, though the day is at the first one again.
+    expect(attReact($w, 20, '2.0000'))->toMatchArray(['id' => $approved, 'minutes' => 20, 'branch_id' => $moved['elsewhere']]);
+    expect(attReact($w, 0, '2.0000'))->toMatchArray(['status' => 'cancelled', 'branch_id' => $moved['elsewhere']]);
+
+    // Revived: it follows the day back.
+    expect(attReact($w, 25, '2.0000'))->toMatchArray(['id' => $approved, 'status' => 'pending', 'minutes' => 25, 'branch_id' => $w['branch']]);
+});
+
 it('keeps one record per employee and date: a revive reuses the row the unique key allows (AC-65)', function () {
     $w = attOtWorld();
     attOtRecord($w, 'cancelled', ['minutes' => 0]);

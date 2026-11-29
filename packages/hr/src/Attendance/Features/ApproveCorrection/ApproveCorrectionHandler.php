@@ -160,7 +160,7 @@ final class ApproveCorrectionHandler
 
         $changes = CorrectionChanges::parse(json_decode((string) $row->changes, true));
 
-        CorrectionChanges::apply($changes, $this->punches->correctionDayShared($employeeId, $date, $branchId, $zone));
+        CorrectionChanges::apply($changes, $this->punches->correctionDayShared($employeeId, $date, $branchId, $zone, $changes));
 
         $before = $this->corrections->auditShape($row);
         $now = WallClock::formatStorage($nowMs);

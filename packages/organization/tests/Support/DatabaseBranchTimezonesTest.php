@@ -14,8 +14,9 @@ use Tests\TestCase;
 | T-041 step 4 - DatabaseBranchTimezones (plan Ruling 2, D-8, D-60)
 |--------------------------------------------------------------------------
 |
-| The published read of a branch's IANA zone. What is proved here: live
-| branches only (a soft-deleted row is absent, an inactive one is answered),
+| The published read of a branch's IANA zone. What is proved here: every
+| branch a row names (an inactive one and a soft-deleted one are answered, as
+| their punches keep the business dates that zone gave them),
 | the zone as stored (a malformed one is returned for the caller to refuse,
 | never replaced), an unknown id omitted, duplicates collapsed, the empty list
 | answering nothing, and each tenant answering its own zones.
@@ -64,7 +65,7 @@ it('answers the zone of each live branch, keyed by its id', function () {
     ]);
 });
 
-it('omits a soft-deleted branch and an unknown id, and answers an inactive branch', function () {
+it('answers a soft-deleted and an inactive branch, and omits an unknown id', function () {
     $live = branchWithZone('Asia/Colombo');
     $inactive = branchWithZone('Asia/Kolkata', false);
     $deleted = branchWithZone('Europe/London', true, '2026-11-01 00:00:00.000');
@@ -72,8 +73,7 @@ it('omits a soft-deleted branch and an unknown id, and answers an inactive branc
 
     $answer = branchTimezones()->timezonesOf([$live, $inactive, $deleted, $unknown]);
 
-    expect($answer)->toBe([$live => 'Asia/Colombo', $inactive => 'Asia/Kolkata'])
-        ->and($answer)->not->toHaveKey($deleted)
+    expect($answer)->toBe([$live => 'Asia/Colombo', $inactive => 'Asia/Kolkata', $deleted => 'Europe/London'])
         ->and($answer)->not->toHaveKey($unknown);
 });
 

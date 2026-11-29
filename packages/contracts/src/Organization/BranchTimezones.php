@@ -18,9 +18,10 @@ namespace Flexipos\Contracts\Organization;
 interface BranchTimezones
 {
     /**
-     * The timezone of each live branch among `$branchIds`, keyed by the
-     * upper-case id. A branch that does not exist or is soft-deleted is
-     * omitted; an inactive branch is answered (its zone is still its zone).
+     * The timezone of each branch among `$branchIds`, keyed by the upper-case
+     * id. A branch that does not exist is omitted; an inactive branch and a
+     * soft-deleted one are answered (its zone is still its zone, and the
+     * business dates of the punches stored there must not change meaning).
      *
      * The caller folds ids to upper case first, as with {@see BranchDirectory}.
      * The value is returned as stored, so a caller that finds it unparseable

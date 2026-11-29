@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Attendance\Payroll;
 
+use Flexipos\Contracts\Access\EmployeeStanding;
+use Flexipos\Contracts\Access\EmployeeStandings;
 use Flexipos\Contracts\Audit\AuditTrail;
 use Flexipos\Contracts\Hr\AttendanceDay;
 use Flexipos\Contracts\Hr\AttendanceLockResult;
@@ -51,8 +53,13 @@ use LogicException;
  * no-op for the days it already holds.
  *
  * **Unlock** reads the employees that carry the reference, then in one
- * transaction locks them in ascending order, clears every day carrying it and
- * writes one audit row. An unknown reference is `not_found`.
+ * transaction locks them in ascending order, clears every day of those
+ * employees carrying it and writes one audit row. A day stamped with the
+ * reference for another employee in between is left locked (a second unlock
+ * clears it). An unknown reference is `not_found`.
+ *
+ * The actor of a lock or unlock must name an employee (`validation` otherwise),
+ * checked before any lock is taken.
  *
  * The contract has no permission check of its own: the calling module
  * authorizes. Every refusal is a {@see PayrollAttendanceRefused}.
@@ -66,6 +73,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
     public function __construct(
         private readonly TenantConnection $tenant,
         private readonly EmployeeLocks $locks,
+        private readonly EmployeeStandings $standings,
         private readonly DayRows $days,
         private readonly OvertimeRows $overtime,
         private readonly CorrectionRows $corrections,
@@ -149,7 +157,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
         $ids = $this->employees($employeeIds);
         [$from, $to] = $this->range($from, $to);
         $reference = $this->reference($reference);
-        $actor = $this->employee($actorId);
+        $actor = $this->actor($actorId);
         $nowMs = AttendanceClock::millis($this->clock);
 
         // The first phase: every day of the set is as the punches say, each employee committed on their own.
@@ -204,7 +212,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
     public function unlock(string $reference, string $actorId): int
     {
         $reference = $this->reference($reference);
-        $actor = $this->employee($actorId);
+        $actor = $this->actor($actorId);
 
         $carrying = $this->days->employeesWithReferenceUnlocked($reference);
 
@@ -217,7 +225,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
         $this->tenant->get()->transaction(function () use ($carrying, $reference, $actor, &$count): void {
             $this->locks->lockEach([...$carrying, $actor]);
 
-            $rows = $this->days->byReferenceForUpdate($reference);
+            $rows = $this->days->byReferenceForUpdate($reference, $carrying);
 
             if ($rows === []) {
                 throw PayrollAttendanceRefused::because(PayrollAttendanceRefusal::NotFound, 'No day carries that reference.');
@@ -283,6 +291,25 @@ final class DatabasePayrollAttendance implements PayrollAttendance
         $clear = $needsReview + $notFinal + $pendingCorrections + $pendingOvertime + $missing === 0;
 
         return new AttendanceReadiness($needsReview, $notFinal, $pendingCorrections, $pendingOvertime, $missing, $clear && $to <= $cutoff);
+    }
+
+    /**
+     * The actor of a lock or an unlock: a well-formed id that names an employee.
+     * Judged before anything is locked, because locking a row that does not exist
+     * takes a gap lock, which Ruling 4 does not rely on and which would block
+     * every insert into that range of `employees`.
+     *
+     * @throws PayrollAttendanceRefused validation
+     */
+    private function actor(string $id): string
+    {
+        $actor = $this->employee($id);
+
+        if ($this->standings->standingOf($actor) === EmployeeStanding::Unknown) {
+            throw PayrollAttendanceRefused::because(PayrollAttendanceRefusal::Validation, 'The actor is not an employee.');
+        }
+
+        return $actor;
     }
 
     /**

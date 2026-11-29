@@ -331,3 +331,42 @@ it('writes the day the punches imply when there was no day row (AC-50)', functio
 
     expect(AttendanceSeed::connection()->table('attendance_days')->where('employee_id', $w['employee'])->where('business_date', World::DATE)->value('worked_minutes'))->toBe(480);
 });
+
+it('approves a correction for a date whose branch was soft-deleted afterwards, in the zone the branch stored (AC-48)', function () {
+    $w = World::make();
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-03-02T03:30:00Z', World::DATE);
+    $id = World::pending($w, [['op' => 'add', 'type' => 'clock_out', 'at' => '2026-03-02T11:30:00Z']]);
+
+    AttendanceSeed::connection()->table('branches')->where('id', $w['branch'])->update(['deleted_at' => AttendanceSeed::NOW]);
+
+    World::approve($id, $w['branch'], $w['approver']);
+
+    expect(AttendanceSeed::row('attendance_corrections', $id)['status'])->toBe('approved')
+        ->and(AttendanceSeed::count('attendance_record_voids'))->toBe(0)
+        ->and(AttendanceSeed::count('attendance_records'))->toBe(2);
+});
+
+it('judges the neighbouring dates again at approval: a request that was valid is refused once the next date gained a clock-in, and stays pending (AC-48)', function () {
+    $w = World::make();
+    $out = World::session($w['employee'], $w['branch'], '2026-03-02T14:30:00Z', '2026-03-02T17:30:00Z')['out'];
+
+    // At request time nothing follows the date: moving the clock-out past midnight is valid.
+    $moved = World::request(World::fields($w, ['changes' => [
+        ['op' => 'void', 'record_id' => $out],
+        ['op' => 'add', 'type' => 'clock_out', 'at' => '2026-03-03T04:30:00Z'],
+    ]]), $w['requester']);
+    // A void alone leaves the session open, which is valid while it is the last one.
+    $voided = World::request(World::fields($w, ['changes' => [['op' => 'void', 'record_id' => $out]]]), $w['requester']);
+
+    // The next date then gains a clock-in at 08:00 local, inside the moved clock-out's reach.
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-03-03T02:30:00Z', '2026-03-03');
+
+    $before = World::counts();
+
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::approve($moved->id, $w['branch'], $w['approver']));
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::approve($voided->id, $w['branch'], $w['approver']));
+
+    expect(World::counts())->toBe($before)
+        ->and(AttendanceSeed::row('attendance_corrections', $moved->id)['status'])->toBe('pending')
+        ->and(AttendanceSeed::row('attendance_corrections', $voided->id)['status'])->toBe('pending');
+});

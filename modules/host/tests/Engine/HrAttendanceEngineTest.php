@@ -507,3 +507,38 @@ it('[ENGINE] AC-43: a clock event waits on a correction approval of the same emp
         $db->drop(hrAttEngineTenantName());
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] W-1: the punch neighbour reads follow the (employee_id, punched_at) index, and the version-88 file is the one that adds it', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrAttEngineTenantName());
+
+    try {
+        $connectionName = hrAttEngineMigrate();
+        $a = DB::connection($connectionName);
+
+        // The plan the neighbour reads take, written as the gateway writes them (PunchRows::effectiveOutsideDateAtOrBeforeShared
+        // and its twin after the instant), with the instants as bindings: the index named is the one the file added.
+        $before = 'select r.* from attendance_records as r left join attendance_record_voids as v on v.record_id = r.id'
+            .' where v.record_id is null and r.employee_id = ? and r.business_date <> ? and r.punched_at <= ?'
+            .' order by r.punched_at desc limit 8';
+        $after = 'select r.* from attendance_records as r left join attendance_record_voids as v on v.record_id = r.id'
+            .' where v.record_id is null and r.employee_id = ? and r.business_date <> ? and r.punched_at >= ?'
+            .' order by r.punched_at asc limit 8';
+
+        foreach ([$before, $after] as $sql) {
+            $plan = $a->select('explain '.$sql, ['01HZZZZZZZZZZZZZZZZZZZZZZZ', '2026-03-02', '2026-03-02 03:30:00.000']);
+            $punches = array_values(array_filter($plan, static fn (object $row): bool => $row->table === 'r'));
+
+            expect($punches)->toHaveCount(1)
+                // A range on the instant under one employee reads through the index, not the whole employee's rows or the table.
+                ->and($punches[0]->key)->toBe('attendance_records_employee_id_punched_at_index');
+        }
+
+        // The files that make the index: version 88 is an index file and creates no table.
+        $row = $a->table('migrations')->where('migration', '2026_11_29_004108_add_punched_at_index_to_attendance_records_table')->first();
+
+        expect($row)->not->toBeNull();
+    } finally {
+        $db->drop(hrAttEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');

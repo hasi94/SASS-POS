@@ -45,7 +45,8 @@ use LogicException;
  *
  *   permission, shape, replay by id, employee, acting, branch and terminal,
  *   time; then inside the transaction a second replay check, the locked day,
- *   the punch limit, the sequence, the unique key.
+ *   the punch limit, the sequence, the locked day of a stale session a clock-in
+ *   would close, the unique key.
  *
  * Permission is the first statement and reads no HR table: `clock` for oneself,
  * `clock_others` for another, asked at the branch the request names (the
@@ -264,22 +265,24 @@ final class RecordClockEventHandler
             throw new LogicException('An accepted punch has no business date.');
         }
 
+        $stale = $decision->staleSessionToClose;
+
+        // The stale session's own date is checked with the candidate's, before the unique key: a request that fails both is day_locked (AC-27).
+        if ($stale !== null) {
+            $this->assertDayOpen($input->employeeId, $this->punches->dateOf($neighbours['rows'][(string) $stale->id]));
+        }
+
         if ($this->punches->byKeyShared($input->employeeId, $input->type, $punchedAt) !== null) {
             throw $this->duplicate();
         }
 
         $id = $input->id ?? strtoupper((string) Str::ulid());
-        $stale = $decision->staleSessionToClose;
-
-        if ($stale !== null) {
-            $this->assertDayOpen($input->employeeId, $this->punches->dateOf($neighbours['rows'][(string) $stale->id]));
-        }
 
         try {
             $this->punches->insert($this->row($id, $input, $branchId, $punchedAt, $date, $actorId, $nowMs));
         } catch (UniqueConstraintViolationException) {
             // The same id raced in from another request and won: answer as its replay, or refuse a different payload.
-            $winner = $input->id === null ? null : $this->punches->byIdUnlocked($input->id);
+            $winner = $input->id === null ? null : $this->punches->byIdShared($input->id);
 
             if ($winner !== null) {
                 return $this->replayOf($winner, $input);

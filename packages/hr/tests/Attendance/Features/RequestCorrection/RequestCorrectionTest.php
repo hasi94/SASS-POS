@@ -350,3 +350,99 @@ it('persists neither the correction nor its audit row when a failure arrives aft
     expect(AttendanceSeed::count('attendance_corrections'))->toBe(1)
         ->and(HrSeed::audit())->toHaveCount(1);
 });
+
+/**
+ * Seed the two Mondays and Tuesdays the neighbour cases share: the 2nd (the date corrected) holds a
+ * session 20:00 to 23:00 local, the 3rd holds one from 08:00 to 17:00 local, as ids.
+ *
+ * @param  array<string, string>  $w
+ * @return array{in: string, out: string, nextIn: string, nextOut: string}
+ */
+function attNeighbourDays(array $w, bool $nextOpen = false): array
+{
+    $punches = World::session($w['employee'], $w['branch'], '2026-03-02T14:30:00Z', '2026-03-02T17:30:00Z');
+
+    return [
+        'in' => $punches['in'],
+        'out' => $punches['out'],
+        'nextIn' => AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-03-03T02:30:00Z', '2026-03-03'),
+        'nextOut' => $nextOpen ? '' : AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_out', '2026-03-03T11:30:00Z', '2026-03-03'),
+    ];
+}
+
+it('refuses an added clock-out placed after the next date\'s clock-in, however the date alone reads (AC-48)', function () {
+    $w = World::make();
+    $p = attNeighbourDays($w, true);
+    $before = World::counts();
+
+    // The date alone would read in, out: valid. Across dates it is in, in, out, with the next date's session left open.
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request(World::fields($w, ['changes' => [
+        ['op' => 'void', 'record_id' => $p['out']],
+        ['op' => 'add', 'type' => 'clock_out', 'at' => '2026-03-03T04:30:00Z'],
+    ]]), $w['requester']));
+
+    expect(World::counts())->toBe($before);
+});
+
+it('refuses a void of a past date\'s clock-out that would leave an open session behind later sessions (AC-48)', function () {
+    $w = World::make();
+    $p = attNeighbourDays($w);
+    $before = World::counts();
+
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request(World::fields($w, ['changes' => [['op' => 'void', 'record_id' => $p['out']]]]), $w['requester']));
+
+    expect(World::counts())->toBe($before);
+});
+
+it('accepts a void of a clock-out that leaves the last session open when nothing follows the date (AC-48)', function () {
+    $w = World::make();
+    $alone = World::session($w['employee'], $w['branch'], '2026-03-02T14:30:00Z', '2026-03-02T17:30:00Z');
+
+    World::request(World::fields($w, ['changes' => [['op' => 'void', 'record_id' => $alone['out']]]]), $w['requester']);
+
+    expect(AttendanceSeed::count('attendance_corrections'))->toBe(1);
+});
+
+it('accepts an added clock-out one millisecond before the next date\'s clock-in and refuses one at that instant (AC-48)', function () {
+    $w = World::make();
+    $p = attNeighbourDays($w);
+
+    $at = static fn (string $instant): array => World::fields($w, ['changes' => [
+        ['op' => 'void', 'record_id' => $p['out']],
+        ['op' => 'add', 'type' => 'clock_out', 'at' => $instant],
+    ]]);
+
+    // Tie order counts: a clock-out at the clock-in's instant sorts after it.
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request($at('2026-03-03T02:30:00.000Z'), $w['requester']));
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request($at('2026-03-03T02:30:00.001Z'), $w['requester']));
+
+    expect(AttendanceSeed::count('attendance_corrections'))->toBe(0);
+
+    World::request($at('2026-03-03T02:29:59.999Z'), $w['requester']);
+
+    expect(AttendanceSeed::count('attendance_corrections'))->toBe(1);
+});
+
+it('refuses an added clock-in placed before the previous night session\'s clock-out, and accepts one after it (AC-48)', function () {
+    $w = World::make();
+    // The night session of the 1st: in 20:00 local, out 02:00 local on the 2nd (20:30Z on the 1st); the 2nd holds 09:00 to 17:00.
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-03-01T14:30:00Z', '2026-03-01');
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_out', '2026-03-01T20:30:00Z', '2026-03-01');
+    World::session($w['employee'], $w['branch']);
+
+    $adds = static fn (string $in, string $out): array => World::fields($w, ['changes' => [
+        ['op' => 'add', 'type' => 'clock_in', 'at' => $in],
+        ['op' => 'add', 'type' => 'clock_out', 'at' => $out],
+    ]]);
+
+    // 01:00 local on the 2nd is before the night session ended at 02:00; the date alone reads in, out, in, out.
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request($adds('2026-03-01T19:30:00Z', '2026-03-01T19:45:00Z'), $w['requester']));
+    // Ending exactly at the night session's clock-out is still not strictly after it.
+    HrRefusals::expect(HrRefusal::SequenceInvalid, fn () => World::request($adds('2026-03-01T20:00:00Z', '2026-03-01T20:30:00Z'), $w['requester']));
+
+    expect(AttendanceSeed::count('attendance_corrections'))->toBe(0);
+
+    World::request($adds('2026-03-01T20:30:00.001Z', '2026-03-01T21:00:00Z'), $w['requester']);
+
+    expect(AttendanceSeed::count('attendance_corrections'))->toBe(1);
+});

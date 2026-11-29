@@ -49,13 +49,17 @@ final class CreateShiftHandler
      */
     public function handle(CreateShift $command): CreateShiftResult
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
+
+        $now = $this->clock->timestamp();
 
         $draft = ShiftRules::forCreate($command->fields);
 
         $id = strtoupper((string) Str::ulid());
 
-        $this->tenant->get()->transaction(function () use ($command, $draft, $id): void {
+        $this->tenant->get()->transaction(function () use ($actorId, $draft, $id, $now): void {
             if ($draft->branchId !== null) {
                 $this->branches->assertLive($draft->branchId);
             }
@@ -63,8 +67,6 @@ final class CreateShiftHandler
             if ($this->rows->byCodeSharedLock($draft->code) !== null) {
                 throw $this->codeInUse();
             }
-
-            $now = $this->clock->timestamp();
 
             try {
                 $this->rows->insert([
@@ -93,7 +95,7 @@ final class CreateShiftHandler
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_SHIFT,
                 $id,

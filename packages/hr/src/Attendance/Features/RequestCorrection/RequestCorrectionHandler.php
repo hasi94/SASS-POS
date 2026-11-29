@@ -131,7 +131,7 @@ final class RequestCorrectionHandler
                 throw HrRefused::because(HrRefusal::DayLocked, 'The business date is locked.', 'business_date');
             }
 
-            CorrectionChanges::apply($changes, $this->punches->correctionDayShared($employeeId, $date, $branchId, $zone));
+            CorrectionChanges::apply($changes, $this->punches->correctionDayShared($employeeId, $date, $branchId, $zone, $changes));
 
             $this->corrections->insert([
                 'id' => $id,

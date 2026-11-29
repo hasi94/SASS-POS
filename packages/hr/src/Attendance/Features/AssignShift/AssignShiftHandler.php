@@ -57,13 +57,17 @@ final class AssignShiftHandler
      */
     public function handle(AssignShift $command): AssignShiftResult
     {
-        $this->authorize->require($command->actorId, self::PERMISSION);
+        $actorId = $command->actorId === null ? null : strtoupper($command->actorId);
+
+        $this->authorize->require($actorId, self::PERMISSION);
+
+        $now = $this->clock->timestamp();
 
         $draft = AssignmentRules::forCreate($command->fields);
 
         $id = strtoupper((string) Str::ulid());
 
-        $this->tenant->get()->transaction(function () use ($command, $draft, $id): void {
+        $this->tenant->get()->transaction(function () use ($actorId, $draft, $id, $now): void {
             if ($this->employees->lockStandingOf($draft->employeeId) === EmployeeStanding::Unknown) {
                 throw Refusals::notFound('employee', 'employee_id');
             }
@@ -88,8 +92,6 @@ final class AssignShiftHandler
 
             AssignmentRules::assertNoOverlap($draft->span(), $existing);
 
-            $now = $this->clock->timestamp();
-
             $this->rows->insert([
                 'id' => $id,
                 'employee_id' => $draft->employeeId,
@@ -106,7 +108,7 @@ final class AssignShiftHandler
 
             $this->audit->record(
                 AttendanceAuditActions::MODULE,
-                $command->actorId,
+                $actorId,
                 self::ACTION,
                 AttendanceAuditActions::SUBJECT_ASSIGNMENT,
                 $id,

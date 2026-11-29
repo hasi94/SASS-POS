@@ -6,7 +6,9 @@ namespace Flexipos\Hr\Tests\Attendance\Features\RecordClockEvent;
 
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
+use Flexipos\Hr\Attendance\Rows\PunchRows;
 use Flexipos\Hr\Exceptions\HrRefusal;
+use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceClockWorld as World;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
 use Flexipos\Hr\Tests\Support\HrSeed;
@@ -262,6 +264,59 @@ it('answers the second send for another employee under one id as a conflict, nev
 
     expect(World::punches())->toHaveCount(1)
         ->and(HrSeed::audit())->toBe([]);
+});
+
+it('re-reads the winner of a raced id under a shared lock, never with the plain read (AC-37, Ruling 7, Ruling 4)', function () {
+    $w = World::make();
+    $id = attNewId();
+    $colleague = AttendanceSeed::employee('colleague');
+    // The other request's row, committed after this one's two lookups missed it.
+    AttendanceSeed::punch($colleague, $w['branch'], 'clock_in', '2026-03-02T03:00:00Z', '2026-03-02', ['id' => $id]);
+
+    $rows = new class(app(TenantConnection::class)) extends PunchRows
+    {
+        /** @var list<string> */
+        public array $calls = [];
+
+        private bool $plainMissed = false;
+
+        private bool $lockedMissed = false;
+
+        public function byIdUnlocked(string $id): ?object
+        {
+            $this->calls[] = 'byIdUnlocked';
+
+            if (! $this->plainMissed) {
+                $this->plainMissed = true;
+
+                return null;
+            }
+
+            return parent::byIdUnlocked($id);
+        }
+
+        public function byIdShared(string $id): ?object
+        {
+            $this->calls[] = 'byIdShared';
+
+            if (! $this->lockedMissed) {
+                $this->lockedMissed = true;
+
+                return null;
+            }
+
+            return parent::byIdShared($id);
+        }
+    };
+
+    app()->instance(PunchRows::class, $rows);
+
+    // The id names another employee's punch: the insert is refused by the primary key, and the winner is what answers.
+    World::refused(HrRefusal::ReplayConflict, fn () => World::self($w, 'clock_in', ['id' => $id]));
+
+    // The pre-transaction lookup, the in-transaction re-check, and the fallback: the fallback is a locking read.
+    expect($rows->calls)->toBe(['byIdUnlocked', 'byIdShared', 'byIdShared'])
+        ->and(World::punches($w['worker']))->toBe([]);
 });
 
 it('accepts the 49th and 50th punch of a business date and refuses the 51st, voided ones counted (AC-38)', function () {

@@ -117,6 +117,11 @@ final class OvertimeReactor
             $changes['rate_multiplier'] = $reaction->multiplier;
         }
 
+        // A record that starts over (reopened, or revived from cancelled) belongs to the branch the day is at now.
+        if (($reaction->kind === ReactionKind::Reopen || $reaction->kind === ReactionKind::Revive) && $branchId !== null) {
+            $changes['branch_id'] = $branchId;
+        }
+
         if ($reaction->clearDecision) {
             $changes += ['approved_by' => null, 'approved_at' => null, 'rejected_by' => null, 'rejected_at' => null, 'decision_note' => null];
         }

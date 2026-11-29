@@ -339,11 +339,27 @@ it('fails closed on a branch whose zone is not an identifier: no row is written 
 
 it('fails closed on a branch the directory does not know (AC-34)', function () {
     $w = attDayWorld();
+    // No row names this branch any more: the stand-in's keys are switched off just long enough to remove it.
     $gone = AttendanceSeed::branch();
     AttendanceSeed::punch($w['employee'], $gone, 'clock_in', '2026-03-02T03:30:00Z', '2026-03-02');
-    AttendanceSeed::connection()->table('branches')->where('id', $gone)->update(['deleted_at' => AttendanceSeed::NOW]);
+    AttendanceSeed::connection()->statement('pragma foreign_keys = off');
+    AttendanceSeed::connection()->table('branches')->where('id', $gone)->delete();
+    AttendanceSeed::connection()->statement('pragma foreign_keys = on');
 
-    expect(fn () => attRecalc($w['employee'], '2026-03-02', '2026-03-03T00:00:00Z'))->toThrow(LogicException::class);
+    expect(fn () => attRecalc($w['employee'], '2026-03-02', '2026-03-03T00:00:00Z'))->toThrow(LogicException::class)
+        ->and(AttendanceSeed::count('attendance_days'))->toBe(0);
+});
+
+it('still recomputes a day whose branch was soft-deleted afterwards, in the zone the branch stored: history does not change meaning (AC-34)', function () {
+    $w = attDayWorld();
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-03-02T03:30:00Z', '2026-03-02');
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_out', '2026-03-02T11:30:00Z', '2026-03-02');
+    AttendanceSeed::connection()->table('branches')->where('id', $w['branch'])->update(['deleted_at' => AttendanceSeed::NOW]);
+
+    expect(attRecalc($w['employee'], '2026-03-02', '2026-03-03T00:00:00Z'))->toBe(DayOutcome::Written)
+        ->and(attDayOf($w['employee'], '2026-03-02'))->toMatchArray(['worked_minutes' => 480, 'status' => 'present']);
+
+    // Control: a branch no row names still fails closed (the test above), so the fix did not open that door.
 });
 
 it('reads the settings and the zone of a branch once per operation, not once per day (Ruling 6)', function () {

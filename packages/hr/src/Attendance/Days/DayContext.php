@@ -19,9 +19,10 @@ use LogicException;
  * or across tenants (T-014 Ruling 15: two tenants share a worker), so there is
  * no static and no property of a long-lived service here.
  *
- * A branch's zone that is unknown to the directory (a branch that is soft
- * deleted, or one no row names) is a {@see LogicException}: attendance fails
- * closed rather than guess a zone, because a guess would move business dates.
+ * A branch's zone that is unknown to the directory (no row names the branch)
+ * or invalid is a {@see LogicException}: attendance fails closed rather than
+ * guess a zone, because a guess would move business dates. A soft-deleted
+ * branch still answers its stored zone: history does not change meaning.
  */
 final class DayContext
 {

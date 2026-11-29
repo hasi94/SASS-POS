@@ -6,6 +6,8 @@ namespace Flexipos\Hr\Tests\Attendance\Rows;
 
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Hr\Attendance\Rows\PunchRows;
+use Flexipos\Hr\Attendance\Rules\CorrectionChanges;
+use Flexipos\Hr\Attendance\Rules\CorrectionDay;
 use Flexipos\Hr\Attendance\Rules\Punch;
 use Flexipos\Hr\Attendance\Support\PunchSource;
 use Flexipos\Hr\Attendance\Support\PunchType;
@@ -232,14 +234,70 @@ it('issues a locking read for every write-path read (Ruling 4)', function () {
             $rows->effectiveAtOrBeforeShared($employee, $at);
             $rows->effectiveAtOrAfterShared($employee, $at);
             $rows->latestEffectiveClockInAtOrBeforeShared($employee, $at);
+            $rows->effectiveOutsideDateAtOrBeforeShared($employee, '2026-03-03', $at);
+            $rows->effectiveOutsideDateAtOrAfterShared($employee, '2026-03-03', $at);
         });
     });
 
     $reads = AttendanceLockProbe::inTransaction($log);
 
-    expect($reads)->toHaveCount(7);
+    expect($reads)->toHaveCount(9);
 
     foreach ($reads as $sql) {
         expect($sql)->toContain(LockMarkingGrammar::SHARED);
     }
+});
+
+it('reads the effective punches of other business dates beside an instant, whatever their date says, and none of the date itself (AC-48)', function () {
+    $employee = AttendanceSeed::employee('worker');
+    $branch = AttendanceSeed::branch();
+    // The night session of the 1st ends on the 2nd's calendar day; the date itself holds a session; the 3rd has a clock-in.
+    AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-01T14:30:00Z', '2026-03-01');
+    $nightOut = AttendanceSeed::punch($employee, $branch, 'clock_out', '2026-03-01T20:30:00Z', '2026-03-01');
+    AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-02T03:30:00Z', '2026-03-02');
+    AttendanceSeed::punch($employee, $branch, 'clock_out', '2026-03-02T11:30:00Z', '2026-03-02');
+    $next = AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-03T02:30:00Z', '2026-03-03');
+    $voidedLater = AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-02T22:00:00Z', '2026-03-03');
+    AttendanceSeed::void($voidedLater, AttendanceSeed::correction($employee, $branch, $employee, '2026-03-03'), $employee);
+    // Another employee's punch beside the instant is never read.
+    AttendanceSeed::punch(AttendanceSeed::employee('other'), $branch, 'clock_in', '2026-03-02T03:00:00Z', '2026-03-02');
+
+    [$before, $after] = AttendanceSeed::connection()->transaction(fn (): array => [
+        attPunchRows()->effectiveOutsideDateAtOrBeforeShared($employee, '2026-03-02', AttendanceSeed::ms('2026-03-02T03:30:00Z')),
+        attPunchRows()->effectiveOutsideDateAtOrAfterShared($employee, '2026-03-02', AttendanceSeed::ms('2026-03-02T03:30:00Z')),
+    ]);
+
+    // Latest first before the instant, earliest first after it; the date's own punches and the voided one are in neither.
+    expect(array_map(static fn (object $row): string => (string) $row->id, $before)[0])->toBe($nightOut)
+        ->and(attPunchTypes($before))->toBe(['clock_out', 'clock_in'])
+        ->and(array_map(static fn (object $row): string => (string) $row->id, $after))->toBe([$next]);
+});
+
+it('reads a date\'s neighbours beside the first punch the changes would leave, and none when nothing would remain (AC-48)', function () {
+    $employee = AttendanceSeed::employee('worker');
+    $branch = AttendanceSeed::branch();
+    AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-01T14:30:00Z', '2026-03-01');
+    AttendanceSeed::punch($employee, $branch, 'clock_out', '2026-03-01T20:30:00Z', '2026-03-01');
+    $in = AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-02T03:30:00Z', '2026-03-02');
+    AttendanceSeed::punch($employee, $branch, 'clock_in', '2026-03-03T02:30:00Z', '2026-03-03');
+
+    $changes = static fn (array $items): array => CorrectionChanges::parse($items);
+    $day = static fn (array $items): CorrectionDay => attPunchRows()->correctionDayShared($employee, '2026-03-02', $branch, 'Asia/Colombo', $changes($items));
+    $neighbourTypes = static fn (CorrectionDay $read): array => array_map(static fn (Punch $punch): string => $punch->type->value.'@'.$punch->at, $read->neighbours);
+
+    // Unchanged first punch: the 1st's session before, the 3rd's clock-in after.
+    $kept = AttendanceSeed::connection()->transaction(fn (): CorrectionDay => $day([['op' => 'add', 'type' => 'clock_out', 'at' => '2026-03-02T11:30:00Z']]));
+
+    expect($neighbourTypes($kept))->toContain('clock_out@'.AttendanceSeed::ms('2026-03-01T20:30:00Z'), 'clock_in@'.AttendanceSeed::ms('2026-03-03T02:30:00Z'));
+
+    // Voiding the date's only punch leaves nothing to put the neighbours beside.
+    $empty = AttendanceSeed::connection()->transaction(fn (): CorrectionDay => $day([['op' => 'void', 'record_id' => $in]]));
+
+    expect($empty->neighbours)->toBe([])
+        ->and(count($empty->effective))->toBe(1);
+
+    // An add earlier than the date's first punch moves the instant the neighbours are read beside.
+    $earlier = AttendanceSeed::connection()->transaction(fn (): CorrectionDay => $day([['op' => 'add', 'type' => 'clock_in', 'at' => '2026-03-01T19:30:00Z']]));
+
+    expect($neighbourTypes($earlier))->toContain('clock_in@'.AttendanceSeed::ms('2026-03-01T14:30:00Z'), 'clock_out@'.AttendanceSeed::ms('2026-03-01T20:30:00Z'));
 });

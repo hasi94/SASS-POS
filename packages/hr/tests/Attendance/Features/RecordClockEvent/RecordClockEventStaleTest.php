@@ -196,6 +196,26 @@ it('refuses the clock-in when the stale session\'s own day is locked, and writes
     expect(World::punches())->toHaveCount(1);
 });
 
+it('refuses a clock-in that is both a duplicate and over a stale session whose own day is locked as day_locked, the locked check coming first (AC-27, AC-39)', function () {
+    $w = attStaleWorld();
+    World::at('2026-03-02T00:01:00Z');
+
+    // A voided clock-in at the very instant the new one would take still holds the unique key.
+    $voided = AttendanceSeed::punch($w['worker'], $w['branch'], 'clock_in', '2026-03-02T00:01:00Z', '2026-03-02');
+    AttendanceSeed::void($voided, AttendanceSeed::correction($w['worker'], $w['branch'], $w['manager'], '2026-03-02'), $w['manager']);
+
+    // Control: with the stale session's day open, the duplicate is what is refused.
+    World::refused(HrRefusal::DuplicatePunch, fn () => World::self($w, 'clock_in'));
+
+    AttendanceSeed::connection()->table('attendance_days')->where('employee_id', $w['worker'])->where('business_date', '2026-03-01')->update(['is_locked' => true, 'locked_ref' => 'PAY-1', 'locked_at' => AttendanceSeed::NOW]);
+
+    $before = count(World::punches());
+
+    World::refused(HrRefusal::DayLocked, fn () => World::self($w, 'clock_in'));
+
+    expect(World::punches())->toHaveCount($before);
+});
+
 it('moves the staleness limit with the setting (AC-36, AC-13)', function () {
     $w = attStaleWorld();
     AttendanceSeed::setting('company', null, AttendanceSettings::MAX_SESSION_HOURS, 2);

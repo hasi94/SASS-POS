@@ -13,7 +13,9 @@ use Flexipos\Hr\Attendance\Features\RequestCorrection\RequestCorrection;
 use Flexipos\Hr\Attendance\Features\RequestCorrection\RequestCorrectionHandler;
 use Flexipos\Hr\Attendance\Payroll\DatabasePayrollAttendance;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
+use Flexipos\Hr\Attendance\Rows\DayRows;
 use Flexipos\Hr\Exceptions\HrRefusal;
+use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceDayWorld as World;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceLockProbe;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
@@ -21,6 +23,7 @@ use Flexipos\Hr\Tests\Attendance\Support\LockMarkingGrammar;
 use Flexipos\Hr\Tests\Support\HrFailingAudit;
 use Flexipos\Hr\Tests\Support\HrRefusals;
 use Flexipos\Hr\Tests\Support\HrSeed;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Assert;
 use Tests\TestCase;
 
@@ -307,6 +310,17 @@ it('treats the same reference as a no-op with no audit row, and a different one 
     expect(array_values(array_unique(array_column(World::days($employee), 'locked_ref'))))->toBe(['PAY-1']);
 });
 
+it('locks a range whose branch was soft-deleted afterwards: the stored zone still answers (AC-69)', function () {
+    $w = World::make();
+    $employee = attPayrollWeek($w, 'closed-branch');
+
+    AttendanceSeed::connection()->table('branches')->where('id', $w['branch'])->update(['deleted_at' => AttendanceSeed::NOW]);
+
+    // The lock's first phase rebuilds the days, which reads the zone of the branch the punches were made at.
+    expect(attPayroll()->lock([$employee], '2026-03-02', '2026-03-06', 'PAY-GONE', $w['manager'])->locked)->toBe(5)
+        ->and(array_values(array_unique(array_column(World::days($employee), 'locked_ref'))))->toBe(['PAY-GONE']);
+});
+
 it('locks the days of a soft-deleted employee: a leaver\'s last period is payable (AC-69, D-57)', function () {
     $w = World::make();
     $employee = attPayrollWeek($w, 'leaver');
@@ -345,6 +359,78 @@ it('unlocks every day carrying the reference, with one audit row, and refuses an
 
     attPayrollRefused(PayrollAttendanceRefusal::NotFound, fn () => attPayroll()->unlock('PAY-1', $w['manager']));
     attPayrollRefused(PayrollAttendanceRefusal::NotFound, fn () => attPayroll()->unlock('NEVER', $w['manager']));
+});
+
+it('clears only the days of the employees its discovery read found: a lock committed for another employee in between stays locked until a second unlock (AC-70, Ruling 4)', function () {
+    $w = World::make();
+    $first = attPayrollWeek($w, 'first');
+    $late = attPayrollWeek($w, 'late');
+
+    World::rebuild('2026-03-02', '2026-03-06', $w['rebuilder'], ['employee_id' => $late]);
+    attPayroll()->lock([$first], '2026-03-02', '2026-03-06', 'PAY-1', $w['manager']);
+
+    // A DayRows whose discovery read is followed by another payroll run locking the late employee's days under the same
+    // reference: committed after the unlock found its employees and before the unlock's transaction opens.
+    $rows = new class(app(TenantConnection::class), $late) extends DayRows
+    {
+        public function __construct(TenantConnection $tenant, private readonly string $late)
+        {
+            parent::__construct($tenant);
+        }
+
+        public function employeesWithReferenceUnlocked(string $reference): array
+        {
+            $found = parent::employeesWithReferenceUnlocked($reference);
+
+            AttendanceSeed::connection()->table('attendance_days')->where('employee_id', $this->late)->update(['is_locked' => true, 'locked_ref' => $reference, 'locked_at' => AttendanceSeed::NOW]);
+
+            return $found;
+        }
+    };
+
+    app()->instance(DayRows::class, $rows);
+    app()->forgetInstance(PayrollAttendance::class);
+
+    expect(attPayroll()->unlock('PAY-1', $w['manager']))->toBe(5);
+
+    $unlocked = array_values(array_filter(HrSeed::audit(), static fn (array $r): bool => $r['action'] === 'attendance_days_unlocked'));
+
+    // Only the first employee's days cleared, the audit row counts one employee, and the late employee's days kept their lock.
+    expect(array_values(array_unique(array_column(World::days($first), 'is_locked'))))->toBe([0])
+        ->and(array_values(array_unique(array_column(World::days($late), 'locked_ref'))))->toBe(['PAY-1'])
+        ->and($unlocked)->toHaveCount(1)
+        ->and(json_decode((string) $unlocked[0]['after'], true))->toBe(['reference' => 'PAY-1', 'employee_count' => 1, 'days_unlocked' => 5]);
+
+    // A second unlock, with the plain gateway, finds the late employee and clears the rest.
+    app()->forgetInstance(DayRows::class);
+    app()->forgetInstance(PayrollAttendance::class);
+
+    expect(attPayroll()->unlock('PAY-1', $w['manager']))->toBe(5)
+        ->and(array_values(array_unique(array_column(World::days($late), 'is_locked'))))->toBe([0]);
+});
+
+it('refuses an actor that names no employee before any row is locked, on a lock and on an unlock (Ruling 4)', function () {
+    $w = World::make();
+    $employee = attPayrollWeek($w, 'worker');
+    attPayroll()->lock([$employee], '2026-03-02', '2026-03-06', 'PAY-1', $w['manager']);
+
+    $audits = AttendanceSeed::count('audit_logs');
+    $ghost = strtoupper((string) Str::ulid());
+
+    // Locking a row that does not exist takes a gap lock, which the lock order does not rely on: refuse first.
+    $log = AttendanceLockProbe::during(function () use ($employee, $ghost): void {
+        attPayrollRefused(PayrollAttendanceRefusal::Validation, fn () => attPayroll()->lock([$employee], '2026-03-02', '2026-03-06', 'PAY-2', $ghost));
+        attPayrollRefused(PayrollAttendanceRefusal::Validation, fn () => attPayroll()->unlock('PAY-1', $ghost));
+    });
+
+    $locking = array_values(array_filter($log, static fn (string $sql): bool => str_contains($sql, LockMarkingGrammar::FOR_UPDATE) || str_contains($sql, LockMarkingGrammar::SHARED)));
+
+    expect($locking)->toBe([])
+        ->and(AttendanceSeed::count('audit_logs'))->toBe($audits)
+        ->and(array_values(array_unique(array_column(World::days($employee), 'locked_ref'))))->toBe(['PAY-1']);
+
+    // Control: the same calls by an employee go through.
+    expect(attPayroll()->unlock('PAY-1', $w['manager']))->toBe(5);
 });
 
 it('makes a locked day refuse a correction and be skipped by the rebuild, and lets them through after the unlock (AC-70)', function () {

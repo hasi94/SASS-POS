@@ -19,7 +19,7 @@ uses(TestCase::class);
 | a hand-edited row or a migration added without a republish is reported by
 | name.
 |
-| The versions 81 to 87 are this branch's: the tree's sorted file order
+| The versions 81 to 88 are this branch's: the tree's sorted file order
 | defines them, and the second branch to merge regenerates the catalogue.
 */
 
@@ -59,7 +59,7 @@ function attCatalogueAttendanceRows(): array
     ));
 }
 
-it('holds the seven attendance migrations as consecutive expand rows that are not destructive (AC-3)', function () {
+it('holds the seven attendance migrations and the index file after them as consecutive expand rows that are not destructive (AC-3)', function () {
     $rows = attCatalogueAttendanceRows();
 
     expect(array_column($rows, 'migration'))->toBe([
@@ -70,10 +70,11 @@ it('holds the seven attendance migrations as consecutive expand rows that are no
         '2026_11_29_004105_create_attendance_record_voids_table',
         '2026_11_29_004106_create_attendance_days_table',
         '2026_11_29_004107_create_overtime_records_table',
-    ])->and(array_column($rows, 'phase'))->toBe(array_fill(0, 7, 'expand'))
-        ->and(array_column($rows, 'is_destructive'))->toBe(array_fill(0, 7, false))
-        ->and(array_column($rows, 'requires_offline'))->toBe(array_fill(0, 7, false))
-        ->and(array_column($rows, 'version'))->toBe([81, 82, 83, 84, 85, 86, 87]);
+        '2026_11_29_004108_add_punched_at_index_to_attendance_records_table',
+    ])->and(array_column($rows, 'phase'))->toBe(array_fill(0, 8, 'expand'))
+        ->and(array_column($rows, 'is_destructive'))->toBe(array_fill(0, 8, false))
+        ->and(array_column($rows, 'requires_offline'))->toBe(array_fill(0, 8, false))
+        ->and(array_column($rows, 'version'))->toBe([81, 82, 83, 84, 85, 86, 87, 88]);
 });
 
 it('keeps the attendance rows on top, with versions increasing by one from one (AC-3)', function () {
@@ -81,8 +82,8 @@ it('keeps the attendance rows on top, with versions increasing by one from one (
     $versions = array_column($rows, 'version');
 
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_29_004107_create_overtime_records_table')
-        ->and(end($rows)['version'])->toBe(87);
+        ->and(end($rows)['migration'])->toBe('2026_11_29_004108_add_punched_at_index_to_attendance_records_table')
+        ->and(end($rows)['version'])->toBe(88);
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-3)', function () {
@@ -93,7 +94,7 @@ it('records every migration, the earlier ones included, with the checksum of its
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $rows = attCatalogueRows();
 
-    expect($rows)->toHaveCount(87);
+    expect($rows)->toHaveCount(88);
 
     foreach ($rows as $row) {
         $source = (string) file_get_contents($directory.'/'.$row['migration'].'.php');
@@ -110,5 +111,5 @@ it('ships an example environment file whose required schema version equals the c
 
     $rows = attCatalogueRows();
 
-    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(87);
+    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(88);
 });
