@@ -182,3 +182,45 @@ Written, tagged `[ENGINE]`, skipped or held; none run; none claimed passed:
 ## History
 
 Run 1: FAIL (BUG-1, AC-73 on a failing database write).
+Run 2: FAIL -> PASS for BUG-1 (targeted runs only, no second full Pest gate; see Round 2).
+
+## Round 2 (BUG-1 fix, commit a3bacf9, diff `628d0b6..HEAD`)
+
+### Verdict: PASS for BUG-1. No new defect. Not a full-gate verdict (see NOT VERIFIED).
+
+The fix: `FinancialAccountWriter::insert()` and `update()` catch the query exception and throw `FinancialAccountWriteFailed` (operation, SQLSTATE, driver code, no SQL, no bindings, no previous); a duplicate key becomes a `UniqueConstraintViolationException` with the statement withheld and empty bindings; a concurrency failure stays recognisable to the framework's detector so the one retry survives.
+
+### Probed (new file `packages/finance/tests/Qa/QaCashSecretOnFailureDeepTest.php`, 5 tests, all green)
+- My two round-1 BUG-1 cases (`QaCashSecretOnFailureTest`) pass unchanged.
+- For a failing insert and a failing update of bank details, with sentinels longer than 15 characters (a trace prints the first 15 of a string argument) carrying a slash and a quote: message, `__toString()`, `getTraceAsString()`, code, `errorInfo`, every link of the previous chain (none exists), the line the application's exception handler reports to the log (captured through `MessageLogged`, with the exception object expanded), and the handler's rendered JSON page with `app.debug` off and on. All clean.
+- A failing write inside a create that carries bank details and an opening balance: the journal write fails (the account row is rolled back, count unchanged) and the audit write fails. Same scan, clean. The audit write of an update that changed bank details failing: clean.
+- Retry kept: a trigger raising a deadlock phrase, a lock wait phrase and "database is locked" makes the transaction start twice; an ordinary failure starts it once. All secret-free.
+- Duplicate key: the writer raises a `UniqueConstraintViolationException`, `getBindings()` is `[]`, chain and message clean; through the handler, a rival row winning the index after the checks still gives `code_in_use`.
+- Not probed: the raw `getTrace()` argument arrays. They hold the request objects (the command body, the row) whenever `zend.exception_ignore_args` is off, which it is on this CLI, as for every exception in the application; the objects are circular and could not be dumped. Laravel's own report and render strip arguments (the log and page scans above are clean). A custom dumper that prints arguments would still show a bank detail.
+
+### Mutants of the fix (served from copies; control green with `served=yes`; `git status` shows no production change)
+Each run against the developers' `FinancialAccountWriterFailureTest` alone (dev), against that plus my two files (all), and against my two files alone (qa).
+
+| Mutant | dev | qa only |
+|--------|-----|---------|
+| X1 catch removed from `insert` | killed (8) | killed (4) |
+| X2 catch removed from `update` | killed (2) | killed (2) |
+| X3a driver text (with SQL) appended to the message | killed (10) | killed (5) |
+| X3b previous exception chained on the unique branch | killed (2) | killed (1) |
+| X3c unique branch keeps the SQL and bindings | killed (2) | killed (1) |
+| X4a concurrency phrase dropped, so retry is lost | killed (2) | killed (1) |
+| X4b SQLSTATE no longer kept as the exception code | killed (5) | **survived** (my tests drive a phrase, not a 40001) |
+| X4c SQLSTATE not read at all | killed (1) | **survived** (same) |
+| X5 unique branch skipped | killed (4) | killed (1) |
+| X6 `update` foreign-column guard (pre-existing, outside the fix) | survived the writer tests | survived |
+
+X4b and X4c are the developers' to kill and they do; my file does not claim them. X6 is not part of the fix and was not run against the whole suite.
+
+### Counts
+- Whole `packages/finance/tests`: 589 passed (973 of them DB-backed "warnings", which are passes), 0 failed, 9649 assertions, 230.93 s. The two round-1 red tests are now green.
+- Host `QaFinanceSourceRulesTest`, `QaCashSourceRulesTest`, `QaJournalSourceRulesTest`, `ToolchainGroupCoverageTest`: green. `QaVocabularyRenameSweepTest`: the hit list is exactly the 2 baseline hits (`.claude/agent-memory/developer/project_t026_create_owner_verify_activate.md:43`, `frontend/package-lock.json:2371`), nothing else.
+- `composer lint`: `{"tool":"pint","result":"passed"}`. PHPStan after `clear-result-cache`: `[OK] No errors`. Deptrac: Violations 0, Skipped 0, Errors 0, Warnings 0, Allowed 2519.
+
+### NOT VERIFIED
+- No second full Pest run was made. The BUG-1 fix, and the review fix round it follows, were verified by the targeted runs above only; the nine env-only child-Pest cases and the full-suite count of round 1 (12 failed, of which 2 were BUG-1) were not re-measured. Expected now: 10 failed (the nine and the sweep baseline), unproven.
+- Every `[ENGINE]` item of round 1 stays NOT VERIFIED: a real deadlock or lock-wait exception from MySQL or MariaDB was never produced (the failures here are injected on SQLite, with the SQLSTATE and phrase the framework's detector reads, plus the developers' hand-built 40001 and lock-wait exceptions).
