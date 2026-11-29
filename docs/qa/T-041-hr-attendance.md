@@ -179,3 +179,36 @@ Covered, each with a positive control: replay (same id and payload, different pa
 - Upgrade-time sync of the permission and settings registries for existing tenants (out of scope, D-42).
 
 Run 1: FAIL (BUG-1 minor, BUG-2 major for the gate).
+
+---
+
+# Round 2 (tip `c3716f0`: BUG-1 and BUG-2 fixes; diff `c698b52..HEAD`)
+
+## Verdict: PASS for BUG-1 and BUG-2; the round is targeted only, so the full gate is NOT VERIFIED
+
+Both fixes hold. No new defect. No production file touched by qa (`git status` shows no change under `packages/*/src`, `modules/*/app` or `modules/host/database` after every mutant and at the end).
+
+## What was re-tested
+- BUG-2: host `QaAssertionShapeGuardTest` passes (the developer test now asserts one table per negated assertion).
+- BUG-1: `HrAttendanceQaStaleCloseTest` ("lets the employee clock in again after a correction voided the system close and added nothing") now passes, as do the developer's seven `RecordClockEventVoidedCloseTest` cases.
+- The gap the developer left, a system close written at an offset instant, probed in the new `packages/hr/tests/Qa/HrAttendanceQaVoidedCloseTest.php` (6 tests, all pass). Scenario: a session began at 2026-03-01T18:29:59.999Z, one voided system close (or two) holds the clock-out key, the clock-in at 2026-03-02T11:00Z closes it at the first free millisecond.
+  - Close: written at 18:30:00.000, `system`, note, day of the 1st: zero worked minutes, `absent`, flagged for review; the next date's day is not flagged.
+  - (a) A correction of that date: a break after the kept close is `sequence_invalid`; voiding the close and adding nothing is `sequence_invalid` (open session ahead of the next date's clock-in); adding a clock-out at the voided instant or at the close's instant is `duplicate_punch`; a clock-out past the next date's clock-in is `sequence_invalid`. Void the close, add a break and the true clock-out: approved, 420 worked, 30 break, review flag off.
+  - (b) A correction of the next date still sees the offset close as its earlier neighbour: an added clock-in at the close's own instant (18:30:00.000Z) is `sequence_invalid` (a clock-in sorts before a clock-out, so the old session would still be open), at 18:29:59.999Z it is refused as not on the date, at 18:30:00.001Z it is accepted and again at approval; the old day is untouched.
+  - (c) Day figures, readiness (`needsReview` 1), payroll days (`final`, `needsReview`, 0 worked) and the lock (`not_ready`, nothing locked); after a correction voids the close and adds the true clock-out the lock succeeds with 450 worked minutes.
+  - (d) Status says `in` since the new clock-in, the open-session list shows only the new session, the punch list shows clock-in, the voided close (flagged) and the offset close (source `system`); after the new clock-out nobody is open and the status is `out`.
+  - (e) With two voided closes the close sits at 18:30:00.001: a device clock-out at 18:30:00.000 is `sequence_invalid` (two clock-outs), a device clock-in there is `sequence_invalid`, a device break start and end at 18:30:00.000 are accepted and leave 0 worked and 0 break minutes, a break after the close is `sequence_invalid`.
+
+## Mutation of the fix (9 mutants, restored by copy, `git status` clean)
+All 9 killed: V1 scan ignores voided rows (key check made always true), V2 step zero (instant never advances), V3 bound removed, V4 close written at the candidate's instant, V5 scan steps backwards, V6 scan starts at 1 ms, V7 bound one step too wide (`<=`), V8 bound shortened to 2 ms, V9 step of 2 ms. V3 and V7 are killed by one test each (the developers' exhausted-scan case).
+
+## Runs (targeted; no second full Pest run)
+- `packages/hr/tests` (whole): 377 passed, 1,613 warnings (DB-backed cases, passes here), 0 failed (14,987 assertions, 284 s). The round-1 failing BUG-1 test is now among the passes.
+- Host `QaAssertionShapeGuardTest`, `QaHrSourceRulesTest`, `QaHrAttendanceSourceRulesTest`, `ToolchainGroupCoverageTest`: pass. `QaVocabularyRenameSweepTest`: fails with exactly the two baseline hits (the old T-026 developer note line 43, `frontend/package-lock.json:2371`), nothing else.
+- `composer lint` `{"tool":"pint","result":"passed"}` rc 0; PHPStan after `clear-result-cache` `[OK] No errors` rc 0; deptrac Violations 0, Skipped 0, Errors 0, Warnings 0, rc 0.
+
+## NOT VERIFIED
+- The full Pest suite was not re-run. The two fixes were verified by targeted runs only. Expected full-gate result, not re-measured: the nine env-only failures plus the sweep baseline, nothing else.
+- Everything in round 1's NOT VERIFIED list still stands (all ENGINE_HOLD items). In addition, the offset-scan's behaviour under concurrent writers (two clock-ins racing on the same stale session) is engine-only.
+
+Round 2: BUG-1 FAIL -> PASS, BUG-2 FAIL -> PASS (targeted).
