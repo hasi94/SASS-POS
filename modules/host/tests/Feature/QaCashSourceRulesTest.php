@@ -50,6 +50,9 @@ const QA_CASH_MOVEMENTS_MIGRATION = 'modules/host/database/migrations-tenant/202
 const QA_CASH_SLICES = [
     'CreateFinancialAccount', 'UpdateFinancialAccount', 'DeactivateFinancialAccount', 'ReactivateFinancialAccount', 'DeleteFinancialAccount',
     'GetFinancialAccount', 'ListFinancialAccounts', 'PostTransfer', 'ReverseTransfer', 'GetTransfer', 'ListTransfers',
+    // T-043 (plan section 8 row 7): the bank transaction slices, each added by the step that creates it, so the float and
+    // journal-name rules of the cash slices cover them too.
+    'PostBankTransaction', 'ReverseBankTransaction', 'GetBankTransaction', 'ListBankTransactions',
 ];
 
 /** The write verbs a query-builder chain can end in. */
@@ -455,6 +458,10 @@ it('AC-78 a anti-vacuity: the write scan finds each writer\'s own statements', f
         QA_CASH_ACCOUNTS_WRITER.' :: update',
         QA_CASH_ACCOUNTS_WRITER.' :: update',
     ])->and(qaCashWrites([QA_CASH_MOVEMENTS_WRITER => $files[QA_CASH_MOVEMENTS_WRITER]], QA_CASH_MOVEMENTS_TABLE))->toBe([
+        // The two transfer statements (insertLegs, markTransferReversed), then T-043's two (insertTransaction,
+        // markTransactionReversed), in the writer's method order.
+        QA_CASH_MOVEMENTS_WRITER.' :: insert',
+        QA_CASH_MOVEMENTS_WRITER.' :: update',
         QA_CASH_MOVEMENTS_WRITER.' :: insert',
         QA_CASH_MOVEMENTS_WRITER.' :: update',
     ]);
@@ -517,19 +524,23 @@ it('AC-78 a control: a scratch write to bank_transactions under another package 
 
 // ------------------------------------------------------------------ AC-77: the one update, no delete
 
-it('AC-77: the only update in BankTransactionWriter sets exactly the reversal record and is guarded on the status', function () {
+it('AC-77: the two updates in BankTransactionWriter each set exactly the reversal record and are guarded on the status', function () {
     $code = qaCashScannedFiles()[QA_CASH_MOVEMENTS_WRITER];
     $lists = qaCashUpdateKeys($code);
 
-    expect($lists)->toHaveCount(1);
+    // T-043 adds a second update of the same shape, keyed on one movement's id and guarded against a transfer leg.
+    expect($lists)->toHaveCount(2);
 
-    $keys = $lists[0];
-    sort($keys);
+    foreach ($lists as $keys) {
+        sort($keys);
 
-    expect($keys)->toBe(['reversal_date', 'reversal_entry_id', 'reversal_reason', 'reversed_at', 'reversed_by', 'status', 'updated_at'])
-        ->and(preg_match_all('/->\s*update\s*\(/', $code))->toBe(1)
-        ->and($code)->toContain("->where('status', '<>', BankTransactionStatus::Cancelled->value)")
-        ->and($code)->toContain("->where('status', '<>', BankTransactionStatus::Reconciled->value)");
+        expect($keys)->toBe(['reversal_date', 'reversal_entry_id', 'reversal_reason', 'reversed_at', 'reversed_by', 'status', 'updated_at']);
+    }
+
+    expect(preg_match_all('/->\s*update\s*\(/', $code))->toBe(2)
+        ->and(substr_count($code, "->where('status', '<>', BankTransactionStatus::Cancelled->value)"))->toBe(2)
+        ->and(substr_count($code, "->where('status', '<>', BankTransactionStatus::Reconciled->value)"))->toBe(2)
+        ->and($code)->toContain("->whereNull('transfer_id')");
 });
 
 it('AC-77 control: a planted extra update key, a second update and a missing key are each reported', function () {
@@ -745,6 +756,9 @@ it('Ruling 9: the transfer handlers and ReactivateFinancialAccount look up and p
         'Features/PostTransfer/PostTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked'],
         'Features/ReverseTransfer/ReverseTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked'],
         'Features/ReactivateFinancialAccount/ReactivateFinancialAccountHandler.php' => ['ledgerAccountsUnlocked'],
+        // T-043 (plan section 8 row 8): the look-up and the ledger peek before the transaction; the ledger accounts, then the account.
+        'Features/PostBankTransaction/PostBankTransactionHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked'],
+        'Features/ReverseBankTransaction/ReverseBankTransactionHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked'],
     ];
 
     foreach ($expected as $path => $peeks) {
@@ -769,11 +783,15 @@ it('Ruling 9 item 4: in the two methods that run inside a transfer transaction, 
     $files = qaCashFinanceFiles();
 
     expect(qaCashSnapshotOffenders('Features/PostTransfer/PostTransferHandler.php', $files['Features/PostTransfer/PostTransferHandler.php'], ['post']))->toBe([])
-        ->and(qaCashSnapshotOffenders('Features/ReverseTransfer/ReverseTransferHandler.php', $files['Features/ReverseTransfer/ReverseTransferHandler.php'], ['reverse']))->toBe([]);
+        ->and(qaCashSnapshotOffenders('Features/ReverseTransfer/ReverseTransferHandler.php', $files['Features/ReverseTransfer/ReverseTransferHandler.php'], ['reverse']))->toBe([])
+        // T-043 (plan section 8 row 9): the bank transaction reversal's first plain read is the balance too. The post's rule is
+        // QaBankTransactionSourceRulesTest (d): its first plain read is the second look at the movement, not the balance.
+        ->and(qaCashSnapshotOffenders('Features/ReverseBankTransaction/ReverseBankTransactionHandler.php', $files['Features/ReverseBankTransaction/ReverseBankTransactionHandler.php'], ['reverse']))->toBe([]);
 
-    // Anti-vacuity: both methods really make the balance read.
+    // Anti-vacuity: the methods really make the balance read.
     expect($files['Features/PostTransfer/PostTransferHandler.php'])->toContain('->balanceUnlocked(')
-        ->and($files['Features/ReverseTransfer/ReverseTransferHandler.php'])->toContain('->balanceUnlocked(');
+        ->and($files['Features/ReverseTransfer/ReverseTransferHandler.php'])->toContain('->balanceUnlocked(')
+        ->and($files['Features/ReverseBankTransaction/ReverseBankTransactionHandler.php'])->toContain('->balanceUnlocked(');
 });
 
 it('Ruling 9 item 4 control: a plain read planted before the balance is reported, one after it is not', function () {

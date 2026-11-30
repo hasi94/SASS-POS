@@ -27,12 +27,15 @@ use LogicException;
  * {@see FinanceRefused}; every other refusal is the service's
  * {@see PostingRefused}, unchanged. The actor is the authenticated employee.
  *
- * **An entry a transfer owns is refused** (T-042 plan Q-1, step E4): when the
- * entry's `source_type` is `bank_transaction`, reversing it here would reverse
- * the ledger while the transfer's two movements stayed `pending` and the
- * transfer still read `posted`, wrong for good. It is refused
- * `reversal_owned_by_source`, before any transaction opens; the transfer is
- * reversed through its own operation, which flips the movements with the entry.
+ * **An entry a bank document owns is refused** (T-042 plan Q-1, step E4; T-043
+ * AC-49, D-13): when the entry's `source_type` is `bank_transaction`, whatever
+ * its purpose (`transfer` or any of the seven single-account types), reversing it
+ * here would reverse the ledger while the movement stayed `pending` and its
+ * document still read as posted, wrong for good. It is refused
+ * `reversal_owned_by_source`, before any transaction opens; a transfer is reversed
+ * through `ReverseTransfer` and a bank transaction through `ReverseBankTransaction`,
+ * which flip the movements with the entry. The message is neutral for every
+ * purpose; the code, the field and the context are the contract.
  * The look-up is a plain read of an immutable column, made after the permission
  * check so a caller without the key learns nothing about whose entry this is. An
  * id that names no entry, or is not an id, falls through to the service
@@ -84,7 +87,7 @@ final class ReverseJournalEntryHandler
 
         throw FinanceRefused::because(
             FinanceRefusal::ReversalOwnedBySource,
-            'The entry belongs to a transfer, which is reversed through its own operation.',
+            'The entry belongs to a bank document, which is reversed only through that document\'s own operation.',
             'entry_id',
             ['source_type' => (string) $entry->source_type, 'source_id' => (string) $entry->source_id],
         );

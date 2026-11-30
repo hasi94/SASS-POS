@@ -13,6 +13,7 @@ use Flexipos\Finance\Features\DeactivateFinancialAccount\DeactivateFinancialAcco
 use Flexipos\Finance\Features\DeleteAccount\DeleteAccountHandler;
 use Flexipos\Finance\Features\DeleteFinancialAccount\DeleteFinancialAccountHandler;
 use Flexipos\Finance\Features\DeleteFiscalYear\DeleteFiscalYearHandler;
+use Flexipos\Finance\Features\PostBankTransaction\PostBankTransactionHandler;
 use Flexipos\Finance\Features\PostTransfer\PostTransferHandler;
 use Flexipos\Finance\Features\ReactivateAccount\ReactivateAccountHandler;
 use Flexipos\Finance\Features\ReactivateFinancialAccount\ReactivateFinancialAccountHandler;
@@ -20,6 +21,7 @@ use Flexipos\Finance\Features\RenameFiscalPeriod\RenameFiscalPeriodHandler;
 use Flexipos\Finance\Features\RenameFiscalYear\RenameFiscalYearHandler;
 use Flexipos\Finance\Features\ReopenFiscalYear\ReopenFiscalYearHandler;
 use Flexipos\Finance\Features\ReparentAccount\ReparentAccountHandler;
+use Flexipos\Finance\Features\ReverseBankTransaction\ReverseBankTransactionHandler;
 use Flexipos\Finance\Features\ReverseTransfer\ReverseTransferHandler;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriodHandler;
 use Flexipos\Finance\Features\UpdateAccount\UpdateAccountHandler;
@@ -71,6 +73,9 @@ final class FinanceAuditActions
         DeleteFinancialAccountHandler::ACTION,
         PostTransferHandler::ACTION,
         ReverseTransferHandler::ACTION,
+        // T-043 (Ruling 11): the two bank transaction actions.
+        PostBankTransactionHandler::ACTION,
+        ReverseBankTransactionHandler::ACTION,
     ];
 
     private function __construct() {}

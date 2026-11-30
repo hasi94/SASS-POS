@@ -45,7 +45,7 @@ afterAll(function () {
     AccessTenantFixture::deleteRoot();
 });
 
-it('declares exactly the fourteen keys, none branch-scoped, all in the finance module', function () {
+it('declares exactly the sixteen keys, none branch-scoped, all in the finance module', function () {
     $declarations = FinancePermissions::declarations();
 
     expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations))->toBe([
@@ -63,6 +63,8 @@ it('declares exactly the fourteen keys, none branch-scoped, all in the finance m
         'finance.cash.manage',
         'finance.cash.transfer',
         'finance.cash.reverse',
+        'finance.cash.transact',
+        'finance.cash.adjust',
     ])->and(FinancePermissions::KEYS)->toBe(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations));
 
     foreach ($declarations as $declaration) {
@@ -79,8 +81,10 @@ it('is found by the registry sweep through the booted provider', function () {
         ->and($registry->keysByProvider()[FinanceServiceProvider::class])->toBe([
             'finance.accounts.manage',
             'finance.accounts.view',
+            'finance.cash.adjust',
             'finance.cash.manage',
             'finance.cash.reverse',
+            'finance.cash.transact',
             'finance.cash.transfer',
             'finance.cash.view',
             'finance.journal.post_manual',
@@ -114,7 +118,7 @@ it('declares the three journal keys under the journal group and seeds them into 
     expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.journal.%')->count())->toBe(0);
 });
 
-it('declares the four cash keys under the cash group and seeds them into no role (T-042 AC-70)', function () {
+it('declares the six cash keys under the cash group and seeds them into no role (T-042 AC-70)', function () {
     $cash = array_values(array_filter(
         FinancePermissions::declarations(),
         static fn (PermissionDeclaration $d): bool => str_starts_with($d->key, 'finance.cash.'),
@@ -125,6 +129,9 @@ it('declares the four cash keys under the cash group and seeds them into no role
         FinancePermissions::CASH_MANAGE,
         FinancePermissions::CASH_TRANSFER,
         FinancePermissions::CASH_REVERSE,
+        // T-043 (AC-55).
+        FinancePermissions::CASH_TRANSACT,
+        FinancePermissions::CASH_ADJUST,
     ]);
 
     foreach ($cash as $declaration) {

@@ -15,6 +15,7 @@ use Flexipos\Finance\Features\ReverseJournalEntry\ReverseJournalEntryHandler;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -177,3 +178,52 @@ it('still reverses an opening entry and any entry another source owns (T-042 E4,
     expect($reversal->replayed)->toBeFalse()
         ->and(jrnEntry($entry->id)['status'])->toBe('reversed');
 })->with(['opening', 'sale', 'manual']);
+
+// ------------------------------------------------------------------ T-043 step D2 (AC-49, AC-50, D-13)
+
+it('refuses to reverse an entry any bank document owns, for each of the eight purposes, with a neutral message, nothing written and no transaction (T-043 AC-49)', function (string $purpose) {
+    $world = jrnWorld();
+    $reverser = reverseReverser();
+    $sourceId = (string) Str::ulid();
+    $owned = jrnPost(jrnBody($world, ['source_type' => 'bank_transaction', 'source_id' => $sourceId, 'source_purpose' => $purpose]), $world['actor']);
+    $before = jrnState();
+    $began = 0;
+
+    FinanceSeed::connection()->getEventDispatcher()?->listen(TransactionBeginning::class, static function () use (&$began): void {
+        $began++;
+    });
+
+    [$statements, $thrown] = jrnStatements(fn () => reverseEntryAs($reverser, strtolower($owned->id)));
+
+    expect($thrown)->toBeInstanceOf(FinanceRefused::class)
+        ->and($thrown instanceof FinanceRefused ? $thrown->reason : null)->toBe(FinanceRefusal::ReversalOwnedBySource)
+        ->and($thrown instanceof FinanceRefused ? $thrown->field : null)->toBe('entry_id')
+        ->and($thrown instanceof FinanceRefused ? $thrown->context : null)->toBe(['source_type' => 'bank_transaction', 'source_id' => strtoupper($sourceId)])
+        ->and(jrnState())->toBe($before)
+        ->and(jrnEntry($owned->id)['status'])->toBe('posted')
+        ->and($began)->toBe(0)
+        ->and(array_values(array_filter($statements, static fn (string $sql): bool => preg_match('/^\s*(insert|update|delete)\b/i', $sql) === 1)))->toBe([])
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+
+    // The message does not name a transfer when the entry is not a transfer's: it is not a contract, its code, field and context are.
+    if ($purpose !== 'transfer') {
+        expect(strtolower($thrown instanceof FinanceRefused ? $thrown->getMessage() : 'x'))->not->toContain('transfer');
+    }
+
+    // The permission is still the first statement: a caller without it learns nothing about whose entry this is.
+    $outsider = FinanceSeed::actor('outsider-'.$purpose, FinancePermissions::JOURNAL_VIEW);
+
+    [$silent, $refused] = jrnStatements(fn () => reverseEntryAs($outsider, $owned->id));
+
+    expect($refused instanceof FinanceRefused ? $refused->reason : null)->toBe(FinanceRefusal::NotPermitted)
+        ->and(jrnStatementsOn($silent, 'journal_entries'))->toBe([]);
+})->with(['transfer', 'deposit', 'withdrawal', 'bank_charge', 'interest', 'adjustment', 'cash_in', 'cash_out']);
+
+it('keeps the guard on the source type alone: an entry of another source type stays reversible whatever its purpose (T-043 AC-49)', function () {
+    $world = jrnWorld();
+    $reverser = reverseReverser();
+    $entry = jrnPost(jrnBody($world, ['source_type' => 'sale', 'source_id' => (string) Str::ulid(), 'source_purpose' => 'deposit']), $world['actor']);
+
+    expect(reverseEntryAs($reverser, $entry->id)->replayed)->toBeFalse()
+        ->and(jrnEntry($entry->id)['status'])->toBe('reversed');
+});

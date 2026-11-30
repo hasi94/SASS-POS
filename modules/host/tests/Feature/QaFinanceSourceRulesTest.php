@@ -46,6 +46,8 @@ const QA_FINANCE_WRITE_SLICES = [
     // T-042 (plan section 8 row 12): the register's five writes and the two transfer writes.
     'CreateFinancialAccount', 'UpdateFinancialAccount', 'DeactivateFinancialAccount', 'ReactivateFinancialAccount', 'DeleteFinancialAccount',
     'PostTransfer', 'ReverseTransfer',
+    // T-043 (plan section 8 row 11): the bank transaction writes.
+    'PostBankTransaction', 'ReverseBankTransaction',
 ];
 
 /** Every Finance slice that only reads (plan Ruling 9, Ruling 10). */
@@ -55,6 +57,8 @@ const QA_FINANCE_READ_SLICES = [
     'GetJournalEntry', 'ListJournalEntries',
     // T-042 (plan section 8 row 12): the register's two reads.
     'GetFinancialAccount', 'ListFinancialAccounts', 'GetTransfer', 'ListTransfers',
+    // T-043 (plan section 8 row 11): the bank transaction reads.
+    'GetBankTransaction', 'ListBankTransactions',
 ];
 
 /**
@@ -111,6 +115,17 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // T-042 review W-2 (plan section 9a, D-9): a plain peek of the original entry's status, after the look-up and before
     // the transaction opens, so the destination overdraft check is skipped when the entry is already reversed.
     'Features/ReverseTransfer/ReverseTransferHandler.php' => ['legsOfTransferUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked', 'balanceUnlocked', 'numbersUnlocked'],
+    // T-043 step C1 (plan section 8 row 12): the replay look-up and the ledger peek are plain by design and made before the
+    // transaction opens; the second look at the movement is the first plain read inside it (the snapshot rule, Ruling 7 item 4)
+    // and the balance follows it; the entry's two lines name the counter account and the entry numbers are read for the answer.
+    'Features/PostBankTransaction/PostBankTransactionHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked', 'balanceUnlocked'],
+    // T-043 step D1 (plan section 8 row 12): the look-up, the ledger peek, the original entry's status and number and its two
+    // lines are plain by design and made before the transaction opens; the balance is the first plain read inside it, after
+    // the movement's lock (the snapshot rule, Ruling 7 item 4); the answer re-reads the movement and the entry numbers.
+    'Features/ReverseBankTransaction/ReverseBankTransactionHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked', 'linesOfEntryUnlocked', 'balanceUnlocked', 'numbersUnlocked'],
+    // T-043 step E1 (plan section 8 row 12): the two reads answer from plain reads, with no lock and no transaction (AC-54).
+    'Features/GetBankTransaction/GetBankTransactionHandler.php' => ['byIdUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked'],
+    'Features/ListBankTransactions/ListBankTransactionsHandler.php' => ['byIdUnlocked', 'movementsPageUnlocked'],
 ];
 
 /**

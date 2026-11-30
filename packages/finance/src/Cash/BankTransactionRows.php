@@ -91,7 +91,68 @@ class BankTransactionRows
         return array_values($query->orderByDesc('transaction_date')->orderByDesc('transfer_id')->limit($limit)->get()->all());
     }
 
+    /**
+     * One stored movement by its id, whatever its type: a bank transaction or
+     * a transfer leg. A plain read, made **outside** the transaction as the
+     * replay look-up and again inside it as the first consistent read after the
+     * financial account's lock (T-043 plan Ruling 5 steps 5 and 7.3; a locking
+     * read of a missing primary key would take a gap lock, Ruling 7 item 5).
+     */
+    public function byIdUnlocked(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->first();
+    }
+
+    /**
+     * One keyset page of an account's movements, newest first (T-043 AC-52):
+     * every movement naming the account as its own, transfer legs and bank
+     * transactions together, cancelled ones included. Ordered by
+     * `transaction_date` then `id`, both descending; `$limit` is the page size
+     * plus one. The filters arrive validated: `from` and `to` bound the date
+     * inclusively, `type` is a stored type value, `status` a stored status. The
+     * cursor is both parts or neither.
+     *
+     * @param  array{from?: string, to?: string, type?: string, status?: string}  $filters
+     * @return list<object>
+     */
+    public function movementsPageUnlocked(string $financialAccountId, array $filters, int $limit, ?string $afterDate, ?string $afterId): array
+    {
+        $query = $this->query()->where('financial_account_id', $financialAccountId);
+
+        if (isset($filters['from'])) {
+            $query->where('transaction_date', '>=', $filters['from']);
+        }
+
+        if (isset($filters['to'])) {
+            $query->where('transaction_date', '<=', $filters['to']);
+        }
+
+        foreach (['type', 'status'] as $column) {
+            if (isset($filters[$column])) {
+                $query->where($column, $filters[$column]);
+            }
+        }
+
+        if ($afterDate !== null && $afterId !== null) {
+            $query->where(function (Builder $page) use ($afterDate, $afterId): void {
+                $page->where('transaction_date', '<', $afterDate)
+                    ->orWhere(fn (Builder $same) => $same->where('transaction_date', $afterDate)->where('id', '<', $afterId));
+            });
+        }
+
+        return array_values($query->orderByDesc('transaction_date')->orderByDesc('id')->limit($limit)->get()->all());
+    }
+
     // -- Locking reads: the write path ----------------------------------
+
+    /**
+     * One stored movement by its id, `FOR UPDATE`: the row a reversal decides
+     * on, and the re-read after a lost race (T-043 Ruling 5 step 8, Ruling 6).
+     */
+    public function byIdForUpdate(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->lockForUpdate()->first();
+    }
 
     /**
      * The legs of one transfer, the `transfer_out` first, `FOR UPDATE`: the

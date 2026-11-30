@@ -183,4 +183,30 @@ enum FinanceRefusal: string
      * E4). `field` is `entry_id` and `context` carries the entry's `source_type` and `source_id`.
      */
     case ReversalOwnedBySource = 'reversal_owned_by_source';
+
+    // Bank transactions (T-043 AC-67).
+
+    /** The transaction type is absent, not a string, or not exactly one documented value (T-043 AC-2). */
+    case InvalidTransactionType = 'invalid_transaction_type';
+
+    /** The type is documented but written only by another operation: `transfer_in` and `transfer_out` (T-043 AC-2). */
+    case TransactionTypeNotSupported = 'transaction_type_not_supported';
+
+    /** The type may not be posted on a financial account of this type (T-043 AC-3). */
+    case TransactionTypeNotAllowed = 'transaction_type_not_allowed';
+
+    /** An adjustment's direction is not exactly `in` or `out` (T-043 AC-5). */
+    case InvalidDirection = 'invalid_direction';
+
+    /** The counter ledger account is not of a kind the transaction type may post against (T-043 AC-15 to AC-17). */
+    case CounterAccountMismatch = 'counter_account_mismatch';
+
+    /** The bank transaction id is absent, null or not a 26-character ULID (T-043 AC-7). */
+    case InvalidBankTransactionId = 'invalid_bank_transaction_id';
+
+    /** No stored movement has the id asked for (T-043 AC-41, AC-51). */
+    case BankTransactionNotFound = 'bank_transaction_not_found';
+
+    /** The movement has been reconciled, so it cannot be reversed (T-043 AC-46). */
+    case TransactionReconciled = 'transaction_reconciled';
 }

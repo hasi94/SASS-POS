@@ -8,8 +8,8 @@ use Flexipos\Contracts\Access\PermissionDeclaration;
 
 /**
  * The permission keys this package owns: seven from T-032 (AC-64, D-24, plan
- * Ruling 5), three journal keys from T-033 (AC-72) and four cash keys from
- * T-042 (AC-70, D-13).
+ * Ruling 5), three journal keys from T-033 (AC-72), four cash keys from
+ * T-042 (AC-70, D-13) and two from T-043 (AC-55, D-14).
  *
  * **All of them are `is_branch_scoped = false`.** The chart and the calendar
  * belong to the tenant, not to a branch, and every handler asks the resolver
@@ -53,6 +53,10 @@ final class FinancePermissions
 
     public const CASH_REVERSE = 'finance.cash.reverse';
 
+    public const CASH_TRANSACT = 'finance.cash.transact';
+
+    public const CASH_ADJUST = 'finance.cash.adjust';
+
     /** The module name every declaration here carries. */
     public const MODULE = 'finance';
 
@@ -76,6 +80,8 @@ final class FinancePermissions
         self::CASH_MANAGE,
         self::CASH_TRANSFER,
         self::CASH_REVERSE,
+        self::CASH_TRANSACT,
+        self::CASH_ADJUST,
     ];
 
     /**
@@ -98,6 +104,8 @@ final class FinancePermissions
             new PermissionDeclaration(self::CASH_MANAGE, self::MODULE, 'cash', 'Create, update, deactivate, reactivate and delete financial accounts, and see their bank details in full.', false),
             new PermissionDeclaration(self::CASH_TRANSFER, self::MODULE, 'cash', 'Post a transfer between two financial accounts.', false),
             new PermissionDeclaration(self::CASH_REVERSE, self::MODULE, 'cash', 'Reverse a posted transfer.', false),
+            new PermissionDeclaration(self::CASH_TRANSACT, self::MODULE, 'cash', 'Post a deposit, withdrawal, bank charge, interest, cash in or cash out against a financial account.', false),
+            new PermissionDeclaration(self::CASH_ADJUST, self::MODULE, 'cash', 'Post an adjustment against a financial account (also needs finance.cash.transact).', false),
         ];
     }
 
