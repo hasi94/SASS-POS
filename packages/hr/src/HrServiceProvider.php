@@ -19,6 +19,9 @@ use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
 use Flexipos\Hr\Attendance\Settings\AttendanceSettings;
 use Flexipos\Hr\Documents\FilesystemStagedFileReader;
 use Flexipos\Hr\Documents\StagedFileReader;
+use Flexipos\Hr\Leave\Registry\LeaveAuditActions;
+use Flexipos\Hr\Leave\Registry\LeavePermissions;
+use Flexipos\Hr\Leave\Settings\LeaveSettings;
 use Flexipos\Hr\Org\DatabaseOrgChart;
 use Flexipos\Hr\Org\HrEmployeeDependents;
 use Flexipos\Hr\Registry\HrAuditActions;
@@ -81,30 +84,31 @@ final class HrServiceProvider extends ServiceProvider implements DeclaresAuditAc
      */
     public function auditActions(): array
     {
-        return [HrAuditActions::MODULE => [...HrAuditActions::ALL, ...AttendanceAuditActions::ALL]];
+        return [HrAuditActions::MODULE => [...HrAuditActions::ALL, ...AttendanceAuditActions::ALL, ...LeaveAuditActions::ALL]];
     }
 
     /**
      * This package's keys: T-038's ten (AC-11, D-8), all company-wide,
      * followed by attendance's ten (T-041 AC-9, D-5), five of them
+     * branch-scoped, followed by leave's six (T-044 AC-9, D-17), three of them
      * branch-scoped.
      *
      * @return list<PermissionDeclaration>
      */
     public function permissionDeclarations(): array
     {
-        return [...HrPermissions::declarations(), ...AttendancePermissions::declarations()];
+        return [...HrPermissions::declarations(), ...AttendancePermissions::declarations(), ...LeavePermissions::declarations()];
     }
 
     /**
-     * Attendance's eight settings, declared once (T-041 AC-12, D-42). The
-     * organization registry sync writes them to `settings_registry`; this
-     * package never does.
+     * Attendance's eight settings, declared once (T-041 AC-12, D-42), followed
+     * by leave's one (T-044 AC-12, D-46). The organization registry sync writes
+     * them to `settings_registry`; this package never does.
      *
      * @return list<SettingDeclaration>
      */
     public function settingDeclarations(): array
     {
-        return AttendanceSettings::declarations();
+        return [...AttendanceSettings::declarations(), ...LeaveSettings::declarations()];
     }
 }

@@ -119,7 +119,7 @@ it('registers the settings a booted provider declares, after the permissions', f
         ->and((bool) $row->sync_to_pos)->toBeTrue();
 });
 
-it('holds HR\'s eight registry rows in a provisioned tenant', function () {
+it('holds HR\'s nine registry rows in a provisioned tenant', function () {
     [$context, $journal, $tenantId] = seedCoreSettingsFixture();
 
     app(SeedCore::class)->run($context, $journal);
@@ -133,6 +133,7 @@ it('holds HR\'s eight registry rows in a provisioned tenant', function () {
         'hr.attendance.future_skew_seconds',
         'hr.attendance.max_offline_age_hours',
         'hr.attendance.max_session_hours',
+        'hr.leave.max_backdate_days',
         'hr.overtime.rate_multiplier_normal',
     ]);
 

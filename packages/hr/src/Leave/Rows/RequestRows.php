@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Flexipos\Hr\Leave\Rows;
+
+use Flexipos\Hr\Leave\Support\LeaveDays;
+use Flexipos\Hr\Leave\Support\LeaveWriteFailed;
+use Flexipos\Hr\Leave\Support\RequestStatus;
+use Flexipos\Hr\Support\TenantConnection;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
+
+/**
+ * Every read and write of the `leave_requests` table (T-044 plan Ruling 4, the
+ * `TypeRows` construction).
+ *
+ * The method name states the lock mode. **Every write binds free text** (the
+ * `reason` of a request, the note of a decision or a cancellation), so both
+ * writes are wrapped: a failed statement raises {@see LeaveWriteFailed}, which
+ * carries the table, the operation, the SQLSTATE and the driver code and no
+ * binding (lesson 7). A duplicate key still comes back as a
+ * `UniqueConstraintViolationException`, with the statement withheld, so the
+ * caller can tell a racing send of one request id from any other failure.
+ *
+ * **Not final, on purpose**: a test replaces a read with a blind one to prove
+ * the unique key on the request id catches what a racing replay lookup misses.
+ */
+class RequestRows
+{
+    public function __construct(private readonly TenantConnection $tenant) {}
+
+    // -- Locking reads: the write path ----------------------------------
+
+    /** A request by id, `FOR UPDATE`: the target of a decision, under the employee's row. */
+    public function byIdForUpdate(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->lockForUpdate()->first();
+    }
+
+    /** A request by id under a shared lock: the replay re-check inside the request transaction. */
+    public function byIdShared(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->sharedLock()->first();
+    }
+
+    /**
+     * The employee's pending and approved requests whose range intersects an
+     * inclusive range, under a shared lock, in date order (AC-37, D-12): what
+     * the overlap rule judges. `$exceptId` leaves one request out, so an
+     * approval compares a request with the **others** (plan Q-4).
+     *
+     * An empty answer locks nothing: the guard rests on the employee's row, not
+     * on this read.
+     *
+     * @return list<object>
+     */
+    public function activeForEmployeeInRangeShared(string $employeeId, string $from, string $to, ?string $exceptId = null): array
+    {
+        $query = $this->query()
+            ->where('employee_id', $employeeId)
+            ->whereIn('status', [RequestStatus::Pending->value, RequestStatus::Approved->value])
+            ->where('from_date', '<=', $to)
+            ->where('to_date', '>=', $from);
+
+        if ($exceptId !== null) {
+            $query->where('id', '!=', $exceptId);
+        }
+
+        return array_values($query->orderBy('from_date')->orderBy('id')->sharedLock()->get()->all());
+    }
+
+    /** How many requests name a type, under a shared lock: what keeps a type's four fields and its deletion honest (AC-16, AC-18). */
+    public function countByTypeShared(string $typeId): int
+    {
+        return (int) $this->query()->where('leave_type_id', $typeId)->sharedLock()->count();
+    }
+
+    // -- Writes ---------------------------------------------------------
+
+    /**
+     * @param  array<string, mixed>  $row
+     *
+     * @throws UniqueConstraintViolationException the request id is already stored, with no statement and no bindings
+     * @throws LeaveWriteFailed any other database failure, with no statement and no bindings
+     */
+    public function insert(array $row): void
+    {
+        try {
+            $this->query()->insert($row);
+        } catch (QueryException $failure) {
+            throw LeaveWriteFailed::from($failure, 'leave_requests', 'insert');
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     *
+     * @throws LeaveWriteFailed a database failure, with no statement and no bindings
+     */
+    public function update(string $id, array $changes): void
+    {
+        try {
+            $this->query()->where('id', $id)->update($changes);
+        } catch (QueryException $failure) {
+            throw LeaveWriteFailed::from($failure, 'leave_requests', 'update');
+        }
+    }
+
+    // -- Plain reads: the discovery read and the read slices -------------
+
+    /** A request by id, no lock: the one discovery read before a decision's transaction, and the replay lookup. */
+    public function byIdUnlocked(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->first();
+    }
+
+    // -- Row to value ------------------------------------------------------
+
+    /**
+     * What an audit row carries for a request: ids, dates, the days and the
+     * status. **Never the `reason`, the decision note or the cancel note**: an
+     * audit row is read by more people than the request is, and these are words
+     * a person typed about why they are away (AC-63, AC-64).
+     *
+     * @return array<string, mixed>
+     */
+    public function auditShape(object $row): array
+    {
+        /** @var object{id: string, employee_id: string, leave_type_id: string, branch_id: string, period_year: int|string, from_date: string, to_date: string, days: int|float|string, is_half_day: int|bool, half_day_period: ?string, status: string, requested_by: string, decided_by: ?string, decided_at: ?string, cancelled_by: ?string, cancelled_at: ?string} $row */
+        return [
+            'id' => (string) $row->id,
+            'employee_id' => (string) $row->employee_id,
+            'leave_type_id' => (string) $row->leave_type_id,
+            'branch_id' => (string) $row->branch_id,
+            'period_year' => (int) $row->period_year,
+            'from_date' => substr((string) $row->from_date, 0, 10),
+            'to_date' => substr((string) $row->to_date, 0, 10),
+            'days' => LeaveDays::fromStored($row->days)->toStored(),
+            'is_half_day' => (bool) $row->is_half_day,
+            'half_day_period' => $row->half_day_period === null ? null : (string) $row->half_day_period,
+            'status' => (string) $row->status,
+            'requested_by' => (string) $row->requested_by,
+            'decided_by' => $row->decided_by === null ? null : (string) $row->decided_by,
+            'decided_at' => $row->decided_at === null ? null : (string) $row->decided_at,
+            'cancelled_by' => $row->cancelled_by === null ? null : (string) $row->cancelled_by,
+            'cancelled_at' => $row->cancelled_at === null ? null : (string) $row->cancelled_at,
+        ];
+    }
+
+    private function query(): Builder
+    {
+        return $this->tenant->get()->table('leave_requests');
+    }
+}

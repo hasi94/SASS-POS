@@ -157,6 +157,30 @@ class DayRows
     }
 
     /**
+     * The dates on which one employee has a day row **locked by payroll** within
+     * an inclusive range, in date order, under a shared lock (T-044 plan Ruling
+     * 2, AC-40). Served by the unique key `(employee_id, business_date)`.
+     *
+     * @return list<string>
+     */
+    public function lockedDatesInRangeShared(string $employeeId, string $from, string $to): array
+    {
+        return array_values(array_map(
+            static fn (object $row): string => substr((string) $row->business_date, 0, 10),
+            $this->query()
+                ->select('business_date')
+                ->where('employee_id', $employeeId)
+                ->where('is_locked', true)
+                ->where('business_date', '>=', $from)
+                ->where('business_date', '<=', $to)
+                ->orderBy('business_date')
+                ->sharedLock()
+                ->get()
+                ->all(),
+        ));
+    }
+
+    /**
      * The day rows of the given employees carrying a lock reference, `FOR UPDATE`:
      * what an unlock clears. Scoped to the employees whose rows the caller holds,
      * so a day stamped for another employee since the caller looked is left alone

@@ -88,7 +88,8 @@ it('answers HR\'s declared defaults with no registry row at all', function () {
 it('answers the same defaults after the registry sync wrote the eight rows', function () {
     attRegisterSettings();
 
-    expect(HrSeed::connection()->table('settings_registry')->where('module', 'hr')->count())->toBe(8);
+    // The eight attendance rows and T-044's one leave row (8 becomes 9).
+    expect(HrSeed::connection()->table('settings_registry')->where('module', 'hr')->count())->toBe(9);
 
     $policy = attPolicy();
 

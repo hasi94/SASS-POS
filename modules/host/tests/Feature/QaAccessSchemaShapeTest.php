@@ -241,7 +241,10 @@ it('creates the eight tables and nothing else, and the listing check can tell ot
         'overtime_records', 'shift_assignments', 'shifts',
     ];
 
-    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038, $t041));
+    // T-044's five leave tables are excluded the same way.
+    $t044 = ['leave_balances', 'leave_ledger_entries', 'leave_request_days', 'leave_requests', 'leave_types'];
+
+    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038, $t041, $t044));
 
     expect($new)->toBe([
         'access_log', 'employee_branches', 'employee_permissions', 'employee_roles',

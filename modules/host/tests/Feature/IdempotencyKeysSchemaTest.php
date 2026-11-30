@@ -120,9 +120,11 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // T-041 step 1 republished it again with its seven attendance tables on
     // top (80 becomes 87), all expand. Its code review added one more expand
     // file, an index on attendance_records (87 becomes 88).
+    // T-044 step 1 republished it with its five leave tables on top (88
+    // becomes 93), all expand.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(88)
-        ->and($top['migration'])->toBe('2026_11_29_004108_add_punched_at_index_to_attendance_records_table')
+    expect($top['version'])->toBe(93)
+        ->and($top['migration'])->toBe('2026_11_30_004405_create_leave_balances_table')
         ->and($top['phase'])->toBe('expand');
 });

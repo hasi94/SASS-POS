@@ -419,6 +419,23 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'fiscal_periods.closed_by -> employees.id',
         'fiscal_periods.fiscal_year_id -> fiscal_years.id',
         'fiscal_years.closed_by -> employees.id',
+        // T-044 step 1: the five leave tables' 14 foreign keys (sorted in among
+        // the rest): eight onto employees, one onto branches, three onto
+        // leave_types and two onto leave_requests.
+        'leave_balances.employee_id -> employees.id',
+        'leave_balances.leave_type_id -> leave_types.id',
+        'leave_ledger_entries.created_by -> employees.id',
+        'leave_ledger_entries.employee_id -> employees.id',
+        'leave_ledger_entries.leave_type_id -> leave_types.id',
+        'leave_ledger_entries.request_id -> leave_requests.id',
+        'leave_request_days.employee_id -> employees.id',
+        'leave_request_days.leave_request_id -> leave_requests.id',
+        'leave_requests.branch_id -> branches.id',
+        'leave_requests.cancelled_by -> employees.id',
+        'leave_requests.decided_by -> employees.id',
+        'leave_requests.employee_id -> employees.id',
+        'leave_requests.leave_type_id -> leave_types.id',
+        'leave_requests.requested_by -> employees.id',
         'locations.branch_id -> branches.id',
         'locations.created_by -> employees.id',
         'locations.manager_employee_id -> employees.id',
@@ -549,7 +566,10 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'customer_ledger',
         // T-038 step 2: departments.branch_id and employee_profiles.branch_id.
         'departments',
-        'employee_branches', 'employee_permissions', 'employee_profiles', 'employee_roles', 'locations', 'number_sequences',
+        'employee_branches', 'employee_permissions', 'employee_profiles', 'employee_roles',
+        // T-044 step 1: leave_requests.branch_id.
+        'leave_requests',
+        'locations', 'number_sequences',
         // T-041 step 1: overtime_records.branch_id.
         'overtime_records',
         // T-027 step 3: product_branches.branch_id joins the list of tables

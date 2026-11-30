@@ -8,7 +8,8 @@ namespace Flexipos\Hr\Exceptions;
  * The closed refusal vocabulary {@see HrRefused} carries (T-038 spec, the
  * list at the head of the acceptance criteria; D-20).
  *
- * Exactly forty-seven cases: T-038's twenty-seven and T-041's twenty (D-27).
+ * Exactly fifty-one cases: T-038's twenty-seven, T-041's twenty (D-27) and
+ * T-044's four (D-29).
  * Every case is a stable snake_case identifier a
  * client may switch on, so a rename is a coordinated edit and `HrRefusalTest`
  * pins the set in both directions. A criterion that proves a refusal asserts
@@ -170,4 +171,18 @@ enum HrRefusal: string
 
     /** A date range or an employee list is outside its bound. */
     case RangeInvalid = 'range_invalid';
+
+    // Leave (T-044 D-29): the four cases balances and decisions add.
+
+    /** The request or a negative adjustment would take the balance below zero on a type that does not allow it. */
+    case InsufficientBalance = 'insufficient_balance';
+
+    /** An entitlement already exists for the employee, type and year. */
+    case AlreadyGranted = 'already_granted';
+
+    /** Approved leave cannot be cancelled once its first day has begun. */
+    case LeaveStarted = 'leave_started';
+
+    /** A revocation asked for a request that is not approved. */
+    case NotApproved = 'not_approved';
 }

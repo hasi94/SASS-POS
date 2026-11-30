@@ -702,5 +702,45 @@
         "checksum": "649ffcf105c54316192acaeb23ff5b2ed86a8f5ed2f6327e1ebcd16855ec4587",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 89,
+        "migration": "2026_11_30_004401_create_leave_types_table",
+        "phase": "expand",
+        "checksum": "866db057222d44a94cd65c3a9fc00662521e6194abcb32e149702ce237c8f971",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 90,
+        "migration": "2026_11_30_004402_create_leave_requests_table",
+        "phase": "expand",
+        "checksum": "b88d49d43aa015c322be5424368c11e86976fb45e552262788b5555fd36ac443",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 91,
+        "migration": "2026_11_30_004403_create_leave_request_days_table",
+        "phase": "expand",
+        "checksum": "dcf342cd471d42783c4a997020b2c23a940c8c2d59310d88c25e1c6366a90553",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 92,
+        "migration": "2026_11_30_004404_create_leave_ledger_entries_table",
+        "phase": "expand",
+        "checksum": "ce0559b744e23a62e8e6eaf8033644fec11516196a88d6f4ceb311584d963200",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 93,
+        "migration": "2026_11_30_004405_create_leave_balances_table",
+        "phase": "expand",
+        "checksum": "1ec9b35fe5e96db593ed748b1f34f53f818b257949713c1c1c3b335bd117bc32",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

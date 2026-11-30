@@ -32,21 +32,75 @@ final class ShiftResolver
 
     public function forDate(string $employeeId, string $date): ?ResolvedShift
     {
-        $match = null;
-
-        foreach ($this->assignments->ofEmployeeUnlocked($employeeId) as $row) {
-            if (AssignmentRules::appliesOn($this->assignments->spanOf($row), $date)) {
-                // Date order, so a later match is an assignment that starts later.
-                $match = $row;
-            }
-        }
+        $match = $this->matchOn($this->assignments->ofEmployeeUnlocked($employeeId), $date);
 
         if ($match === null) {
             return null;
         }
 
-        $shift = $this->shifts->anyByIdUnlocked((string) $match->shift_id);
+        return $this->resolved($match, $this->shifts->anyByIdUnlocked((string) $match->shift_id));
+    }
 
+    /**
+     * The shift in force on each of several dates, from **one** read of the
+     * employee's assignments and one read per distinct shift (T-044 plan
+     * Ruling 2): what a leave request over a range asks, instead of a
+     * statement per date inside a locked transaction.
+     *
+     * Each date is answered exactly as {@see self::forDate()} answers it, by
+     * the same matcher; the result is keyed by the date as given.
+     *
+     * @param  list<string>  $dates  `Y-m-d`
+     * @return array<string, ResolvedShift|null>
+     */
+    public function forDates(string $employeeId, array $dates): array
+    {
+        $assignments = $this->assignments->ofEmployeeUnlocked($employeeId);
+        $shifts = [];
+        $answers = [];
+
+        foreach ($dates as $date) {
+            $match = $this->matchOn($assignments, $date);
+
+            if ($match === null) {
+                $answers[$date] = null;
+
+                continue;
+            }
+
+            $shiftId = (string) $match->shift_id;
+
+            if (! array_key_exists($shiftId, $shifts)) {
+                $shifts[$shiftId] = $this->shifts->anyByIdUnlocked($shiftId);
+            }
+
+            $answers[$date] = $this->resolved($match, $shifts[$shiftId]);
+        }
+
+        return $answers;
+    }
+
+    /**
+     * The assignment in force on a date among an employee's, in date order: a
+     * later match is an assignment that starts later.
+     *
+     * @param  list<object>  $assignments
+     */
+    private function matchOn(array $assignments, string $date): ?object
+    {
+        $match = null;
+
+        foreach ($assignments as $row) {
+            if (AssignmentRules::appliesOn($this->assignments->spanOf($row), $date)) {
+                $match = $row;
+            }
+        }
+
+        return $match;
+    }
+
+    private function resolved(object $match, ?object $shift): ?ResolvedShift
+    {
         if ($shift === null) {
             return null;
         }

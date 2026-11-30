@@ -14,6 +14,8 @@ use Flexipos\Contracts\Access\DeclaresPermissions;
 use Flexipos\Hr\Attendance\Registry\AttendanceAuditActions;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
 use Flexipos\Hr\HrServiceProvider;
+use Flexipos\Hr\Leave\Registry\LeaveAuditActions;
+use Flexipos\Hr\Leave\Registry\LeavePermissions;
 use Flexipos\Hr\Registry\HrAuditActions;
 use Flexipos\Hr\Registry\HrPermissions;
 use Flexipos\Hr\Tests\Support\HrSeed;
@@ -104,7 +106,7 @@ it('declares the ten keys, in module hr, with a group, a description, and exactl
     ])->and($scoped)->toBe(AttendancePermissions::BRANCH_SCOPED);
 });
 
-it('shares no key with T-038\'s ten, and the provider declares the twenty in order (AC-9)', function () {
+it('shares no key with T-038\'s ten, and the provider declares the twenty-six in order (AC-9)', function () {
     expect(array_intersect(HrPermissions::KEYS, AttendancePermissions::KEYS))->toBe([]);
 
     /** @var HrServiceProvider $provider */
@@ -112,7 +114,7 @@ it('shares no key with T-038\'s ten, and the provider declares the twenty in ord
 
     expect($provider)->toBeInstanceOf(DeclaresPermissions::class)
         ->and(array_map(static fn ($d): string => $d->key, $provider->permissionDeclarations()))
-        ->toBe([...HrPermissions::KEYS, ...AttendancePermissions::KEYS]);
+        ->toBe([...HrPermissions::KEYS, ...AttendancePermissions::KEYS, ...LeavePermissions::KEYS]);
 });
 
 it('is found by the registry sweep and writes the ten rows with their attributes (AC-9)', function () {
@@ -132,8 +134,8 @@ it('is found by the registry sweep and writes the ten rows with their attributes
             ->and((bool) $row->is_branch_scoped)->toBe($declaration->isBranchScoped);
     }
 
-    // The module now holds twenty keys in the registry.
-    expect(HrSeed::connection()->table('permissions')->where('module', 'hr')->count())->toBe(20);
+    // The module now holds twenty-six keys in the registry (T-044 step 3 added leave's six to the twenty).
+    expect(HrSeed::connection()->table('permissions')->where('module', 'hr')->count())->toBe(26);
 });
 
 it('gives the owner the ten keys by data and bumps the holders of owner, and only them (AC-9)', function () {
@@ -194,6 +196,6 @@ it('declares its audit actions in the same module as T-038\'s, none duplicated (
 
     expect(array_keys($declared))->toBe(['hr'])
         ->and(AttendanceAuditActions::MODULE)->toBe(HrAuditActions::MODULE)
-        ->and($declared['hr'])->toBe([...HrAuditActions::ALL, ...AttendanceAuditActions::ALL])
+        ->and($declared['hr'])->toBe([...HrAuditActions::ALL, ...AttendanceAuditActions::ALL, ...LeaveAuditActions::ALL])
         ->and(array_values(array_unique($declared['hr'])))->toBe($declared['hr']);
 });

@@ -14,7 +14,7 @@ use Flexipos\Hr\Exceptions\HrRefused;
 | here, and a code removed fails here too.
 */
 
-it('has exactly the forty-seven codes of the spec, as a closed set', function () {
+it('has exactly the fifty-one codes of the spec, as a closed set', function () {
     $values = array_map(static fn (HrRefusal $case): string => $case->value, HrRefusal::cases());
 
     sort($values);
@@ -22,6 +22,7 @@ it('has exactly the forty-seven codes of the spec, as a closed set', function ()
     expect($values)->toBe([
         'already_active',
         'already_clocked_in',
+        'already_granted',
         'already_inactive',
         'already_on_break',
         'branch_mismatch',
@@ -42,7 +43,10 @@ it('has exactly the forty-seven codes of the spec, as a closed set', function ()
         'has_children',
         'has_dependents',
         'in_use',
+        'insufficient_balance',
+        'leave_started',
         'name_in_use',
+        'not_approved',
         'not_clocked_in',
         'not_found',
         'not_on_break',
@@ -67,7 +71,7 @@ it('has exactly the forty-seven codes of the spec, as a closed set', function ()
         'terminal_not_active',
         'time_in_future',
         'validation',
-    ])->and($values)->toHaveCount(47);
+    ])->and($values)->toHaveCount(51);
 });
 
 it('is only constructible through a cause, and carries reason, field and context', function () {

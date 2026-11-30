@@ -80,4 +80,35 @@ final class Authorize
     {
         return $actorId !== null && $this->resolver->decide($actorId, $key, $branchId)->allowed;
     }
+
+    /**
+     * {@see self::requireAt()} for an operation that either of several keys
+     * opens, asked at one branch (T-044 plan Ruling 3, AC-11, D-43).
+     *
+     * The first stage of a cancellation, before any row is read: the actor must
+     * hold at least one of the keys at the stated branch. The refusal names the
+     * **first** key and nothing finer, so the caller learns nothing about which
+     * of the others it lacks.
+     *
+     * @param  list<string>  $keys  at least one
+     *
+     * @throws HrRefused not_permitted
+     */
+    public function requireAnyAt(?string $actorId, array $keys, ?string $branchId): void
+    {
+        foreach ($keys as $key) {
+            if ($this->holdsAt($actorId, $key, $branchId)) {
+                return;
+            }
+        }
+
+        $first = $keys[0] ?? '';
+
+        throw HrRefused::because(
+            HrRefusal::NotPermitted,
+            "The permission [{$first}] is required.",
+            null,
+            ['permission' => $first],
+        );
+    }
 }

@@ -161,7 +161,11 @@ function closeOutNewTables(): array
         'overtime_records', 'shift_assignments', 'shifts',
     ];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038, $t041));
+    // T-044's five leave tables are excluded the same way: this sweep's
+    // exercise never writes a leave type, a request, a day, an entry or a balance.
+    $t044 = ['leave_balances', 'leave_ledger_entries', 'leave_request_days', 'leave_requests', 'leave_types'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t038, $t041, $t044));
 }
 
 /**

@@ -617,6 +617,13 @@ function tenantTreeTables(): array
         'attendance_corrections',
         'attendance_days',
         'overtime_records',
+        // T-044 step 1: the five leave tables (docs/database.md section
+        // 6.12).
+        'leave_types',
+        'leave_requests',
+        'leave_request_days',
+        'leave_ledger_entries',
+        'leave_balances',
     ]);
 
     sort($tables);
