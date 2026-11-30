@@ -6,6 +6,7 @@ namespace Flexipos\Hr\Leave\Rows;
 
 use Flexipos\Hr\Leave\Rules\CountedDay;
 use Flexipos\Hr\Leave\Support\LeaveDays;
+use Flexipos\Hr\Leave\Support\RequestStatus;
 use Flexipos\Hr\Support\TenantConnection;
 use Illuminate\Database\Query\Builder;
 
@@ -62,6 +63,45 @@ class RequestDayRows
                 ->get()
                 ->all(),
         ));
+    }
+
+    /**
+     * The counted dates of an employee's **approved** requests inside an
+     * inclusive range, with the request's half-day period and its type's code
+     * and paid flag, in date order then request id: what the payroll contract
+     * returns (AC-59, AC-60). No lock, and no join to an employee, so a leaver's
+     * leave is still read; the type's state is not judged either, so a request
+     * under a deactivated type is still returned.
+     *
+     * The joins to `leave_requests` and `leave_types` are the one place this
+     * class names them: the contract needs the status, the period and the type
+     * with each date.
+     *
+     * @return list<object{leave_date: string, leave_request_id: string, employee_id: string, quantity: int|float|string, half_day_period: ?string, leave_type_id: string, code: string, is_paid: int|bool}>
+     */
+    public function approvedOfEmployeeInRangeUnlocked(string $employeeId, string $from, string $to): array
+    {
+        return array_values($this->query()
+            ->join('leave_requests', 'leave_requests.id', '=', 'leave_request_days.leave_request_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
+            ->where('leave_request_days.employee_id', $employeeId)
+            ->where('leave_requests.status', RequestStatus::Approved->value)
+            ->where('leave_request_days.leave_date', '>=', $from)
+            ->where('leave_request_days.leave_date', '<=', $to)
+            ->select([
+                'leave_request_days.leave_date',
+                'leave_request_days.leave_request_id',
+                'leave_request_days.employee_id',
+                'leave_request_days.quantity',
+                'leave_requests.half_day_period',
+                'leave_requests.leave_type_id',
+                'leave_types.code',
+                'leave_types.is_paid',
+            ])
+            ->orderBy('leave_request_days.leave_date')
+            ->orderBy('leave_request_days.leave_request_id')
+            ->get()
+            ->all());
     }
 
     private function query(): Builder

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Flexipos\Hr\Tests\Leave\Support;
 
 use Flexipos\Access\Tests\Support\AccessSeed;
+use Flexipos\Hr\Exceptions\HrRefused;
 use Flexipos\Hr\Leave\Registry\LeavePermissions;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
 use Flexipos\Hr\Tests\Support\HrSeed;
@@ -292,6 +293,14 @@ final class LeaveSeed
     public static function snapshot(string $table): array
     {
         return HrSeed::snapshot($table);
+    }
+
+    /**
+     * Whether a refusal names a field, as the field it is about or among the fields of a rejected body.
+     */
+    public static function names(HrRefused $refused, string $field): bool
+    {
+        return $refused->field === $field || in_array($field, (array) ($refused->context['fields'] ?? []), true);
     }
 
     /**

@@ -11,6 +11,7 @@ use Flexipos\Contracts\Access\PermissionDeclaration;
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
 use Flexipos\Contracts\Hr\OrgChart;
 use Flexipos\Contracts\Hr\PayrollAttendance;
+use Flexipos\Contracts\Hr\PayrollLeave;
 use Flexipos\Contracts\Organization\DeclaresSettings;
 use Flexipos\Contracts\Organization\SettingDeclaration;
 use Flexipos\Hr\Attendance\Payroll\DatabasePayrollAttendance;
@@ -19,6 +20,7 @@ use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
 use Flexipos\Hr\Attendance\Settings\AttendanceSettings;
 use Flexipos\Hr\Documents\FilesystemStagedFileReader;
 use Flexipos\Hr\Documents\StagedFileReader;
+use Flexipos\Hr\Leave\Payroll\DatabasePayrollLeave;
 use Flexipos\Hr\Leave\Registry\LeaveAuditActions;
 use Flexipos\Hr\Leave\Registry\LeavePermissions;
 use Flexipos\Hr\Leave\Settings\LeaveSettings;
@@ -50,6 +52,9 @@ final class HrServiceProvider extends ServiceProvider implements DeclaresAuditAc
 
         // T-041 Ruling 9: what payroll reads and locks of attendance, and nothing else.
         $this->app->singleton(PayrollAttendance::class, DatabasePayrollAttendance::class);
+
+        // T-044 Ruling 11: what payroll reads of leave, and nothing else. No lock, no unlock.
+        $this->app->singleton(PayrollLeave::class, DatabasePayrollLeave::class);
 
         // Plan Ruling 11: every touch of a staged file's bytes goes through
         // this one seam, so a test binds a counting reader.

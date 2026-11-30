@@ -85,7 +85,7 @@ final class LeaveLedger
 
         foreach ($postings as $posting) {
             $this->ledger->insert([
-                'id' => strtoupper((string) Str::ulid()),
+                'id' => $posting->id ?? strtoupper((string) Str::ulid()),
                 'employee_id' => $employeeId,
                 'leave_type_id' => $typeId,
                 'period_year' => $year,

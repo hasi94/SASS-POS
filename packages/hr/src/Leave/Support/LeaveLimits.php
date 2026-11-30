@@ -43,6 +43,9 @@ final class LeaveLimits
     /** The earliest `period_year` a grant or an adjustment may name (AC-22). */
     public const YEAR_MIN = 2000;
 
+    /** The latest year a read filter may name (AC-25, AC-26): a bound on a filter value, not on a write. */
+    public const YEAR_MAX = 9999;
+
     /** How many years past the current UTC year a grant or an adjustment may name (AC-22). */
     public const YEARS_AHEAD = 1;
 

@@ -32,6 +32,17 @@ final class LeaveLedgerCheck
     private const FIGURES = ['entitled', 'adjusted', 'taken', 'pending', 'available'];
 
     /**
+     * The mismatches over the fixture tenant's own connection: what a slice's
+     * test asserts empty after it has run.
+     *
+     * @return list<string>
+     */
+    public static function mismatches(): array
+    {
+        return self::run(LeaveSeed::connection())['mismatches'];
+    }
+
+    /**
      * @return array{triples: list<string>, mismatches: list<string>}
      */
     public static function run(Connection $connection): array

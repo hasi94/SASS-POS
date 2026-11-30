@@ -84,6 +84,24 @@ class TypeRows
     }
 
     /**
+     * The code of each of these types, live or deleted, keyed by id, no lock:
+     * what orders a balance read by code (AC-25).
+     *
+     * @param  list<string>  $ids
+     * @return array<string, string>
+     */
+    public function codesUnlocked(array $ids): array
+    {
+        $codes = [];
+
+        foreach ($this->query()->select(['id', 'code'])->whereIn('id', $ids)->get() as $row) {
+            $codes[(string) $row->id] = (string) $row->code;
+        }
+
+        return $codes;
+    }
+
+    /**
      * One keyset page of live types, `ORDER BY code, id`, after the cursor
      * (AC-19). `$filters` are validated and in final form; the name is matched
      * case-insensitively with `%`, `_` and the escape character taken literally.

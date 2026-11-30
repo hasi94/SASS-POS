@@ -96,6 +96,12 @@ class LedgerRows
         return (int) $this->query()->where('leave_type_id', $typeId)->sharedLock()->count();
     }
 
+    /** One entry by id under a shared lock: what a grant or an adjustment reads back to name in its audit row. */
+    public function byIdShared(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->sharedLock()->first();
+    }
+
     // -- Writes ---------------------------------------------------------
 
     /**
@@ -113,7 +119,60 @@ class LedgerRows
         }
     }
 
+    // -- Plain reads: the read slices -------------------------------------
+
+    /**
+     * One keyset page of an employee's entries, `ORDER BY created_at, id`,
+     * after the cursor (AC-26). `$filters` are validated and in final form.
+     *
+     * @param  array<string, mixed>  $filters  `leave_type_id`, `period_year`, `kind`
+     * @return list<object>
+     */
+    public function pageUnlocked(string $employeeId, array $filters, int $limit, ?string $afterCreatedAt, ?string $afterId): array
+    {
+        $query = $this->query()->where('employee_id', $employeeId);
+
+        foreach (['leave_type_id', 'period_year', 'kind'] as $column) {
+            if (array_key_exists($column, $filters)) {
+                $query->where($column, $filters[$column]);
+            }
+        }
+
+        if ($afterCreatedAt !== null && $afterId !== null) {
+            $query->where(static function (Builder $keyset) use ($afterCreatedAt, $afterId): void {
+                $keyset->where('created_at', '>', $afterCreatedAt)
+                    ->orWhere(static function (Builder $tie) use ($afterCreatedAt, $afterId): void {
+                        $tie->where('created_at', $afterCreatedAt)->where('id', '>', $afterId);
+                    });
+            });
+        }
+
+        return array_values($query->orderBy('created_at')->orderBy('id')->limit($limit)->get()->all());
+    }
+
     // -- Row to value ------------------------------------------------------
+
+    /**
+     * What the ledger list returns for one entry (AC-26): the note is shown to
+     * a holder of the key, and the days are a four-decimal string.
+     *
+     * @return array<string, mixed>
+     */
+    public function present(object $row): array
+    {
+        /** @var object{id: string, leave_type_id: string, period_year: int|string, kind: string, days: int|float|string, request_id: ?string, note: ?string, created_by: string, created_at: string} $row */
+        return [
+            'id' => (string) $row->id,
+            'leave_type_id' => (string) $row->leave_type_id,
+            'period_year' => (int) $row->period_year,
+            'kind' => (string) $row->kind,
+            'days' => LeaveDays::fromStored($row->days)->toStored(),
+            'request_id' => $row->request_id === null ? null : (string) $row->request_id,
+            'note' => $row->note === null ? null : (string) $row->note,
+            'created_by' => (string) $row->created_by,
+            'created_at' => (string) $row->created_at,
+        ];
+    }
 
     /**
      * What an audit row carries for a ledger entry: ids, the year, the kind and

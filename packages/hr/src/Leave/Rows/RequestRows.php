@@ -29,6 +29,9 @@ use Illuminate\Database\UniqueConstraintViolationException;
  */
 class RequestRows
 {
+    /** The characters of a `Y-m-d` date: what a DATE column is cut to, whichever way the engine renders it. */
+    private const DATE_LENGTH = 10;
+
     public function __construct(private readonly TenantConnection $tenant) {}
 
     // -- Locking reads: the write path ----------------------------------
@@ -116,7 +119,110 @@ class RequestRows
         return $this->query()->where('id', $id)->first();
     }
 
+    /**
+     * One keyset page of requests, `ORDER BY from_date, id`, after the cursor
+     * (AC-45). `$filters` are validated and in final form; `from` and `to`
+     * bound `from_date`, both ends inclusive. Nothing here joins a parent: a
+     * request of a deleted employee or of an inactive type is still read.
+     *
+     * @param  array<string, mixed>  $filters  `employee_id`, `leave_type_id`, `branch_id`, `status`, `from`, `to`
+     * @return list<object>
+     */
+    public function pageUnlocked(array $filters, int $limit, ?string $afterFromDate, ?string $afterId): array
+    {
+        $query = $this->query();
+
+        foreach (['employee_id', 'leave_type_id', 'branch_id', 'status'] as $column) {
+            if (array_key_exists($column, $filters)) {
+                $query->where($column, $filters[$column]);
+            }
+        }
+
+        if (array_key_exists('from', $filters)) {
+            $query->where('from_date', '>=', $filters['from']);
+        }
+
+        if (array_key_exists('to', $filters)) {
+            $query->where('from_date', '<=', $filters['to']);
+        }
+
+        if ($afterFromDate !== null && $afterId !== null) {
+            $query->where(static function (Builder $keyset) use ($afterFromDate, $afterId): void {
+                $keyset->where('from_date', '>', $afterFromDate)
+                    ->orWhere(static function (Builder $tie) use ($afterFromDate, $afterId): void {
+                        $tie->where('from_date', $afterFromDate)->where('id', '>', $afterId);
+                    });
+            });
+        }
+
+        return array_values($query->orderBy('from_date')->orderBy('id')->limit($limit)->get()->all());
+    }
+
+    /**
+     * How many **pending** requests of these employees intersect an inclusive
+     * range, no lock (AC-61): the payroll contract's readiness. A soft-deleted
+     * employee's requests count: nothing here joins `employees`.
+     *
+     * @param  list<string>  $employeeIds
+     */
+    public function pendingCountInRangeUnlocked(array $employeeIds, string $from, string $to): int
+    {
+        return (int) $this->query()
+            ->whereIn('employee_id', $employeeIds)
+            ->where('status', RequestStatus::Pending->value)
+            ->where('from_date', '<=', $to)
+            ->where('to_date', '>=', $from)
+            ->count();
+    }
+
     // -- Row to value ------------------------------------------------------
+
+    /**
+     * What the request reads return for one request (AC-45): every field of the
+     * row a viewer may see, the days as a four-decimal string. The reason and
+     * the notes are shown here, to holders of the view key; only audit rows
+     * keep them out (AC-64).
+     *
+     * @return array<string, mixed>
+     */
+    public function present(object $row): array
+    {
+        /** @var object{id: string, employee_id: string, leave_type_id: string, branch_id: string, period_year: int|string, from_date: string, to_date: string, days: int|float|string, is_half_day: int|bool, half_day_period: ?string, reason: ?string, status: string, requested_by: string, decided_by: ?string, decided_at: ?string, decision_note: ?string, cancelled_by: ?string, cancelled_at: ?string, cancel_note: ?string, created_at: string} $row */
+        return [
+            'id' => (string) $row->id,
+            'employee_id' => (string) $row->employee_id,
+            'leave_type_id' => (string) $row->leave_type_id,
+            'branch_id' => (string) $row->branch_id,
+            'period_year' => (int) $row->period_year,
+            'from_date' => substr((string) $row->from_date, 0, 10),
+            'to_date' => substr((string) $row->to_date, 0, 10),
+            'days' => LeaveDays::fromStored($row->days)->toStored(),
+            'is_half_day' => (bool) $row->is_half_day,
+            'half_day_period' => $row->half_day_period === null ? null : (string) $row->half_day_period,
+            'reason' => $row->reason === null ? null : (string) $row->reason,
+            'status' => (string) $row->status,
+            'requested_by' => (string) $row->requested_by,
+            'decided_by' => $row->decided_by === null ? null : (string) $row->decided_by,
+            'decided_at' => $row->decided_at === null ? null : (string) $row->decided_at,
+            'decision_note' => $row->decision_note === null ? null : (string) $row->decision_note,
+            'cancelled_by' => $row->cancelled_by === null ? null : (string) $row->cancelled_by,
+            'cancelled_at' => $row->cancelled_at === null ? null : (string) $row->cancelled_at,
+            'cancel_note' => $row->cancel_note === null ? null : (string) $row->cancel_note,
+            'created_at' => (string) $row->created_at,
+        ];
+    }
+
+    /** The first date of a stored request as `Y-m-d`, whichever way the engine renders a DATE: a mapper, it reads no table. */
+    public function fromDateOf(object $row): string
+    {
+        return $this->dateOf((string) $row->from_date);
+    }
+
+    /** The last date of a stored request as `Y-m-d`: a mapper, it reads no table. */
+    public function toDateOf(object $row): string
+    {
+        return $this->dateOf((string) $row->to_date);
+    }
 
     /**
      * What an audit row carries for a request: ids, dates, the days and the
@@ -147,6 +253,11 @@ class RequestRows
             'cancelled_by' => $row->cancelled_by === null ? null : (string) $row->cancelled_by,
             'cancelled_at' => $row->cancelled_at === null ? null : (string) $row->cancelled_at,
         ];
+    }
+
+    private function dateOf(string $stored): string
+    {
+        return substr($stored, 0, self::DATE_LENGTH);
     }
 
     private function query(): Builder

@@ -129,13 +129,36 @@ function leaveBranchScopedSlices(): array
 }
 
 /**
+ * The key a refusal of the slice names. For the cancellation it is the first of its two keys: the first stage asks for either,
+ * and a refusal at that stage names the first.
+ */
+function leaveRefusalKey(string $slice): string
+{
+    $operation = array_values(array_filter(LeaveOperations::all(), static fn (array $candidate): bool => $candidate['slice'] === $slice))[0];
+
+    return (string) ($slice === 'CancelLeave' ? $operation['permission'] : ($operation['others'] ?? $operation['permission']));
+}
+
+/**
+ * The keys a caller of the slice must also lack to hold none of the keys the first stage asks for.
+ *
+ * @return list<string>
+ */
+function leaveAlsoWithheld(string $slice): array
+{
+    $operation = array_values(array_filter(LeaveOperations::all(), static fn (array $candidate): bool => $candidate['slice'] === $slice))[0];
+
+    return $slice === 'CancelLeave' ? [(string) $operation['permission']] : [];
+}
+
+/**
  * The caller of one kind, without the slice's key.
  */
-function leaveCaller(string $kind, string $key): ?string
+function leaveCaller(string $kind, string $key, string ...$alsoWithheld): ?string
 {
     return match ($kind) {
         'no key' => LeaveSeed::nobody(),
-        'every other key' => LeaveSeed::allExcept('others', $key),
+        'every other key' => LeaveSeed::allExcept('others', $key, ...$alsoWithheld),
         'null actor' => null,
         'deleted holder' => (function () use ($key): string {
             $id = LeaveSeed::actor('ghost', [$key]);
@@ -166,10 +189,10 @@ it('has one matrix row per operation in the directory, and one malformed twin fo
 });
 
 it('refuses a caller without the key before any leave or attendance statement runs, for every slice, with the valid body and a malformed one (AC-11)', function (string $slice, string $callerKind, string $body) {
-    $key = leaveKeysBySlice()[$slice];
+    $key = leaveRefusalKey($slice);
 
     $targets = LeaveMatrix::targets();
-    $actor = leaveCaller($callerKind, $key);
+    $actor = leaveCaller($callerKind, leaveKeysBySlice()[$slice], ...leaveAlsoWithheld($slice));
     $callable = $body === 'valid' ? LeaveMatrix::slices()[$slice] : LeaveMatrix::malformed()[$slice];
 
     $before = LeaveSeed::count('audit_logs');
@@ -203,7 +226,7 @@ it('lets the holder of exactly the key past authorization, for every slice (the 
 
     // The listener's liveness: a write slice that got past authorization opened a transaction,
     // so a zero in the refusal case above is a reading, not a listener that sees nothing.
-    if ($key === LeavePermissions::MANAGE_TYPES || $key === LeavePermissions::MANAGE_BALANCES || $key === LeavePermissions::APPROVE) {
+    if (in_array($key, [LeavePermissions::MANAGE_TYPES, LeavePermissions::MANAGE_BALANCES, LeavePermissions::APPROVE], true)) {
         expect($begins)->toBeGreaterThan(0);
     }
 
@@ -248,11 +271,14 @@ it('asks the first key for the actor\'s own call and the second for another\'s, 
 
     fwrite(STDOUT, "\noperations that name two keys with a self variant: ".(implode(', ', array_keys($selves)) ?: '(none yet)')."\n");
 
+    $round = 0;
+
     foreach ($selves as $slice => $self) {
         $operation = array_values(array_filter(LeaveOperations::all(), static fn (array $candidate): bool => $candidate['slice'] === $slice))[0];
         $own = (string) $operation['permission'];
         $others = (string) $operation['others'];
-        $targets = LeaveMatrix::targets();
+        // One set of targets for each operation: the codes carry the round so a second round does not collide with the first.
+        $targets = LeaveMatrix::targets('-'.++$round);
 
         $holdsOthers = LeaveSeed::actor('holds-others-'.$slice, [$others]);
         $holdsOwn = LeaveSeed::actor('holds-own-'.$slice, [$own]);
@@ -284,7 +310,8 @@ it('refuses a holder at one branch at another, passes them at their own, and pas
     foreach (leaveBranchScopedSlices() as $slice) {
         $cells++;
         $key = leaveKeysBySlice()[$slice];
-        $targets = LeaveMatrix::targets();
+        // One set of targets for each operation: the codes carry the round so a second does not collide with the first.
+        $targets = LeaveMatrix::targets('-c'.$cells);
         $atBranch = LeaveMatrix::atBranch()[$slice];
 
         $x = $targets['branch'];
@@ -292,11 +319,13 @@ it('refuses a holder at one branch at another, passes them at their own, and pas
 
         $holderAtX = LeaveSeed::actor('holder-x-'.$slice, [$key], $x);
         $companyWide = LeaveSeed::actor('company-wide-'.$slice, [$key]);
+        $forHolder = LeaveMatrix::forBranchCell($targets, $slice, $holderAtX);
+        $forWide = LeaveMatrix::forBranchCell($targets, $slice, $companyWide);
 
-        [$atX] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $x), $holderAtX, $targets);
-        [$atY] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $y), $holderAtX, $targets);
-        [$wideAtX] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $x), $companyWide, $targets);
-        [$wideAtY] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $y), $companyWide, $targets);
+        [$atX] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $x), $holderAtX, $forHolder);
+        [$atY] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $y), $holderAtX, $forHolder);
+        [$wideAtX] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $x), $companyWide, $forWide);
+        [$wideAtY] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $y), $companyWide, $forWide);
 
         expect([$slice => $atX?->reason])->not->toBe([$slice => HrRefusal::NotPermitted])
             ->and([$slice => $atY?->reason])->toBe([$slice => HrRefusal::NotPermitted])
@@ -314,12 +343,14 @@ it('refuses a branch-scoped key asked with no branch or a malformed one, for a b
     foreach (leaveBranchScopedSlices() as $slice) {
         $cells++;
         $key = leaveKeysBySlice()[$slice];
-        $targets = LeaveMatrix::targets();
+        $targets = LeaveMatrix::targets('-n'.$cells);
         $atBranch = LeaveMatrix::atBranch()[$slice];
 
         foreach ([LeaveSeed::actor('holder-x-'.$slice, [$key], $targets['branch']), LeaveSeed::actor('company-wide-'.$slice, [$key])] as $actor) {
+            $prepared = LeaveMatrix::forBranchCell($targets, $slice, $actor);
+
             foreach ([null, 'not-a-branch'] as $branch) {
-                [$refused, $sql] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $branch), $actor, $targets);
+                [$refused, $sql] = leaveRunRecorded(static fn (?string $a, array $t) => $atBranch($a, $t, $branch), $actor, $prepared);
 
                 expect([$slice => $refused?->reason])->toBe([$slice => HrRefusal::NotPermitted])
                     ->and(array_values(array_filter($sql, leaveTouchesLeaveOrAttendanceTables(...))))->toBe([]);

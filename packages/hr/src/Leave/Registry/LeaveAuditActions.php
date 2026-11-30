@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Leave\Registry;
 
+use Flexipos\Hr\Leave\Features\AdjustLeaveBalance\AdjustLeaveBalanceHandler;
+use Flexipos\Hr\Leave\Features\ApproveLeave\ApproveLeaveHandler;
+use Flexipos\Hr\Leave\Features\CancelLeave\CancelLeaveHandler;
 use Flexipos\Hr\Leave\Features\CreateLeaveType\CreateLeaveTypeHandler;
 use Flexipos\Hr\Leave\Features\DeactivateLeaveType\DeactivateLeaveTypeHandler;
 use Flexipos\Hr\Leave\Features\DeleteLeaveType\DeleteLeaveTypeHandler;
+use Flexipos\Hr\Leave\Features\GrantLeaveEntitlement\GrantLeaveEntitlementHandler;
 use Flexipos\Hr\Leave\Features\ReactivateLeaveType\ReactivateLeaveTypeHandler;
+use Flexipos\Hr\Leave\Features\RejectLeave\RejectLeaveHandler;
+use Flexipos\Hr\Leave\Features\RequestLeave\RequestLeaveHandler;
+use Flexipos\Hr\Leave\Features\RevokeLeave\RevokeLeaveHandler;
 use Flexipos\Hr\Leave\Features\UpdateLeaveType\UpdateLeaveTypeHandler;
 use Flexipos\Hr\Registry\HrAuditActions;
 
@@ -46,6 +53,13 @@ final class LeaveAuditActions
         DeactivateLeaveTypeHandler::ACTION,
         ReactivateLeaveTypeHandler::ACTION,
         DeleteLeaveTypeHandler::ACTION,
+        GrantLeaveEntitlementHandler::ACTION,
+        AdjustLeaveBalanceHandler::ACTION,
+        RequestLeaveHandler::ACTION,
+        ApproveLeaveHandler::ACTION,
+        RejectLeaveHandler::ACTION,
+        CancelLeaveHandler::ACTION,
+        RevokeLeaveHandler::ACTION,
     ];
 
     private function __construct() {}

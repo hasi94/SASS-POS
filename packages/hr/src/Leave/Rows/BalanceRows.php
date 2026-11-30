@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Leave\Rows;
 
+use Flexipos\Hr\Leave\Support\LeaveDays;
 use Flexipos\Hr\Support\TenantConnection;
 use Illuminate\Database\Query\Builder;
 
@@ -62,6 +63,49 @@ class BalanceRows
     public function update(string $id, array $changes): void
     {
         $this->query()->where('id', $id)->update($changes);
+    }
+
+    // -- Plain reads: the read slices -------------------------------------
+
+    /**
+     * The balance rows of one employee, optionally for one type and one year, no
+     * lock (AC-25). A triple with no row is not here: it is zero.
+     *
+     * @return list<object>
+     */
+    public function ofEmployeeUnlocked(string $employeeId, ?string $typeId, ?int $year): array
+    {
+        $query = $this->query()->where('employee_id', $employeeId);
+
+        if ($typeId !== null) {
+            $query->where('leave_type_id', $typeId);
+        }
+
+        if ($year !== null) {
+            $query->where('period_year', $year);
+        }
+
+        return array_values($query->orderBy('id')->get()->all());
+    }
+
+    /**
+     * What the balance read returns for one row (AC-25): the five figures as
+     * four-decimal strings.
+     *
+     * @return array<string, mixed>
+     */
+    public function present(object $row): array
+    {
+        /** @var object{leave_type_id: string, period_year: int|string, entitled: int|float|string, adjusted: int|float|string, taken: int|float|string, pending: int|float|string, available: int|float|string} $row */
+        return [
+            'leave_type_id' => (string) $row->leave_type_id,
+            'period_year' => (int) $row->period_year,
+            'entitled' => LeaveDays::fromStored($row->entitled)->toStored(),
+            'adjusted' => LeaveDays::fromStored($row->adjusted)->toStored(),
+            'taken' => LeaveDays::fromStored($row->taken)->toStored(),
+            'pending' => LeaveDays::fromStored($row->pending)->toStored(),
+            'available' => LeaveDays::fromStored($row->available)->toStored(),
+        ];
     }
 
     private function query(): Builder

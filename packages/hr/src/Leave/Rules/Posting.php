@@ -20,6 +20,10 @@ use LogicException;
  * release, a take and a restore belong to one request; an entitlement and an
  * adjustment belong to none. Only an adjustment carries a note.
  *
+ * The entry's own id is optional: a caller that must name the new entry in its
+ * audit row (a grant, an adjustment) supplies it; otherwise the ledger writer
+ * generates one.
+ *
  * A breach is a `LogicException`: the rules in front of this never build one.
  */
 final readonly class Posting
@@ -29,6 +33,7 @@ final readonly class Posting
         public LeaveDays $days,
         public ?string $requestId,
         public ?string $note = null,
+        public ?string $id = null,
     ) {
         if ($days->isZero()) {
             throw new LogicException('A ledger entry never moves nothing.');
