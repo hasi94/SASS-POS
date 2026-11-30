@@ -226,9 +226,10 @@ it('turns a racing send that the lookups missed into a replay through the unique
     $first = World::request($w, ['id' => $id]);
 
     // The stored request no longer blocks as an overlap, so the insert is what meets it. The lookup before the
-    // transaction and the re-check inside it both answer null once, as if the other send had not committed yet.
+    // transaction and the re-check inside it (a plain read, W-1: a locking read of an absent key takes a gap lock)
+    // both answer null once, as if the other send had not committed yet.
     LeaveSeed::connection()->table('leave_requests')->where('id', $id)->update(['status' => 'rejected']);
-    app()->instance(RequestRows::class, leaveRpBlindRows(1, 1));
+    app()->instance(RequestRows::class, leaveRpBlindRows(2, 1));
 
     $before = World::counts();
     $raced = World::request($w, ['id' => $id]);
@@ -250,7 +251,7 @@ it('turns a racing send with another employee in its payload into replay_conflic
     World::request($w, ['id' => $id, 'leave_type_id' => $w['calendar']], $wide);
 
     LeaveSeed::connection()->table('leave_requests')->where('id', $id)->update(['status' => 'rejected']);
-    app()->instance(RequestRows::class, leaveRpBlindRows(1, 1));
+    app()->instance(RequestRows::class, leaveRpBlindRows(2, 1));
 
     $before = World::counts();
 

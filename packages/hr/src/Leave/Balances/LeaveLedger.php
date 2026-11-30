@@ -36,10 +36,15 @@ use LogicException;
  * {@see self::figures()} is what every decision reads (a request's balance
  * check, a negative adjustment's): the ledger, never the stored row.
  *
- * It does not lock the balance row as a guard: the row may not exist before the
- * first entry, and a locking read over a range that does not exist guards
- * nothing. `BalanceRows::forUpdate` is taken to write the row consistently; the
- * employee's row is what serialises the writers.
+ * It does not lock the balance row, nor the ledger range it reads: the row may
+ * not exist before the first entry and the range is usually empty, and a
+ * locking read over a range that does not exist guards nothing while, on
+ * InnoDB, it takes a gap lock that two employees adjacent in the index hold
+ * together and that blocks each one's insert (T-044 fix round W-1). The
+ * employee's row, held exclusively by the caller's transaction, is what
+ * serialises the writers of a triple; the unique keys of both tables remain the
+ * backstop. The reads here are plain reads that start the transaction's
+ * snapshot **after** that lock, and `post` refuses to run outside a transaction.
  */
 final class LeaveLedger
 {
@@ -50,12 +55,13 @@ final class LeaveLedger
     ) {}
 
     /**
-     * The five figures of a triple, derived from its ledger entries under a
-     * shared lock. A triple with no entry is all zero.
+     * The five figures of a triple, derived from its ledger entries by a plain
+     * read. A triple with no entry is all zero. **Call it only inside a
+     * transaction that has locked the employee's row.**
      */
     public function figures(string $employeeId, string $typeId, int $year): BalanceFigures
     {
-        return BalanceFigures::fromEntries($this->ledger->entriesOfTripleShared($employeeId, $typeId, $year));
+        return BalanceFigures::fromEntries($this->ledger->entriesOfTripleUnlocked($employeeId, $typeId, $year));
     }
 
     /**
@@ -81,7 +87,7 @@ final class LeaveLedger
             return $this->figures($employeeId, $typeId, $year);
         }
 
-        $row = $this->balances->forUpdate($employeeId, $typeId, $year);
+        $row = $this->balances->ofTripleUnlocked($employeeId, $typeId, $year);
 
         foreach ($postings as $posting) {
             $this->ledger->insert([

@@ -79,13 +79,10 @@ it('names the lock of every read: FOR UPDATE, shared, or none for an Unlocked on
         'TypeRows::byCodeShared' => [fn () => $types->byCodeShared('RL'), $shared],
         'RequestRows::byIdForUpdate' => [fn () => $requests->byIdForUpdate($request), $forUpdate],
         'RequestRows::byIdShared' => [fn () => $requests->byIdShared($request), $shared],
-        'RequestRows::activeForEmployeeInRangeShared' => [fn () => $requests->activeForEmployeeInRangeShared($employee, '2026-12-01', '2026-12-31'), $shared],
         'RequestRows::countByTypeShared' => [fn () => $requests->countByTypeShared($type), $shared],
-        'LedgerRows::entriesOfTripleShared' => [fn () => $ledger->entriesOfTripleShared($employee, $type, 2026), $shared],
         'LedgerRows::kindsOfRequestShared' => [fn () => $ledger->kindsOfRequestShared($request), $shared],
         'LedgerRows::hasEntitlementShared' => [fn () => $ledger->hasEntitlementShared($employee, $type, 2026), $shared],
         'LedgerRows::countByTypeShared' => [fn () => $ledger->countByTypeShared($type), $shared],
-        'BalanceRows::forUpdate' => [fn () => $balances->forUpdate($employee, $type, 2026), $forUpdate],
         'BalanceRows::countByTypeShared' => [fn () => $balances->countByTypeShared($type), $shared],
     ];
 
@@ -105,6 +102,11 @@ it('names the lock of every read: FOR UPDATE, shared, or none for an Unlocked on
         'TypeRows::pageUnlocked' => fn () => $types->pageUnlocked([], 10, null, null),
         'RequestRows::byIdUnlocked' => fn () => $requests->byIdUnlocked($request),
         'RequestDayRows::ofRequestUnlocked' => fn () => app(RequestDayRows::class)->ofRequestUnlocked($request),
+        // W-1: the four reads that run over a range that may be empty and are followed by an insert into the same index take no lock.
+        'RequestRows::activeForEmployeeInRangeUnlocked' => fn () => $requests->activeForEmployeeInRangeUnlocked($employee, '2026-12-01', '2026-12-31'),
+        'LedgerRows::entriesOfTripleUnlocked' => fn () => $ledger->entriesOfTripleUnlocked($employee, $type, 2026),
+        'LedgerRows::hasEntitlementUnlocked' => fn () => $ledger->hasEntitlementUnlocked($employee, $type, 2026),
+        'BalanceRows::ofTripleUnlocked' => fn () => $balances->ofTripleUnlocked($employee, $type, 2026),
     ];
 
     foreach ($unlocked as $name => $read) {
@@ -132,15 +134,15 @@ it('finds an employee\'s pending and approved requests that intersect a range, a
 
     $ids = static fn (array $found): array => array_map(static fn (object $row): string => (string) $row->id, $found);
 
-    expect($ids($rows->activeForEmployeeInRangeShared($employee, '2026-12-01', '2026-12-31')))->toBe([$pending, $approved])
+    expect($ids($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-01', '2026-12-31')))->toBe([$pending, $approved])
         // A range touching the first request's last day, and one touching only the second's first day.
-        ->and($ids($rows->activeForEmployeeInRangeShared($employee, '2026-12-09', '2026-12-09')))->toBe([$pending])
-        ->and($ids($rows->activeForEmployeeInRangeShared($employee, '2026-12-14', '2026-12-14')))->toBe([$approved])
+        ->and($ids($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-09', '2026-12-09')))->toBe([$pending])
+        ->and($ids($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-14', '2026-12-14')))->toBe([$approved])
         // Adjacent on either side: no intersection.
-        ->and($rows->activeForEmployeeInRangeShared($employee, '2026-12-10', '2026-12-13'))->toBe([])
-        ->and($rows->activeForEmployeeInRangeShared($employee, '2026-12-01', '2026-12-06'))->toBe([])
+        ->and($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-10', '2026-12-13'))->toBe([])
+        ->and($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-01', '2026-12-06'))->toBe([])
         // Leaving one out compares a request with the others (plan Q-4).
-        ->and($ids($rows->activeForEmployeeInRangeShared($employee, '2026-12-01', '2026-12-31', $pending)))->toBe([$approved]);
+        ->and($ids($rows->activeForEmployeeInRangeUnlocked($employee, '2026-12-01', '2026-12-31', $pending)))->toBe([$approved]);
 });
 
 it('reads a type\'s references from the three tables that carry one, each under its own gateway (AC-16, AC-18)', function () {
@@ -168,8 +170,8 @@ it('reads a triple\'s entries as kinds and whole half days, the stand-in\'s numb
     $request = LeaveSeed::request($employee, $type, $branch);
     $ledger = app(LedgerRows::class);
 
-    expect($ledger->entriesOfTripleShared($employee, $type, 2026))->toBe([])
-        ->and($ledger->hasEntitlementShared($employee, $type, 2026))->toBeFalse();
+    expect($ledger->entriesOfTripleUnlocked($employee, $type, 2026))->toBe([])
+        ->and($ledger->hasEntitlementUnlocked($employee, $type, 2026))->toBeFalse();
 
     LeaveSeed::entry($employee, $type, 'entitlement', '20.0000', ['created_at' => '2026-11-10 09:00:00.000']);
     LeaveSeed::entry($employee, $type, 'hold', '-2.5000', ['request_id' => $request, 'created_at' => '2026-11-10 09:00:01.000']);
@@ -177,14 +179,14 @@ it('reads a triple\'s entries as kinds and whole half days, the stand-in\'s numb
     LeaveSeed::entry($employee, $type, 'adjustment', '1.0000', ['period_year' => 2027]);
     LeaveSeed::entry($other, $type, 'adjustment', '1.0000');
 
-    expect($ledger->entriesOfTripleShared($employee, $type, 2026))->toBe([
+    expect($ledger->entriesOfTripleUnlocked($employee, $type, 2026))->toBe([
         ['kind' => LedgerKind::Entitlement, 'halves' => 40],
         ['kind' => LedgerKind::Hold, 'halves' => -5],
     ])
         ->and($ledger->kindsOfRequestShared($request))->toBe([LedgerKind::Hold])
-        ->and($ledger->hasEntitlementShared($employee, $type, 2026))->toBeTrue()
-        ->and($ledger->hasEntitlementShared($employee, $type, 2027))->toBeFalse()
-        ->and($ledger->hasEntitlementShared($other, $type, 2026))->toBeFalse();
+        ->and($ledger->hasEntitlementUnlocked($employee, $type, 2026))->toBeTrue()
+        ->and($ledger->hasEntitlementUnlocked($employee, $type, 2027))->toBeFalse()
+        ->and($ledger->hasEntitlementUnlocked($other, $type, 2026))->toBeFalse();
 });
 
 it('writes the counted dates once, in date order, in the stored scale, and reads them back', function () {

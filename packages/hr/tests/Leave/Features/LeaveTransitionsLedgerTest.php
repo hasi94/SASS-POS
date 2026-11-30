@@ -180,12 +180,21 @@ it('writes nothing on a second cancel of the same request, the unique key being 
 
 it('keeps the balances of two types and two years apart through the decisions (AC-53)', function () {
     $w = World::make();
+    // The calendar type has a second year, funded apart (the request's year is the year of its first date).
+    LeaveRequestWorld::fund($w['employee'], $w['calendar'], '6.0000', 2027);
+
     $calendar = World::pending($w, ['leave_type_id' => $w['calendar'], 'from_date' => '2026-12-21', 'to_date' => '2026-12-22']);
+    $nextYear = World::pending($w, ['leave_type_id' => $w['calendar'], 'from_date' => '2027-01-11', 'to_date' => '2027-01-11']);
     $working = World::pending($w, ['from_date' => '2026-12-07', 'to_date' => '2026-12-07']);
 
+    // Both years are held before either request is decided, so a decision that touched the wrong year would show.
+    expect(LeaveRequestWorld::figures($w['employee'], $w['calendar'], 2027)['pending'])->toBe(1.0);
+
     World::approve($calendar, $w);
+    World::approve($nextYear, $w);
     World::reject($working, $w);
 
     expect(World::figures($w, $w['calendar']))->toBe(['entitled' => 10.0, 'adjusted' => 0.0, 'taken' => 2.0, 'pending' => 0.0, 'available' => 8.0])
+        ->and(LeaveRequestWorld::figures($w['employee'], $w['calendar'], 2027))->toBe(['entitled' => 6.0, 'adjusted' => 0.0, 'taken' => 1.0, 'pending' => 0.0, 'available' => 5.0])
         ->and(World::figures($w))->toBe(LEAVE_TR_START);
 });

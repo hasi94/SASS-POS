@@ -43,6 +43,11 @@ final class DatabaseEmployeeStandings implements EmployeeStandings
         return $this->standing($row);
     }
 
+    public function existsIncludingDeleted(string $id): bool
+    {
+        return $this->tenant->get()->table('employees')->where('id', $id)->exists();
+    }
+
     public function lockStandingOf(string $id): EmployeeStanding
     {
         $connection = $this->tenant->get();

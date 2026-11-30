@@ -43,7 +43,10 @@ use LogicException;
  * probationer or a suspended person may be pre-granted), the type exists and is
  * active, keeps a balance, has an amount to grant, and no entitlement exists
  * for the triple (`already_granted`). The unique key over the entitlement
- * marker is the backstop behind that check and is mapped to the same refusal.
+ * marker is the backstop behind that check and is mapped to the same refusal
+ * only after a re-read finds an entitlement for the triple; any other unique
+ * violation is rethrown. The check is a plain read taken after the employee lock
+ * (T-044 fix round W-1): over an empty range a locking read would take a gap lock.
  *
  * The entry and the balance row are written by the one ledger writer in this
  * transaction. The audit row names the new ledger entry and carries ids, the
@@ -135,13 +138,20 @@ final class GrantLeaveEntitlementHandler
                 throw HrRefused::validation('days', 'The days are required: this leave type has no yearly entitlement to grant.');
             }
 
-            if ($this->entries->hasEntitlementShared($employeeId, $typeId, $year)) {
+            if ($this->entries->hasEntitlementUnlocked($employeeId, $typeId, $year)) {
                 throw $this->alreadyGranted();
             }
 
             try {
                 $this->ledger->post($employeeId, $typeId, $year, [new Posting(LedgerKind::Entitlement, $amount, null, null, $entryId)], $actorId, $now);
-            } catch (UniqueConstraintViolationException) {
+            } catch (UniqueConstraintViolationException $violation) {
+                // The backstop, narrowed: it is "already granted" only when an entitlement for the triple is there to be
+                // read (a current read, after the refused insert). Any other duplicate, the entry's own id or a request's
+                // kind, is not a second grant and is not reported as one.
+                if (! $this->entries->hasEntitlementShared($employeeId, $typeId, $year)) {
+                    throw $violation;
+                }
+
                 throw $this->alreadyGranted();
             }
 

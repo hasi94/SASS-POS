@@ -97,6 +97,10 @@ final class RejectLeaveHandler
         $this->tenant->get()->transaction(function () use ($actorId, $stated, $id, $found, $note, $nowMs): void {
             $this->locks->lock((string) $found->employee_id, [$actorId]);
 
+            // The type is read, shared, right after the employee lock and before the request is locked: a type writer locks the type
+            // and then counts the requests that name it, so both orders must meet at the type first (W-2). The type id never changes.
+            $type = $this->types->anyByIdShared((string) $found->leave_type_id);
+
             $row = $this->requests->byIdForUpdate($id);
 
             if ($row === null) {
@@ -112,7 +116,6 @@ final class RejectLeaveHandler
             ThirdPerson::assert($actorId, (string) $row->employee_id, (string) $row->requested_by);
 
             $existing = $this->entries->kindsOfRequestShared($id);
-            $type = $this->types->anyByIdShared((string) $row->leave_type_id);
 
             if ($type === null) {
                 throw new LogicException('A leave request names a leave type that does not exist.');

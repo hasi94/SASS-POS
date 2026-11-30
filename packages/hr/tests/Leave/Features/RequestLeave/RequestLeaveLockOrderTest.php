@@ -10,6 +10,7 @@ use Flexipos\Hr\Tests\Attendance\Support\AttendanceLockProbe;
 use Flexipos\Hr\Tests\Attendance\Support\LockMarkingGrammar;
 use Flexipos\Hr\Tests\Leave\Support\LeaveRequestWorld as World;
 use Flexipos\Hr\Tests\Leave\Support\LeaveSeed;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /*
@@ -92,32 +93,62 @@ it('locks one row when the employee requests for themselves, then reads the leav
         ->and($inside[1])->not->toContain('"employees"');
 });
 
-it('takes the shared and exclusive locks of Ruling 4 in order: the type shared, the ledger shared, the balance exclusive (Ruling 4)', function () {
+it('re-checks a supplied request id with a plain read, not a locking read of a key that is not there (W-1)', function () {
+    $w = World::make();
+    World::fund($w['employee'], $w['type'], '5.0000');
+
+    $inside = AttendanceLockProbe::inTransaction(AttendanceLockProbe::during(
+        fn () => World::request($w, ['id' => strtoupper((string) Str::ulid())]),
+    ));
+
+    // The first statement on `leave_requests` inside the transaction is the re-check by id; the insert comes after it.
+    $position = array_key_first(array_filter($inside, static fn (string $sql): bool => str_contains($sql, 'from "leave_requests" where "id" = ?')));
+
+    expect($position)->not->toBeNull()
+        ->and($inside[$position])->not->toContain(LockMarkingGrammar::SHARED)
+        ->and($inside[$position])->not->toContain(LockMarkingGrammar::FOR_UPDATE)
+        ->and($inside[0])->toContain('"employees"')
+        ->and($position)->toBeGreaterThan(0)
+        ->and(AttendanceLockProbe::firstOn($inside, 'leave_requests'))->toBe($position);
+});
+
+it('locks the type shared and reads the ranges that may be empty with no lock: the overlap, the ledger and the balance row (Ruling 4, W-1)', function () {
     $w = World::make();
     World::fund($w['employee'], $w['type'], '5.0000');
 
     $inside = AttendanceLockProbe::inTransaction(AttendanceLockProbe::during(fn () => World::request($w)));
 
-    $at = static fn (string $table, string $mode): ?int => (function () use ($inside, $table, $mode): ?int {
-        foreach ($inside as $position => $sql) {
-            if (str_contains($sql, '"'.$table.'"') && str_contains($sql, $mode)) {
-                return $position;
-            }
-        }
+    // The statements on one table, in the order they ran, as [position => sql].
+    $on = static fn (string $table): array => array_filter(
+        $inside,
+        static fn (string $sql): bool => str_contains($sql, 'from "'.$table.'"'),
+    );
+    $locked = static fn (array $statements): array => array_filter(
+        $statements,
+        static fn (string $sql): bool => str_contains($sql, LockMarkingGrammar::SHARED) || str_contains($sql, LockMarkingGrammar::FOR_UPDATE),
+    );
 
-        return null;
-    })();
+    $type = $on('leave_types');
+    // The overlap read; the request's own row is read back after its insert, which is no range.
+    $requests = array_filter($on('leave_requests'), static fn (string $sql): bool => str_contains($sql, '"from_date" <= ?'));
+    $ledger = $on('leave_ledger_entries');
+    $balances = $on('leave_balances');
 
-    $type = $at('leave_types', LockMarkingGrammar::SHARED);
-    $requests = $at('leave_requests', LockMarkingGrammar::SHARED);
-    $ledger = $at('leave_ledger_entries', LockMarkingGrammar::SHARED);
-    $balance = $at('leave_balances', LockMarkingGrammar::FOR_UPDATE);
+    // Every one of these tables was read, so the checks below are not over nothing.
+    expect($type)->not->toBeEmpty()
+        ->and($requests)->not->toBeEmpty()
+        ->and($ledger)->not->toBeEmpty()
+        ->and($balances)->not->toBeEmpty()
+        // The type row exists, so its shared lock guards something: it stays.
+        ->and($locked($type))->not->toBeEmpty()
+        // A range that may be empty and is followed by an insert into the same index takes no lock: two empty ranges would
+        // each hold the same gap and block the other's insert. The employee's row serialises the writers.
+        ->and($locked($requests))->toBe([])
+        ->and($locked($ledger))->toBe([])
+        ->and($locked($balances))->toBe([]);
 
-    expect($type)->not->toBeNull()
-        ->and($requests)->not->toBeNull()
-        ->and($ledger)->not->toBeNull()
-        ->and($balance)->not->toBeNull()
-        ->and($type)->toBeLessThan($requests)
-        ->and($requests)->toBeLessThan($ledger)
-        ->and($ledger)->toBeLessThan($balance);
+    // The type is read before any of the plain reads, so a type writer's lock and this request meet at the type first.
+    expect(array_key_first($type))->toBeLessThan(array_key_first($requests))
+        ->and(array_key_first($requests))->toBeLessThan(array_key_first($ledger))
+        ->and(array_key_first($ledger))->toBeLessThan(array_key_first($balances));
 });

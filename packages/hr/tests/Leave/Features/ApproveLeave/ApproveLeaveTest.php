@@ -359,13 +359,19 @@ it('locks the employee and the approver ascending after one plain read, then the
         ->and($reads[0])->not->toContain(LockMarkingGrammar::FOR_UPDATE)
         ->and($inside[0])->toContain('"employees"')->and($inside[0])->toContain(LockMarkingGrammar::FOR_UPDATE)->and($inside[0])->toContain($first)
         ->and($inside[1])->toContain('"employees"')->and($inside[1])->toContain(LockMarkingGrammar::FOR_UPDATE)->and($inside[1])->toContain($second)
-        ->and($inside[2])->toContain('"leave_requests"')->and($inside[2])->toContain(LockMarkingGrammar::FOR_UPDATE);
+        // W-2: the type is read, shared, right after the employee lock and before the request is locked, so a type writer
+        // (the type row exclusively, then the requests that name it) and this decision meet at the type, never in a cycle.
+        ->and($inside[2])->toContain('"leave_types"')->and($inside[2])->toContain(LockMarkingGrammar::SHARED)->and($inside[2])->toContain($free)
+        ->and($inside[3])->toContain('"leave_requests"')->and($inside[3])->toContain(LockMarkingGrammar::FOR_UPDATE);
 
-    foreach (['leave_ledger_entries', 'leave_balances', 'attendance_days', 'leave_types'] as $table) {
+    foreach (['leave_ledger_entries', 'leave_balances', 'attendance_days'] as $table) {
         $at = AttendanceLockProbe::firstOn($inside, $table);
 
-        expect([$table => $at === null || $at >= 3])->toBe([$table => true]);
+        expect([$table => $at === null || $at >= 4])->toBe([$table => true]);
     }
+
+    // The type is read once: it is not read again after the request is locked.
+    expect(count(array_filter($inside, static fn (string $sql): bool => str_contains($sql, 'from "leave_types"'))))->toBe(1);
 })->with([
     'the approver\'s id below the employee\'s' => [true],
     'the approver\'s id above the employee\'s' => [false],

@@ -34,32 +34,27 @@ class RequestRows
 
     public function __construct(private readonly TenantConnection $tenant) {}
 
-    // -- Locking reads: the write path ----------------------------------
-
-    /** A request by id, `FOR UPDATE`: the target of a decision, under the employee's row. */
-    public function byIdForUpdate(string $id): ?object
-    {
-        return $this->query()->where('id', $id)->lockForUpdate()->first();
-    }
-
-    /** A request by id under a shared lock: the replay re-check inside the request transaction. */
-    public function byIdShared(string $id): ?object
-    {
-        return $this->query()->where('id', $id)->sharedLock()->first();
-    }
+    // -- A plain read that is sound only after the employee's lock --------
 
     /**
      * The employee's pending and approved requests whose range intersects an
-     * inclusive range, under a shared lock, in date order (AC-37, D-12): what
-     * the overlap rule judges. `$exceptId` leaves one request out, so an
-     * approval compares a request with the **others** (plan Q-4).
+     * inclusive range, no lock, in date order (AC-37, D-12): what the overlap
+     * rule judges. `$exceptId` leaves one request out, so an approval compares a
+     * request with the **others** (plan Q-4).
      *
-     * An empty answer locks nothing: the guard rests on the employee's row, not
-     * on this read.
+     * **Call it only inside a transaction that has already locked the
+     * employee's row** (Ruling 4, T-044 fix round W-1): every writer of the
+     * employee's requests holds that row exclusively, so a plain read sees all
+     * of their committed work and its snapshot starts here, after the lock. The
+     * answer is usually empty and a request insert into the same index follows.
+     * A *locking* read over an empty range takes a gap lock on InnoDB, and two
+     * employees adjacent in the index each hold the same gap and block the
+     * other's insert. The unique key on the request id remains the backstop for
+     * a racing send of one id.
      *
      * @return list<object>
      */
-    public function activeForEmployeeInRangeShared(string $employeeId, string $from, string $to, ?string $exceptId = null): array
+    public function activeForEmployeeInRangeUnlocked(string $employeeId, string $from, string $to, ?string $exceptId = null): array
     {
         $query = $this->query()
             ->where('employee_id', $employeeId)
@@ -71,7 +66,25 @@ class RequestRows
             $query->where('id', '!=', $exceptId);
         }
 
-        return array_values($query->orderBy('from_date')->orderBy('id')->sharedLock()->get()->all());
+        return array_values($query->orderBy('from_date')->orderBy('id')->get()->all());
+    }
+
+    // -- Locking reads: the write path ----------------------------------
+
+    /** A request by id, `FOR UPDATE`: the target of a decision, under the employee's row. */
+    public function byIdForUpdate(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->lockForUpdate()->first();
+    }
+
+    /**
+     * A request by id under a shared lock: the request's own row read back after its insert, for the audit row. It is
+     * for a row that exists. A re-check of an id that may be absent is `byIdUnlocked`: a locking read of a key that is
+     * not there takes a gap lock (T-044 fix round W-1).
+     */
+    public function byIdShared(string $id): ?object
+    {
+        return $this->query()->where('id', $id)->sharedLock()->first();
     }
 
     /** How many requests name a type, under a shared lock: what keeps a type's four fields and its deletion honest (AC-16, AC-18). */
@@ -194,8 +207,8 @@ class RequestRows
             'leave_type_id' => (string) $row->leave_type_id,
             'branch_id' => (string) $row->branch_id,
             'period_year' => (int) $row->period_year,
-            'from_date' => substr((string) $row->from_date, 0, 10),
-            'to_date' => substr((string) $row->to_date, 0, 10),
+            'from_date' => $this->dateOf((string) $row->from_date),
+            'to_date' => $this->dateOf((string) $row->to_date),
             'days' => LeaveDays::fromStored($row->days)->toStored(),
             'is_half_day' => (bool) $row->is_half_day,
             'half_day_period' => $row->half_day_period === null ? null : (string) $row->half_day_period,
@@ -241,8 +254,8 @@ class RequestRows
             'leave_type_id' => (string) $row->leave_type_id,
             'branch_id' => (string) $row->branch_id,
             'period_year' => (int) $row->period_year,
-            'from_date' => substr((string) $row->from_date, 0, 10),
-            'to_date' => substr((string) $row->to_date, 0, 10),
+            'from_date' => $this->dateOf((string) $row->from_date),
+            'to_date' => $this->dateOf((string) $row->to_date),
             'days' => LeaveDays::fromStored($row->days)->toStored(),
             'is_half_day' => (bool) $row->is_half_day,
             'half_day_period' => $row->half_day_period === null ? null : (string) $row->half_day_period,

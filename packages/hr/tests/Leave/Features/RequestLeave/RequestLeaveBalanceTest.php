@@ -80,6 +80,29 @@ it('refuses a request one half day over the balance and accepts it on a type tha
     expect(World::figures($w['employee'], $negative)['available'])->toBe(-2.5);
 });
 
+it('refuses five days against 4.5 available by half a day, naming both figures, and lets the negative-allowed type go to minus a half (AC-38, ruling b)', function () {
+    $w = World::make();
+    $negative = LeaveSeed::type('RQ-N'.uniqid(), ['allows_negative_balance' => true]);
+    World::fund($w['employee'], $w['type'], '4.5000');
+    World::fund($w['employee'], $negative, '4.5000');
+
+    // Monday to Friday is five rostered days, half a day more than the balance: the criterion's margin.
+    $week = ['from_date' => World::MONDAY, 'to_date' => World::FRIDAY];
+    $before = World::counts();
+
+    $refused = HrRefusals::expect(HrRefusal::InsufficientBalance, fn () => World::request($w, $week));
+
+    expect($refused->context)->toBe(['available' => '4.5000', 'days' => '5.0000'])
+        ->and(World::counts())->toBe($before)
+        ->and(LeaveLedgerCheck::mismatches())->toBe([]);
+
+    $result = World::request($w, $week + ['leave_type_id' => $negative]);
+
+    expect($result->days)->toBe('5.0000')
+        ->and(World::figures($w['employee'], $negative)['available'])->toBe(-0.5)
+        ->and(LeaveLedgerCheck::mismatches())->toBe([]);
+});
+
 it('treats a triple with no balance row as zero available (AC-38)', function () {
     $w = World::make();
 

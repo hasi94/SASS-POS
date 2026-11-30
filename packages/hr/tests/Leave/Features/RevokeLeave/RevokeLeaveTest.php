@@ -254,7 +254,10 @@ it('locks the employee and the approver ascending after one plain read, then the
         ->and($reads[0])->not->toContain(LockMarkingGrammar::FOR_UPDATE)
         ->and($inside[0])->toContain('"employees"')->and($inside[0])->toContain(LockMarkingGrammar::FOR_UPDATE)->and($inside[0])->toContain($first)
         ->and($inside[1])->toContain('"employees"')->and($inside[1])->toContain(LockMarkingGrammar::FOR_UPDATE)->and($inside[1])->toContain($second)
-        ->and($inside[2])->toContain('"leave_requests"')->and($inside[2])->toContain(LockMarkingGrammar::FOR_UPDATE);
+        // W-2: the type, shared, before the request is locked (see the approval's probe).
+        ->and($inside[2])->toContain('"leave_types"')->and($inside[2])->toContain(LockMarkingGrammar::SHARED)->and($inside[2])->toContain($free)
+        ->and($inside[3])->toContain('"leave_requests"')->and($inside[3])->toContain(LockMarkingGrammar::FOR_UPDATE)
+        ->and(count(array_filter($inside, static fn (string $sql): bool => str_contains($sql, 'from "leave_types"'))))->toBe(1);
 })->with([
     'the approver\'s id below the employee\'s' => [true],
     'the approver\'s id above the employee\'s' => [false],

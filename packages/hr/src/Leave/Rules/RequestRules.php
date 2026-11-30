@@ -87,10 +87,12 @@ final class RequestRules
      * (Ruling 7 step 8): a half day on a type without half days
      * (`is_half_day`), a span above the type's longest (`to_date`), a span
      * above the protective bound (`to_date`), dates in different calendar years
-     * (`to_date`), a start earlier than the branch's date less the backdate
+     * (`to_date`), a year beyond the current UTC year plus one (`from_date`, the
+     * grant's bound), a start earlier than the branch's date less the backdate
      * allowance (`from_date`). Returns the request's `period_year`.
      *
      * @param  string  $branchToday  the branch's current date, `Y-m-d`
+     * @param  int  $currentUtcYear  the UTC year of the injected clock
      *
      * @throws HrRefused validation
      */
@@ -100,6 +102,7 @@ final class RequestRules
         ?int $typeMaxConsecutiveDays,
         string $branchToday,
         int $maxBackdateDays,
+        int $currentUtcYear,
     ): int {
         if ($request->isHalfDay && ! $typeAllowsHalfDay) {
             throw HrRefused::validation('is_half_day', 'This leave type does not allow half days.');
@@ -119,6 +122,12 @@ final class RequestRules
 
         if ($year !== self::yearOf($request->toDate)) {
             throw HrRefused::validation('to_date', 'A request must fall within one calendar year; make one request for each year.');
+        }
+
+        // The same bound as a grant's year: the current UTC year plus LeaveLimits::YEARS_AHEAD, so a request cannot name a
+        // year no balance can exist for (S-1).
+        if ($year > $currentUtcYear + LeaveLimits::YEARS_AHEAD) {
+            throw HrRefused::validation('from_date', 'The from_date is further ahead than is allowed.');
         }
 
         if ($request->fromDate < WallClock::addDays($branchToday, -$maxBackdateDays)) {

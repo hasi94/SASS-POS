@@ -34,17 +34,25 @@ class LedgerRows
 {
     public function __construct(private readonly TenantConnection $tenant) {}
 
-    // -- Locking reads: the write path ----------------------------------
+    // -- Plain reads that are sound only after the employee's lock --------
 
     /**
-     * Every entry of one employee, leave type and year, under a shared lock:
-     * what the figures are derived from. The answer may be empty, and an empty
-     * range locks nothing: the guard rests on the employee's row, which always
-     * exists (Ruling 4).
+     * Every entry of one employee, leave type and year, no lock: what the
+     * figures are derived from. **Call it only inside a transaction that has
+     * already locked the employee's row** (Ruling 4, T-044 fix round W-1): every
+     * writer of a triple holds that row exclusively, so a plain read sees all of
+     * their committed work, and the read's snapshot starts here, after the lock.
+     *
+     * The answer may be empty, and it is followed by an insert into the same
+     * index. A *locking* read over an empty range takes a gap lock, and two
+     * employees adjacent in the index each hold the same gap and block the
+     * other's insert: a deadlock on a first posting. A plain read takes none. The
+     * unique keys over the entitlement marker and over a request's kinds remain
+     * the backstop behind the employee's lock.
      *
      * @return list<array{kind: LedgerKind, halves: int}>
      */
-    public function entriesOfTripleShared(string $employeeId, string $typeId, int $year): array
+    public function entriesOfTripleUnlocked(string $employeeId, string $typeId, int $year): array
     {
         return array_values(array_map(
             static fn (object $row): array => [
@@ -58,15 +66,39 @@ class LedgerRows
                 ->where('period_year', $year)
                 ->orderBy('created_at')
                 ->orderBy('id')
-                ->sharedLock()
                 ->get()
                 ->all(),
         ));
     }
 
     /**
+     * Whether an entitlement already exists for the triple, no lock (the
+     * application half of AC-4). **Call it only inside a transaction that has
+     * already locked the employee's row**, for the reason given at
+     * {@see self::entriesOfTripleUnlocked()}: the range is usually empty and an
+     * insert into the same index follows. The unique key over the entitlement
+     * marker is the backstop.
+     */
+    public function hasEntitlementUnlocked(string $employeeId, string $typeId, int $year): bool
+    {
+        return $this->query()
+            ->where('employee_id', $employeeId)
+            ->where('leave_type_id', $typeId)
+            ->where('period_year', $year)
+            ->where('kind', LedgerKind::Entitlement->value)
+            ->exists();
+    }
+
+    // -- Locking reads: the write path ----------------------------------
+
+    /**
      * The kinds of a request's own entries, under a shared lock: what decides
-     * whether a decision writes anything (Ruling 8).
+     * whether a decision writes anything (Ruling 8). It stays a locking read:
+     * the range is the request's own entries, empty only for a type that keeps
+     * no balance (and then nothing is inserted after it), and when it is not
+     * empty the inserts that follow land beside the request's own entries, so
+     * two decisions can wait on one another in request-id order but never in a
+     * cycle.
      *
      * @return list<LedgerKind>
      */
@@ -78,7 +110,15 @@ class LedgerRows
         ));
     }
 
-    /** Whether an entitlement already exists for the triple, under a shared lock (the application half of AC-4). */
+    /**
+     * Whether an entitlement exists for the triple, as a current read under a
+     * shared lock: what a grant asks **after the database refused its insert** with
+     * a unique violation, to tell a second entitlement from any other duplicate.
+     * A plain read would answer from the transaction's older snapshot, which a
+     * concurrent commit does not reach. The row the key matched exists, so the
+     * lock is on a row and not on a gap; when none exists the caller rethrows at
+     * once and the transaction ends.
+     */
     public function hasEntitlementShared(string $employeeId, string $typeId, int $year): bool
     {
         return $this->query()

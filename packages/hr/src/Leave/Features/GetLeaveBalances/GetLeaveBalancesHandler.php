@@ -32,6 +32,10 @@ use Flexipos\Hr\Support\Refusals;
  * the type's code. A triple with no row is not returned: it is zero. The
  * figures are the stored row's, which the ledger writer keeps equal to the
  * ledger; no decision reads them.
+ *
+ * **A soft-deleted employee's balances are readable with the view key** (a
+ * leaver's history); an id that names no employee at all is `not_found`. The
+ * own-balance read is unchanged.
  */
 final class GetLeaveBalancesHandler
 {
@@ -71,7 +75,13 @@ final class GetLeaveBalancesHandler
         $typeId = $query->leaveTypeId === null ? null : Input::id($query->leaveTypeId, 'leave_type_id');
         $year = $query->periodYear === null ? null : Input::integer($query->periodYear, LeaveLimits::YEAR_MIN, LeaveLimits::YEAR_MAX, 'period_year');
 
-        if ($this->employees->standingOf($employeeId) === EmployeeStanding::Unknown) {
+        // Another's history stays readable after they leave (W-3): the view key finds a soft-deleted employee, and an id
+        // that names nobody is not found. The self-service read keeps the live check: an employee who has left does not act.
+        $found = $employeeId === $actorId
+            ? $this->employees->standingOf($employeeId) !== EmployeeStanding::Unknown
+            : $this->employees->existsIncludingDeleted($employeeId);
+
+        if (! $found) {
             throw Refusals::notFound('employee', 'employee_id');
         }
 

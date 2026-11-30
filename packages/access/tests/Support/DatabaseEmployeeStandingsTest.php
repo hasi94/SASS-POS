@@ -55,6 +55,17 @@ it('answers unknown for an id no row holds, and for a soft-deleted row', functio
         ->and(standingsOver()->standingOf($gone))->toBe(EmployeeStanding::Unknown);
 });
 
+it('answers whether a row exists with the soft-deleted rows counted, and false for an id no row holds (T-044 W-3)', function () {
+    $live = AccessSeed::employee('E1');
+    $gone = AccessSeed::employee('E2', ['deleted_at' => '2026-11-01 00:00:00.000']);
+
+    expect(standingsOver()->existsIncludingDeleted($live))->toBeTrue()
+        ->and(standingsOver()->existsIncludingDeleted($gone))->toBeTrue()
+        ->and(standingsOver()->existsIncludingDeleted(strtoupper((string) Str::ulid())))->toBeFalse()
+        // Control: the standing of the same soft-deleted row is still unknown, so the two questions differ.
+        ->and(standingsOver()->standingOf($gone))->toBe(EmployeeStanding::Unknown);
+});
+
 it('answers acting for active and probation, and not acting for every other status', function () {
     $expected = [
         'active' => EmployeeStanding::Acting,

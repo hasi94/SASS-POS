@@ -22,6 +22,7 @@ use Flexipos\Hr\Leave\Rows\RequestDayRows;
 use Flexipos\Hr\Leave\Rows\RequestRows;
 use Flexipos\Hr\Leave\Rows\TypeRows;
 use Flexipos\Hr\Leave\Rules\DayCount;
+use Flexipos\Hr\Leave\Rules\EntryRules;
 use Flexipos\Hr\Leave\Rules\Overlap;
 use Flexipos\Hr\Leave\Rules\ReplayPayload;
 use Flexipos\Hr\Leave\Rules\RequestInput;
@@ -162,9 +163,11 @@ final class RequestLeaveHandler
         $employeeId = $input->employeeId;
         $standing = $this->locks->lock($employeeId, [$actorId]);
 
-        // A replay wins over every rule below, judged again under the lock.
+        // A replay wins over every rule below, judged again under the lock. A plain read: a locking read of a key that is not
+        // there takes a gap lock, and two sends with ids in the same gap would each block the other's insert. The employee's
+        // row serialises one employee's sends, and the unique key on the id is the backstop for a racing send of the same id.
         if ($input->id !== null) {
-            $stored = $this->requests->byIdShared($input->id);
+            $stored = $this->requests->byIdUnlocked($input->id);
 
             if ($stored !== null) {
                 return $this->replay($stored, $payload);
@@ -203,6 +206,7 @@ final class RequestLeaveHandler
             $type->max_consecutive_days === null ? null : (int) $type->max_consecutive_days,
             WallClock::businessDate($nowMs, $this->zoneOf($input->branchId)),
             $this->policy->maxBackdateDays($input->branchId),
+            EntryRules::utcYear($nowMs),
         );
 
         $countsAs = CountsAs::from((string) $type->counts_as);
@@ -301,7 +305,7 @@ final class RequestLeaveHandler
     {
         $others = [];
 
-        foreach ($this->requests->activeForEmployeeInRangeShared($input->employeeId, $input->fromDate, $input->toDate) as $row) {
+        foreach ($this->requests->activeForEmployeeInRangeUnlocked($input->employeeId, $input->fromDate, $input->toDate) as $row) {
             $others[] = [
                 'from' => $this->requests->fromDateOf($row),
                 'to' => $this->requests->toDateOf($row),

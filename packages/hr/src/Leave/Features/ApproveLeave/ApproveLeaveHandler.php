@@ -106,6 +106,10 @@ final class ApproveLeaveHandler
         $this->tenant->get()->transaction(function () use ($actorId, $stated, $id, $found, $nowMs): void {
             $standing = $this->locks->lock((string) $found->employee_id, [$actorId]);
 
+            // The type is read, shared, right after the employee lock and before the request is locked: a type writer locks the type
+            // and then counts the requests that name it, so both orders must meet at the type first (W-2). The type id never changes.
+            $type = $this->types->anyByIdShared((string) $found->leave_type_id);
+
             $row = $this->requests->byIdForUpdate($id);
 
             if ($row === null) {
@@ -138,8 +142,6 @@ final class ApproveLeaveHandler
             if ($this->attendance->lockedDates((string) $row->employee_id, $from, $to) !== []) {
                 throw HrRefused::because(HrRefusal::DayLocked, 'A date in the request is locked by payroll.', 'request_id');
             }
-
-            $type = $this->types->anyByIdShared((string) $row->leave_type_id);
 
             if ($type === null) {
                 throw new LogicException('A leave request names a leave type that does not exist.');
@@ -188,7 +190,7 @@ final class ApproveLeaveHandler
         $period = $row->half_day_period === null ? null : HalfDayPeriod::from((string) $row->half_day_period);
         $others = [];
 
-        foreach ($this->requests->activeForEmployeeInRangeShared((string) $row->employee_id, $from, $to, (string) $row->id) as $other) {
+        foreach ($this->requests->activeForEmployeeInRangeUnlocked((string) $row->employee_id, $from, $to, (string) $row->id) as $other) {
             $others[] = [
                 'from' => $this->requests->fromDateOf($other),
                 'to' => $this->requests->toDateOf($other),

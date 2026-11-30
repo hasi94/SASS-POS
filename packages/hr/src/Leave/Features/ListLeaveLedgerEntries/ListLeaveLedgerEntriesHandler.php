@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Leave\Features\ListLeaveLedgerEntries;
 
-use Flexipos\Contracts\Access\EmployeeStanding;
 use Flexipos\Contracts\Access\EmployeeStandings;
 use Flexipos\Hr\Exceptions\HrRefusal;
 use Flexipos\Hr\Exceptions\HrRefused;
@@ -26,7 +25,9 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
  * by `created_at` then id, filtered by type, year and kind. The note is shown
  * here, to holders of the view key; only the audit rows keep it out (AC-64).
  * Every input is validated before a statement runs; a page size outside the
- * configured bounds is `page_size_invalid`, never clamped.
+ * configured bounds is `page_size_invalid`, never clamped. **A soft-deleted
+ * employee's ledger is listed** (a leaver's history stays readable); only an id
+ * that names no employee at all is `not_found`.
  */
 final class ListLeaveLedgerEntriesHandler
 {
@@ -62,7 +63,8 @@ final class ListLeaveLedgerEntriesHandler
         $after = $query->cursor === null ? null : Cursor::decode($query->cursor, self::LIST, self::KEY_PARTS);
         $filters = $this->filters($query->filters);
 
-        if ($this->employees->standingOf($employeeId) === EmployeeStanding::Unknown) {
+        // A leaver's history stays readable: a soft-deleted employee is found, an id that names nobody is not (W-3).
+        if (! $this->employees->existsIncludingDeleted($employeeId)) {
             throw Refusals::notFound('employee', 'employee_id');
         }
 

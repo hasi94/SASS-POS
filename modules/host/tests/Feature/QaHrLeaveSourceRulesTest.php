@@ -36,10 +36,15 @@ use Symfony\Component\Finder\Finder;
 |       read hidden in one is seen. Before the transaction there is at most one
 |       data call, and it is a plain `*Unlocked` read; a pure mapper is exempt
 |       **by collaborator type and method**, so the same name on another type is
-|       a read. **Exempt by property**: a class that holds no lock collaborator
-|       and whose transaction's first data call is on the leave-type gateway (a
-|       type has no employee), pinned by the scope proof to the five type
-|       writers;
+|       a read. **The four plain reads over a range that may be empty** (the
+|       overlap read, the ledger's triple read, the entitlement check and the
+|       balance row) are sound only after the employee lock: inside the
+|       transaction a call before the lock is reported, and before the
+|       transaction they are not the one discovery read (W-1). **Exempt by
+|       property**: a class that holds no lock collaborator and whose
+|       transaction's first data call is the leave type's FOR UPDATE read (the
+|       creator alone, which has no row yet, reads by code) (a type has no
+|       employee), pinned by the scope proof to the five type writers;
 |   L3  no handler issues a terminal read of its own or names a table or `DB::`;
 |
 |  Construction
@@ -111,6 +116,25 @@ const QA_HR_LEAVE_PURE_CALLS = [
     'TypeRows' => ['auditShape', 'present', 'inputOf'],
     'BalanceRows' => ['present'],
 ];
+
+/**
+ * The plain reads that are sound **only after the employee's lock**, by the gateway's type (T-044 fix round W-1): each runs
+ * over a range that may be empty and is followed by an insert into the same index, so it is a plain read (a locking read
+ * there takes a gap lock that two adjacent employees hold together) and the employee's exclusive row is the whole guard.
+ * Being named `*Unlocked` they would pass as the one discovery read before the transaction; this list says they may not.
+ */
+const QA_HR_LEAVE_AFTER_LOCK_ONLY = [
+    'RequestRows' => ['activeForEmployeeInRangeUnlocked'],
+    'LedgerRows' => ['entriesOfTripleUnlocked', 'hasEntitlementUnlocked'],
+    'BalanceRows' => ['ofTripleUnlocked'],
+];
+
+/** What a type writer's first data call must be: the type row's FOR UPDATE read, or (the creator alone, which has no row yet) the read by code. */
+const QA_HR_LEAVE_TYPE_WRITER_FIRST = 'liveForUpdate';
+
+const QA_HR_LEAVE_TYPE_CREATOR_FIRST = 'byCodeShared';
+
+const QA_HR_LEAVE_TYPE_CREATOR_FILE = 'CreateLeaveTypeHandler.php';
 
 /** The types whose lock methods count as taking the employee lock: the helper, and the contract it wraps. */
 const QA_HR_LEAVE_LOCK_TYPES = ['EmployeeLocks', 'EmployeeStandings'];
@@ -498,17 +522,26 @@ function qaHrLeaveLockFirst(string $directory): array
             // read in place, as inside the transaction, so a second read hidden in a helper is counted.
             $before = qaHrLeaveExpand(substr($body, 0, $at), $methods);
             $reads = [];
+            $afterLockOnly = [];
 
             if (preg_match_all($dataPattern, $before, $calls, PREG_SET_ORDER) > 0) {
                 foreach ($calls as $call) {
-                    if (! in_array($call[2], QA_HR_LEAVE_PURE_CALLS[$collaborators[$call[1]] ?? ''] ?? [], true)) {
+                    $type = $collaborators[$call[1]] ?? '';
+
+                    if (! in_array($call[2], QA_HR_LEAVE_PURE_CALLS[$type] ?? [], true)) {
                         $reads[] = $call[2];
+
+                        if (in_array($call[2], QA_HR_LEAVE_AFTER_LOCK_ONLY[$type] ?? [], true)) {
+                            $afterLockOnly[] = $call[2];
+                        }
                     }
                 }
             }
 
             foreach ($reads as $method) {
-                if (! str_ends_with($method, 'Unlocked')) {
+                if (in_array($method, $afterLockOnly, true)) {
+                    $found[] = "{$relative}::{$name} calls [{$method}] before its transaction, and it is a plain read that is sound only after the employee lock";
+                } elseif (! str_ends_with($method, 'Unlocked')) {
                     $found[] = "{$relative}::{$name} calls [{$method}] before its transaction, and it is no plain discovery read";
                 }
             }
@@ -527,6 +560,9 @@ function qaHrLeaveLockFirst(string $directory): array
 
                 if (preg_match($dataPattern, $inside, $read) !== 1 || ($collaborators[$read[1]] ?? '') !== 'TypeRows') {
                     $found[] = "{$relative}::{$name} is exempt from the employee lock and its first data call is not on the leave-type gateway";
+                } elseif ($read[2] !== QA_HR_LEAVE_TYPE_WRITER_FIRST && ! ($read[2] === QA_HR_LEAVE_TYPE_CREATOR_FIRST && basename($relative) === QA_HR_LEAVE_TYPE_CREATOR_FILE)) {
+                    // On the gateway is not enough: the type row is locked first, and only the creator, with no row yet, reads by code.
+                    $found[] = "{$relative}::{$name} is exempt from the employee lock and its first data call is not the leave type's FOR UPDATE read (the creator alone may read by code)";
                 }
 
                 continue;
@@ -1109,6 +1145,36 @@ it('reads a pure mapper by the type that carries it, and the same name on anothe
         ->and($judge($lookup))->toBe(['Scratch/ScratchHandler.php::handle calls [activeForEmployeeInRangeShared] before its transaction, and it is no plain discovery read']);
 });
 
+it('allows a plain read over a range that may be empty only after the employee lock, never before it and never as the discovery read (L1, W-1)', function () {
+    $judge = static fn (string $source): array => qaHrLeavePlanted(['Scratch/ScratchHandler.php' => $source], qaHrLeaveLockFirst(...));
+    $constructor = 'private readonly RequestRows $requests, private readonly LedgerRows $entries, private readonly BalanceRows $balances, private readonly EmployeeLocks $locks, private readonly TenantConnection $tenant';
+    $lock = "            \$this->locks->lock('x');";
+    $reads = [
+        'requests' => ['requests', "activeForEmployeeInRangeUnlocked('e', 'a', 'b')", 'activeForEmployeeInRangeUnlocked'],
+        'ledger triple' => ['entries', "entriesOfTripleUnlocked('e', 't', 1)", 'entriesOfTripleUnlocked'],
+        'entitlement' => ['entries', "hasEntitlementUnlocked('e', 't', 1)", 'hasEntitlementUnlocked'],
+        'balance row' => ['balances', "ofTripleUnlocked('e', 't', 1)", 'ofTripleUnlocked'],
+    ];
+
+    foreach ($reads as $label => [$property, $call, $method]) {
+        // After the lock, inside the transaction: sound.
+        $after = qaHrLeaveTransactional("{$lock}\n            \$this->{$property}->{$call};", '', '', $constructor);
+        // Before the lock, inside the transaction: the snapshot would start before the lock.
+        $beforeLock = qaHrLeaveTransactional("            \$this->{$property}->{$call};\n{$lock}", '', '', $constructor);
+        // Before the transaction, as the one discovery read it is named like: not allowed for these four.
+        $discovery = qaHrLeaveTransactional($lock, '', "        \$found = \$this->{$property}->{$call};", $constructor);
+
+        expect([$label => $judge($after)])->toBe([$label => []])
+            ->and([$label => $judge($beforeLock)])->toBe([$label => ["Scratch/ScratchHandler.php::handle reads through [{$method}] before it locks an employee"]])
+            ->and([$label => $judge($discovery)])->toBe([$label => ["Scratch/ScratchHandler.php::handle calls [{$method}] before its transaction, and it is a plain read that is sound only after the employee lock"]]);
+    }
+
+    // The same name on a gateway that has no such read stays the ordinary discovery read: the list is by type and method.
+    $otherType = qaHrLeaveTransactional($lock, '', "        \$found = \$this->requests->entriesOfTripleUnlocked('e', 't', 1);", $constructor);
+
+    expect($judge($otherType))->toBe([]);
+});
+
 it('takes a lock only from a property typed as an employee-lock helper, not from any `lock(` call (L1)', function () {
     $judge = static fn (string $source): array => qaHrLeavePlanted(['Scratch/ScratchHandler.php' => $source], qaHrLeaveLockFirst(...));
 
@@ -1156,6 +1222,39 @@ it('exempts a class from the lock by property only: it holds no lock and starts 
         ->and($judge($withLedger))->toBe(['Scratch/ScratchHandler.php::handle opens a transaction that never locks an employee'])
         ->and($judge($withDoor))->toBe(['Scratch/ScratchHandler.php::handle opens a transaction that never locks an employee'])
         ->and($judge($locking))->toBe(['Scratch/ScratchHandler.php::handle reads through [liveForUpdate] before it locks an employee']);
+});
+
+it('requires a type writer to start on the type row\'s FOR UPDATE read, and lets only the creator start on the read by code (L1, conformance)', function () {
+    $judgeAt = static fn (string $path, string $source): array => qaHrLeavePlanted([$path => $source], qaHrLeaveLockFirst(...));
+    $writer = static fn (string $first): string => qaHrLeaveHandler(
+        "\n        \$this->tenant->get()->transaction(function () use (\$command): void {\n{$first}\n        }, 2);",
+        '',
+        'private readonly TypeRows $rows, private readonly RequestRows $requests, private readonly TenantConnection $tenant',
+    );
+    $scratch = 'Scratch/ScratchHandler.php';
+    $creator = 'Features/CreateLeaveType/CreateLeaveTypeHandler.php';
+    $message = static fn (string $path): string => "{$path}::handle is exempt from the employee lock and its first data call is not the leave type's FOR UPDATE read (the creator alone may read by code)";
+
+    $forUpdate = $writer("            \$this->rows->liveForUpdate('x');");
+    $byCode = $writer("            \$this->rows->byCodeShared('x');");
+    // On the type gateway, but not the locking read: a shared read of the row, a plain read, a read by id of any state.
+    $shared = $writer("            \$this->rows->liveByIdShared('x');\n            \$this->rows->liveForUpdate('x');");
+    $any = $writer("            \$this->rows->anyByIdShared('x');\n            \$this->rows->liveForUpdate('x');");
+    $plain = $writer("            \$this->rows->liveByIdUnlocked('x');\n            \$this->rows->liveForUpdate('x');");
+    // The right call after the wrong one does not count: it is the first that is judged.
+    $lateLock = $writer("            \$this->rows->byCodeShared('x');\n            \$this->rows->liveForUpdate('x');");
+
+    expect($judgeAt($scratch, $forUpdate))->toBe([])
+        ->and($judgeAt($creator, $forUpdate))->toBe([])
+        // The read by code starts the creator only: the same call in any other type writer is reported.
+        ->and($judgeAt($creator, $byCode))->toBe([])
+        ->and($judgeAt($scratch, $byCode))->toBe([$message($scratch)])
+        ->and($judgeAt('Features/UpdateLeaveType/UpdateLeaveTypeHandler.php', $byCode))->toBe([$message('Features/UpdateLeaveType/UpdateLeaveTypeHandler.php')])
+        ->and($judgeAt($scratch, $shared))->toBe([$message($scratch)])
+        ->and($judgeAt($scratch, $any))->toBe([$message($scratch)])
+        ->and($judgeAt($scratch, $plain))->toBe([$message($scratch)])
+        ->and($judgeAt($creator, $shared))->toBe([$message($creator)])
+        ->and($judgeAt($scratch, $lateLock))->toBe([$message($scratch)]);
 });
 
 it('reports a terminal read, a table and DB:: in a slice, and passes the connection accessor and a config read (L3)', function () {

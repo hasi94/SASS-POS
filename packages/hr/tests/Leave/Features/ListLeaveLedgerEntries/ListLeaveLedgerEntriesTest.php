@@ -164,12 +164,23 @@ it('refuses a page size outside 1 to 200 and a malformed or foreign cursor, neve
     expect($cursor)->not->toBeNull();
 });
 
-it('answers not_found for an unknown or soft-deleted employee and validation for a malformed id (AC-26)', function () {
-    $gone = LeaveSeed::employee('ll-gone', ['deleted_at' => LeaveSeed::NOW]);
-
+it('answers not_found for an id that names no employee and validation for a malformed id (AC-26)', function () {
     HrRefusals::expect(HrRefusal::NotFound, fn () => leaveLlList('01HZZZZZZZZZZZZZZZZZZZZZZZ'));
-    HrRefusals::expect(HrRefusal::NotFound, fn () => leaveLlList($gone));
     HrRefusals::expect(HrRefusal::Validation, fn () => leaveLlList('nope'));
+});
+
+it('lists the ledger of a soft-deleted employee: a leaver\'s history stays readable (AC-26, W-3)', function () {
+    $leaver = LeaveSeed::employee('ll-leaver');
+    $type = LeaveSeed::type('LL-LV');
+
+    $entry = LeaveSeed::entry($leaver, $type, 'entitlement', '12.0000', ['created_at' => '2026-11-10 09:00:00.000']);
+    LeaveSeed::connection()->table('employees')->where('id', $leaver)->update(['deleted_at' => LeaveSeed::NOW]);
+
+    $page = leaveLlList($leaver);
+
+    expect(leaveLlIds($page))->toBe([$entry])
+        // Control: the same read of an id that names no employee at all is still not found.
+        ->and(HrRefusals::capture(fn () => leaveLlList('01HZZZZZZZZZZZZZZZZZZZZZZZ'))->reason)->toBe(HrRefusal::NotFound);
 });
 
 it('lists an empty ledger as an empty page (AC-26)', function () {

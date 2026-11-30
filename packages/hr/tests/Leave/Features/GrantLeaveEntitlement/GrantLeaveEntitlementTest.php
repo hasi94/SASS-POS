@@ -15,10 +15,13 @@ use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceLockProbe;
 use Flexipos\Hr\Tests\Attendance\Support\LockMarkingGrammar;
 use Flexipos\Hr\Tests\Leave\Support\LeaveLedgerCheck;
+use Flexipos\Hr\Tests\Leave\Support\LeaveQueryLog;
 use Flexipos\Hr\Tests\Leave\Support\LeaveSeed;
 use Flexipos\Hr\Tests\Support\HrFailingAudit;
 use Flexipos\Hr\Tests\Support\HrRefusals;
 use Flexipos\Hr\Tests\Support\HrSeed;
+use Illuminate\Database\UniqueConstraintViolationException;
+use PDOException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -228,7 +231,21 @@ it('refuses a second grant for the triple as already_granted and writes nothing;
     $before = leaveGrCounts();
     $balance = LeaveSeed::snapshot('leave_balances');
 
-    HrRefusals::expect(HrRefusal::AlreadyGranted, fn () => leaveGrGrant(leaveGrBody($w), $w['actor']));
+    // The statements of the second identical grant. Nothing writes the ledger and nothing even names the balance table:
+    // the refusal came from the application's own check, before the ledger writer was called. (A failed insert is not
+    // logged by the framework, so the balance table is what tells this path from the database key's: the writer reads the
+    // balance row before it inserts.)
+    $log = LeaveQueryLog::attach();
+
+    $log->during(fn () => HrRefusals::expect(HrRefusal::AlreadyGranted, fn () => leaveGrGrant(leaveGrBody($w), $w['actor'])));
+
+    $writesToLedger = array_values(array_filter($log->entries, static fn (array $entry): bool => LeaveQueryLog::writeTarget($entry['sql']) === 'leave_ledger_entries'));
+    $namesBalances = array_values(array_filter($log->entries, static fn (array $entry): bool => str_contains($entry['sql'], 'leave_balances')));
+
+    expect($log->entries)->not->toBe([])
+        ->and($writesToLedger)->toBe([]);
+    expect($namesBalances)->toBe([]);
+
     HrRefusals::expect(HrRefusal::AlreadyGranted, fn () => leaveGrGrant(leaveGrBody($w, ['days' => 5]), $w['actor']));
 
     expect(leaveGrCounts())->toBe($before)
@@ -247,10 +264,11 @@ it('reports a second entitlement caught only by the database key as already_gran
 
     leaveGrGrant(leaveGrBody($w), $w['actor']);
 
-    // The application check is bypassed: a rows gateway that never sees the existing entitlement.
+    // The application check is bypassed: a rows gateway whose guard read never sees the existing entitlement. The re-read
+    // that follows a violation is a different method (a current read), and it sees it.
     app()->instance(LedgerRows::class, new class(app(TenantConnection::class)) extends LedgerRows
     {
-        public function hasEntitlementShared(string $employeeId, string $typeId, int $year): bool
+        public function hasEntitlementUnlocked(string $employeeId, string $typeId, int $year): bool
         {
             return false;
         }
@@ -262,6 +280,24 @@ it('reports a second entitlement caught only by the database key as already_gran
 
     expect(leaveGrCounts())->toBe($before)
         ->and(LeaveLedgerCheck::mismatches())->toBe([]);
+});
+
+it('rethrows a unique violation that no stored entitlement explains instead of reporting it as already_granted (AC-22)', function () {
+    $w = leaveGrWorld();
+
+    // A different key refuses the insert (the entry's own id, say) while no entitlement exists for the triple.
+    app()->instance(LedgerRows::class, new class(app(TenantConnection::class)) extends LedgerRows
+    {
+        public function insert(array $row): void
+        {
+            throw new UniqueConstraintViolationException('tenant', 'insert into "leave_ledger_entries"', [], new PDOException('UNIQUE constraint failed: leave_ledger_entries.id'));
+        }
+    });
+
+    $before = leaveGrCounts();
+
+    expect(fn () => leaveGrGrant(leaveGrBody($w), $w['actor']))->toThrow(UniqueConstraintViolationException::class)
+        ->and(leaveGrCounts())->toBe($before);
 });
 
 it('moves the year bound with the clock across 1 January (AC-22, AC-66)', function () {

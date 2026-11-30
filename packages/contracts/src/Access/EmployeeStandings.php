@@ -30,6 +30,13 @@ interface EmployeeStandings
     public function standingOf(string $id): EmployeeStanding;
 
     /**
+     * A plain read: whether an `employees` row holds this id, **soft-deleted
+     * or not** (T-044 fix round W-3). A leaver's history stays readable, so a
+     * read of it asks whether the person ever existed, not whether they act.
+     */
+    public function existsIncludingDeleted(string $id): bool;
+
+    /**
      * Take an exclusive lock on the employee's row by primary key and report
      * the standing it holds.
      *

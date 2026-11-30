@@ -55,10 +55,11 @@ function leaveRrParse(array $body): string
  *
  * @param  array<string, mixed>  $overrides  body overrides
  */
-function leaveRrJudge(array $overrides, bool $halfDays, ?int $maxConsecutive, string $today, int $backdate): string
+function leaveRrJudge(array $overrides, bool $halfDays, ?int $maxConsecutive, string $today, int $backdate, ?int $utcYear = null): string
 {
     try {
-        return (string) RequestRules::judge(RequestRules::parse(leaveRrBody($overrides)), $halfDays, $maxConsecutive, $today, $backdate);
+        // The current UTC year is the year of the branch's date unless a case says otherwise.
+        return (string) RequestRules::judge(RequestRules::parse(leaveRrBody($overrides)), $halfDays, $maxConsecutive, $today, $backdate, $utcYear ?? (int) substr($today, 0, 4));
     } catch (HrRefused $refused) {
         return $refused->reason->value.':'.($refused->field ?? '');
     }
@@ -186,6 +187,19 @@ it('AC-30: never echoes a submitted value in a refusal', function () {
             expect($message)->not->toContain((string) $value);
         }
     }
+});
+
+it('S-1: a request in the current UTC year or the next is accepted and one further out is refused naming from_date, the same bound as a grant', function () {
+    $in = static fn (string $date): array => ['from_date' => $date, 'to_date' => $date];
+
+    expect(leaveRrJudge($in('2026-12-07'), true, null, '2026-12-01', 0, 2026))->toBe('2026')
+        ->and(leaveRrJudge($in('2027-12-31'), true, null, '2026-12-01', 0, 2026))->toBe('2027')
+        ->and(leaveRrJudge($in('2028-01-01'), true, null, '2026-12-01', 0, 2026))->toBe('validation:from_date')
+        ->and(leaveRrJudge($in('2999-06-01'), true, null, '2026-12-01', 0, 2026))->toBe('validation:from_date')
+        // The bound moves with the year it is given.
+        ->and(leaveRrJudge($in('2028-01-01'), true, null, '2027-12-01', 0, 2027))->toBe('2028')
+        // A range across two years is still refused for its two years first, naming to_date.
+        ->and(leaveRrJudge(['from_date' => '2027-12-31', 'to_date' => '2028-01-01'], true, null, '2026-12-01', 0, 2026))->toBe('validation:to_date');
 });
 
 it('AC-32: a span equal to max_consecutive_days is accepted and one more is refused naming to_date', function () {

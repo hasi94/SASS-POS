@@ -67,7 +67,23 @@ it('accepts a span equal to the type\'s longest request and refuses one day more
     expect($refused->field)->toBe('to_date');
 });
 
+it('refuses a request beyond the current UTC year plus one, naming from_date, and accepts the next year (S-1)', function () {
+    $w = World::make();
+    $type = leaveDtCalendar($w, [], 2027);
+
+    expect(World::request($w, ['leave_type_id' => $type, 'from_date' => '2027-06-01', 'to_date' => '2027-06-01'])->days)->toBe('1.0000');
+
+    $before = World::counts();
+    $refused = HrRefusals::expect(HrRefusal::Validation, fn () => World::request($w, ['leave_type_id' => $type, 'from_date' => '2028-01-03', 'to_date' => '2028-01-03']));
+
+    expect($refused->field)->toBe('from_date')
+        ->and(World::counts())->toBe($before);
+});
+
 it('accepts a request of 366 days and refuses 367, naming to_date, whatever the type says (AC-32)', function () {
+    // 2028 is within the year bound only from 2027 on (S-1): the clock stands in December 2027.
+    LeaveSeed::fixClock('2027-12-01 09:00:00.000');
+
     $w = World::make();
     $type = leaveDtCalendar($w, [], 2028);
 

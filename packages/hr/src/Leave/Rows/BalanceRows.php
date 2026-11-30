@@ -23,23 +23,28 @@ class BalanceRows
 {
     public function __construct(private readonly TenantConnection $tenant) {}
 
-    // -- Locking reads: the write path ----------------------------------
+    // -- A plain read that is sound only after the employee's lock --------
 
     /**
-     * The row of one employee, leave type and year, `FOR UPDATE`, or null when
-     * the first entry of the triple is about to create it. The employee's row
-     * serialises the writers, not this read: a locking read over a row that does
-     * not exist yet guards nothing (Ruling 4).
+     * The row of one employee, leave type and year, no lock, or null when the
+     * first entry of the triple is about to create it. **Call it only inside a
+     * transaction that has already locked the employee's row** (Ruling 4, T-044
+     * fix round W-1): the employee's row serialises the writers, not this read. A
+     * locking read over a row that does not exist yet guards nothing, and on
+     * InnoDB it takes a gap lock: two employees adjacent in the index each hold
+     * the same gap and block the other's insert. The unique key over (employee,
+     * type, year) is the backstop.
      */
-    public function forUpdate(string $employeeId, string $typeId, int $year): ?object
+    public function ofTripleUnlocked(string $employeeId, string $typeId, int $year): ?object
     {
         return $this->query()
             ->where('employee_id', $employeeId)
             ->where('leave_type_id', $typeId)
             ->where('period_year', $year)
-            ->lockForUpdate()
             ->first();
     }
+
+    // -- Locking reads: the write path ----------------------------------
 
     /** How many balance rows name a type, under a shared lock: what keeps a type's four fields and its deletion honest (AC-16, AC-18). */
     public function countByTypeShared(string $typeId): int

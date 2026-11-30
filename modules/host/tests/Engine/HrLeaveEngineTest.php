@@ -4,18 +4,24 @@ use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Access\EmployeeStandings;
 use Flexipos\Hr\Attendance\Days\AttendanceForLeave;
 use Flexipos\Hr\Leave\Balances\LeaveLedger;
+use Flexipos\Hr\Leave\Rows\BalanceRows;
+use Flexipos\Hr\Leave\Rows\LedgerRows;
 use Flexipos\Hr\Leave\Rows\RequestRows;
+use Flexipos\Hr\Leave\Rows\TypeRows;
 use Flexipos\Hr\Leave\Rules\Overlap;
 use Flexipos\Hr\Leave\Rules\Posting;
 use Flexipos\Hr\Leave\Support\LeaveDays;
 use Flexipos\Hr\Leave\Support\LedgerKind;
+use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
 use Flexipos\Hr\Tests\Leave\Support\LeaveLedgerCheck;
 use Flexipos\Hr\Tests\Leave\Support\LeaveSeed;
 use Flexipos\Testing\Engine\EngineConnection;
 use Flexipos\Testing\Engine\EngineDatabase;
 use Flexipos\Testing\Engine\EngineOnHold;
+use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Database\Connection;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Artisan;
@@ -58,6 +64,15 @@ use Illuminate\Support\Str;
 | leave transaction against an access seat-count check) rests on the lock order
 | argued in the plan's Ruling 4 (employees ascending, then the leave rows), on
 | InnoDB's detection and on the one transaction retry. NOT VERIFIED either.
+|
+| The fix round after review (W-1, W-2) adds two cases of another shape, each
+| written to run on two sessions without a lock wait: the overlap read, the
+| ledger's triple read, the entitlement check and the balance row are PLAIN reads
+| taken after the employee lock, so two employees adjacent in the index do not
+| hold the same gap and block each other's first insert; and a decision reads the
+| leave type (shared) before it locks the request, so a type writer, which locks
+| the type and then counts the requests that name it, meets the decision at the
+| type and never in a cycle. NOT VERIFIED while the hold stands.
 |
 | The database is created and dropped by EXACT name, through EngineDatabase, in
 | the same run: never a sweep, never a LIKE (the shared engine holds other
@@ -121,6 +136,15 @@ function hrLvEngineLockAsHandler(Connection $a, string $employeeId): void
 {
     $a->beginTransaction();
     app(EmployeeStandings::class)->lockStandingOf($employeeId);
+}
+
+/**
+ * The tenant connection the real gateways write through, bound to one named connection: a second session's gateways are the
+ * real ones over its own connection, not a copy of their SQL.
+ */
+function hrLvEngineTenantOf(string $connectionName): TenantConnection
+{
+    return new TenantConnection(app(DatabaseManager::class), new ConfigRepository(['tenancy' => ['connection' => $connectionName]]));
 }
 
 /**
@@ -401,7 +425,7 @@ it('[ENGINE] AC-44: two overlapping requests cannot both pass the employee lock;
             hrLvEngineLockAsHandler($a, $employee);
 
             try {
-                $active = app(RequestRows::class)->activeForEmployeeInRangeShared($employee, '2026-12-08', '2026-12-09');
+                $active = app(RequestRows::class)->activeForEmployeeInRangeUnlocked($employee, '2026-12-08', '2026-12-09');
                 $others = array_map(static fn (object $row): array => ['from' => substr((string) $row->from_date, 0, 10), 'to' => substr((string) $row->to_date, 0, 10), 'period' => null], $active);
 
                 expect($active)->toHaveCount(1)
@@ -445,8 +469,8 @@ it('[ENGINE] AC-44: two sends of one request id leave one request, and the secon
             hrLvEngineLockAsHandler($a, $employee);
 
             try {
-                // The replay re-check under the lock finds the committed request; and were it missed, the unique key refuses the insert.
-                expect(app(RequestRows::class)->byIdShared($request['id']))->not->toBeNull()
+                // The replay re-check under the lock (a plain read) finds the committed request; and were it missed, the unique key refuses the insert.
+                expect(app(RequestRows::class)->byIdUnlocked($request['id']))->not->toBeNull()
                     ->and(fn () => $a->table('leave_requests')->insert($request))->toThrow(UniqueConstraintViolationException::class);
             } finally {
                 $a->rollBack();
@@ -643,6 +667,166 @@ it('[ENGINE] AC-55: an approval racing the payroll lock of the same dates cannot
                 $a->rollBack();
             }
         } finally {
+            DB::purge('flexipos_t8test_t044_tenant_session_b');
+        }
+    } finally {
+        $db->drop(hrLvEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+/**
+ * The engine's error code when a statement fails, or null when it succeeds: 1205 is a lock wait timeout, 1213 a deadlock.
+ *
+ * @param  callable(): mixed  $statement
+ */
+function hrLvEngineFailureCode(callable $statement): ?int
+{
+    try {
+        $statement();
+    } catch (QueryException $failure) {
+        return is_array($failure->errorInfo) ? (int) ($failure->errorInfo[1] ?? 0) : 0;
+    }
+
+    return null;
+}
+
+it('[ENGINE] W-1: two employees adjacent in id order receive their first grant at the same time; both succeed and neither deadlocks', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrLvEngineTenantName());
+
+    try {
+        $connectionName = hrLvEngineMigrate();
+        $a = DB::connection($connectionName);
+        $b = hrLvEngineSecondConnection();
+
+        try {
+            $a->statement('set session innodb_lock_wait_timeout = 1');
+            $b->statement('set session innodb_lock_wait_timeout = 1');
+
+            $first = AccessSeed::employee('eng-adj-first');
+            $second = AccessSeed::employee('eng-adj-second');
+            $actor = AccessSeed::employee('eng-adj-actor');
+            $type = LeaveSeed::type('ENG-ADJ', ['counts_as' => 'calendar_day']);
+
+            expect($first < $second)->toBeTrue();
+
+            // The real gateways and the real ledger writer, each over its own session.
+            $tenantA = hrLvEngineTenantOf($connectionName);
+            $tenantB = hrLvEngineTenantOf((string) $b->getName());
+            $entriesA = new LedgerRows($tenantA);
+            $entriesB = new LedgerRows($tenantB);
+            $ledgerA = new LeaveLedger($tenantA, $entriesA, new BalanceRows($tenantA));
+            $ledgerB = new LeaveLedger($tenantB, $entriesB, new BalanceRows($tenantB));
+            $grant = static fn (): array => [new Posting(LedgerKind::Entitlement, LeaveDays::ofHalves(20), null)];
+
+            // Each session opens as a grant does: its own employee's row, exclusively. Two rows, so neither waits.
+            hrLvEngineLockAsHandler($a, $first);
+            hrLvEngineHoldEmployee($b, $second);
+
+            // Both read the empty range before either writes: the check a grant makes, and the figures. A locking read here
+            // would leave each session holding the same gap, and each one's insert would wait for the other's.
+            expect($entriesA->hasEntitlementUnlocked($first, $type, 2026))->toBeFalse()
+                ->and($entriesB->hasEntitlementUnlocked($second, $type, 2026))->toBeFalse()
+                ->and($ledgerA->figures($first, $type, 2026)->available->isZero())->toBeTrue()
+                ->and($ledgerB->figures($second, $type, 2026)->available->isZero())->toBeTrue();
+
+            // Then both write: neither is refused with a lock wait (1205) or a deadlock (1213), so these two lines return.
+            $ledgerA->post($first, $type, 2026, $grant(), $actor, '2026-11-10 09:00:00.000');
+            $ledgerB->post($second, $type, 2026, $grant(), $actor, '2026-11-10 09:00:00.000');
+
+            $a->commit();
+            $b->commit();
+
+            $report = LeaveLedgerCheck::run($a);
+
+            expect($a->table('leave_ledger_entries')->count())->toBe(2)
+                ->and($a->table('leave_balances')->count())->toBe(2)
+                ->and($report['triples'])->toHaveCount(2)
+                ->and($report['mismatches'])->toBe([]);
+        } finally {
+            foreach ([$a, $b] as $session) {
+                if ($session->transactionLevel() > 0) {
+                    $session->rollBack();
+                }
+            }
+
+            DB::purge('flexipos_t8test_t044_tenant_session_b');
+        }
+    } finally {
+        $db->drop(hrLvEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] W-2: a type update or delete racing an approval cannot form a lock cycle, because the approval reads the type before it locks the request', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrLvEngineTenantName());
+
+    try {
+        $connectionName = hrLvEngineMigrate();
+        $a = DB::connection($connectionName);
+        $b = hrLvEngineSecondConnection();
+
+        try {
+            $a->statement('set session innodb_lock_wait_timeout = 1');
+            $b->statement('set session innodb_lock_wait_timeout = 1');
+
+            $employee = AccessSeed::employee('eng-order');
+            $branch = AccessSeed::branch();
+            $type = LeaveSeed::type('ENG-ORD', ['requires_balance' => false]);
+            $request = hrLvEngineRequest($employee, $type, $branch);
+
+            $a->table('leave_requests')->insert($request);
+
+            // Session A is the type writer (update, deactivate, reactivate and delete all start the same way); session B is the approval.
+            $tenantA = hrLvEngineTenantOf($connectionName);
+            $tenantB = hrLvEngineTenantOf((string) $b->getName());
+            $typesA = new TypeRows($tenantA);
+            $requestsA = new RequestRows($tenantA);
+            $typesB = new TypeRows($tenantB);
+            $requestsB = new RequestRows($tenantB);
+
+            // The approval first: employee row, then the type shared, then the request exclusively, as the handlers now do.
+            hrLvEngineHoldEmployee($b, $employee);
+            $typesB->anyByIdShared($type);
+            $requestsB->byIdForUpdate($request['id']);
+
+            // The type writer waits at the type row, holding nothing the approval needs: a lock wait timeout, never a deadlock.
+            $a->beginTransaction();
+
+            expect(hrLvEngineFailureCode(fn () => $typesA->liveForUpdate($type)))->toBe(1205);
+
+            $a->rollBack();
+            $b->table('leave_requests')->where('id', $request['id'])->update(['status' => 'approved']);
+            $b->commit();
+
+            // After the approval commits, the writer gets the row and counts the request that names the type.
+            $a->beginTransaction();
+
+            expect($typesA->liveForUpdate($type))->not->toBeNull()
+                ->and($requestsA->countByTypeShared($type))->toBe(1);
+
+            $a->rollBack();
+
+            // The writer first: it holds the type row exclusively. The approval opens and stops at the type, having locked no request.
+            $a->beginTransaction();
+            $typesA->liveForUpdate($type);
+
+            hrLvEngineHoldEmployee($b, $employee);
+
+            expect(hrLvEngineFailureCode(fn () => $typesB->anyByIdShared($type)))->toBe(1205);
+
+            // So the writer's count of the requests that name the type is not blocked: no cycle. (Were the request locked first, this waits.)
+            expect($requestsA->countByTypeShared($type))->toBe(1);
+
+            $a->rollBack();
+            $b->rollBack();
+        } finally {
+            foreach ([$a, $b] as $session) {
+                if ($session->transactionLevel() > 0) {
+                    $session->rollBack();
+                }
+            }
+
             DB::purge('flexipos_t8test_t044_tenant_session_b');
         }
     } finally {

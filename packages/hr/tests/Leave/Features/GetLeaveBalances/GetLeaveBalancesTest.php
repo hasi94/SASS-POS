@@ -158,12 +158,26 @@ it('refuses an employee holding only the request key for a colleague, and a view
         ->and(leaveGbRead($colleague, $viewer, 'whatever'))->toBe([]);
 });
 
-it('answers not_found for an unknown or soft-deleted employee and validation for a malformed input (AC-25)', function () {
+it('reads the balances of a soft-deleted employee with the view key: a leaver\'s history stays readable (AC-25, W-3)', function () {
     $viewer = LeaveSeed::actor('gb-viewer', [LeavePermissions::VIEW]);
-    $gone = LeaveSeed::employee('gb-gone', ['deleted_at' => LeaveSeed::NOW]);
+    $leaver = LeaveSeed::employee('gb-leaver');
+    $type = LeaveSeed::type('GB-LV');
+
+    LeaveSeed::balance($leaver, $type, ['entitled' => '8.0000', 'available' => '8.0000']);
+    LeaveSeed::connection()->table('employees')->where('id', $leaver)->update(['deleted_at' => LeaveSeed::NOW]);
+
+    $rows = leaveGbRead($leaver, $viewer);
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0]['available'])->toBe('8.0000')
+        // Control: an id that names no employee at all is still not found.
+        ->and(HrRefusals::capture(fn () => leaveGbRead('01HZZZZZZZZZZZZZZZZZZZZZZZ', $viewer))->reason)->toBe(HrRefusal::NotFound);
+});
+
+it('answers not_found for an id that names no employee and validation for a malformed input (AC-25)', function () {
+    $viewer = LeaveSeed::actor('gb-viewer', [LeavePermissions::VIEW]);
 
     HrRefusals::expect(HrRefusal::NotFound, fn () => leaveGbRead('01HZZZZZZZZZZZZZZZZZZZZZZZ', $viewer));
-    HrRefusals::expect(HrRefusal::NotFound, fn () => leaveGbRead($gone, $viewer));
 
     foreach ([
         ['not-an-id', null, null, 'employee_id'],
