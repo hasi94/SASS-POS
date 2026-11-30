@@ -45,11 +45,21 @@ function btrRow(array $over = []): object
 }
 
 /**
+ * A stored line, as the builder returns it.
+ */
+function btrLine(int $number, string $account, string $debit, string $credit): object
+{
+    return (object) ['line_no' => $number, 'account_id' => $account, 'debit' => $debit, 'credit' => $credit];
+}
+
+/**
+ * The two lines of one entry: line 1 a debit, line 2 a credit, of 10.0000, which is the shape money in and money out both have.
+ *
  * @return list<object>
  */
 function btrLines(string $first, string $second, int $firstNo = 1, int $secondNo = 2): array
 {
-    return [(object) ['line_no' => $firstNo, 'account_id' => $first], (object) ['line_no' => $secondNo, 'account_id' => $second]];
+    return [btrLine($firstNo, $first, '10.0000', '0.0000'), btrLine($secondNo, $second, '0.0000', '10.0000')];
 }
 
 /**
@@ -89,12 +99,34 @@ it('treats an entry that is not exactly two lines numbered 1 and 2 as corrupt da
     expect(fn () => BankTransactionRecord::of(btrRow(), $lines))->toThrow(RuntimeException::class);
 })->with([
     'no lines' => [[]],
-    'one line' => [[(object) ['line_no' => 1, 'account_id' => BTR_LEDGER]]],
-    'three lines' => [[(object) ['line_no' => 1, 'account_id' => BTR_LEDGER], (object) ['line_no' => 2, 'account_id' => BTR_COUNTER], (object) ['line_no' => 3, 'account_id' => BTR_COUNTER]]],
+    'one line' => [[btrLine(1, BTR_LEDGER, '10.0000', '0.0000')]],
+    'three lines' => [[btrLine(1, BTR_LEDGER, '10.0000', '0.0000'), btrLine(2, BTR_COUNTER, '0.0000', '10.0000'), btrLine(3, BTR_COUNTER, '0.0000', '10.0000')]],
     'numbers 1 and 3' => [btrLines(BTR_LEDGER, BTR_COUNTER, 1, 3)],
     'numbers 2 and 3' => [btrLines(BTR_LEDGER, BTR_COUNTER, 2, 3)],
     'numbers 2 and 1' => [btrLines(BTR_LEDGER, BTR_COUNTER, 2, 1)],
 ]);
+
+it('treats two lines that are not a debit then a credit on two different accounts as corrupt data, whatever the amount\'s sign (S-1)', function (array $lines) {
+    foreach (['10.0000', '-10.0000'] as $amount) {
+        expect(fn () => BankTransactionRecord::of(btrRow(['amount' => $amount]), $lines))->toThrow(RuntimeException::class, BTR_ID);
+    }
+})->with([
+    'a credit on line 1 and a debit on line 2' => [[btrLine(1, BTR_LEDGER, '0.0000', '10.0000'), btrLine(2, BTR_COUNTER, '10.0000', '0.0000')]],
+    'two debits' => [[btrLine(1, BTR_LEDGER, '10.0000', '0.0000'), btrLine(2, BTR_COUNTER, '10.0000', '0.0000')]],
+    'two credits' => [[btrLine(1, BTR_LEDGER, '0.0000', '10.0000'), btrLine(2, BTR_COUNTER, '0.0000', '10.0000')]],
+    'a zero line 1' => [[btrLine(1, BTR_LEDGER, '0.0000', '0.0000'), btrLine(2, BTR_COUNTER, '0.0000', '10.0000')]],
+    'a zero line 2' => [[btrLine(1, BTR_LEDGER, '10.0000', '0.0000'), btrLine(2, BTR_COUNTER, '0.0000', '0.0000')]],
+    'a line that is both a debit and a credit' => [[btrLine(1, BTR_LEDGER, '10.0000', '5.0000'), btrLine(2, BTR_COUNTER, '0.0000', '10.0000')]],
+    'the same account on both lines' => [btrLines(BTR_LEDGER, BTR_LEDGER)],
+    'the same account in another letter case' => [btrLines(BTR_LEDGER, strtolower(BTR_LEDGER))],
+]);
+
+it('reads the lines of either direction when line 1 is the debit and line 2 the credit on two different accounts (S-1)', function () {
+    $in = BankTransactionRecord::of(btrRow(['amount' => '10.0000']), btrLines(BTR_LEDGER, BTR_COUNTER));
+    $out = BankTransactionRecord::of(btrRow(['type' => 'withdrawal', 'amount' => '-10.0000']), btrLines(BTR_COUNTER, BTR_LEDGER));
+
+    expect($in->counterAccountId())->toBe(BTR_COUNTER)->and($out->counterAccountId())->toBe(BTR_COUNTER);
+});
 
 it('reads no lines for a transfer leg and has no counter account for it', function (string $type) {
     $record = BankTransactionRecord::of(btrRow(['type' => $type, 'transfer_id' => BTR_ENTRY, 'contra_financial_account_id' => BTR_LEDGER]), []);

@@ -65,10 +65,15 @@ const BWF_SECRET = "SENTINEL-DESC/0043'x";
 
 /**
  * The reversal reason the update binds. It is audited, so it is not a secret; it stands in for "a bound value" so the
- * statement text is checked. The reason is also an argument of the writer call, and a trace prints arguments (cut at
- * 15 characters), so the update is read without its trace.
+ * statement text is checked. The reason is also the argument of the writer call, and a trace prints an argument cut at
+ * 15 characters: the head below is the whole of it a trace can show, and the tail is only ever in the bound value, so a
+ * leak of the binding is told from the argument and the whole of the throwable, trace included, can be scanned for it.
  */
-const BWF_REASON = "REASON-0043-LEDGER/'q";
+const BWF_REASON_HEAD = 'REASON-0043-LED';
+
+const BWF_REASON_TAIL = "GER/'q-TAIL-0043";
+
+const BWF_REASON = BWF_REASON_HEAD.BWF_REASON_TAIL;
 
 function bwfDriverError(string $sqlState, int $driverCode, string $driverMessage): PDOException
 {
@@ -174,12 +179,11 @@ function bwfOperation(BankTransactionWriter $writer, string $operation): void
 
 /**
  * Every message in the chain, the throwable's own string form (message and
- * trace, unless `$withTrace` is false), its error info and what a query exception
- * would hand a logger.
+ * trace), its error info and what a query exception would hand a logger.
  */
-function bwfEverythingReadable(Throwable $thrown, bool $withTrace = true): string
+function bwfEverythingReadable(Throwable $thrown): string
 {
-    $text = $withTrace ? [(string) $thrown] : [];
+    $text = [(string) $thrown];
 
     for ($link = $thrown; $link !== null; $link = $link->getPrevious()) {
         $text[] = $link->getMessage();
@@ -196,12 +200,20 @@ function bwfEverythingReadable(Throwable $thrown, bool $withTrace = true): strin
     return implode("\n", $text);
 }
 
+/**
+ * Runs the work and returns what it threw. Call arguments are put in the trace for the duration, whatever the ini file says
+ * (`zend.exception_ignore_args` is on in a production ini), so the scans of the trace read what a development trace holds.
+ */
 function bwfCatch(Closure $work): Throwable
 {
+    $before = ini_set('zend.exception_ignore_args', '0');
+
     try {
         $work();
     } catch (Throwable $thrown) {
         return $thrown;
+    } finally {
+        ini_set('zend.exception_ignore_args', $before === false ? '' : $before);
     }
 
     Assert::fail('The write was expected to fail and succeeded.');
@@ -222,11 +234,24 @@ it('raises no sentinel from a failed insert or flip, and no previous exception t
         ->and($thrown)->toBeInstanceOf(BankTransactionWriteFailed::class)
         ->and($thrown->getPrevious())->toBeNull();
 
-    $needle = $operation === 'insert' ? BWF_SECRET : BWF_REASON;
+    // The trace is scanned for both: the insert's row is printed as `Array`, and the update's reason is cut at 15 characters.
+    $needle = $operation === 'insert' ? BWF_SECRET : BWF_REASON_TAIL;
 
-    Assert::assertStringNotContainsString($needle, bwfEverythingReadable($thrown, $operation === 'insert'), "the bound value is readable from the failed {$operation}");
-    Assert::assertStringNotContainsString(substr($needle, 0, 8), bwfEverythingReadable($thrown, $operation === 'insert'));
+    Assert::assertStringNotContainsString($needle, bwfEverythingReadable($thrown), "the bound value is readable from the failed {$operation}");
+    Assert::assertStringNotContainsString(substr($needle, 0, 8), bwfEverythingReadable($thrown));
 })->with(['insert', 'update']);
+
+it('premise: the trace of a failed flip prints the head of the reason it was called with and not the tail, and the framework\'s own message carries the whole bound reason', function () {
+    [$writer] = bwfFailingWriter(bwfDeadlock());
+
+    $raw = bwfCatch(fn () => bwfFailingConnection(bwfDeadlock())->table('bank_transactions')->where('id', 'x')->update(['reversal_reason' => BWF_REASON]));
+    $thrown = bwfCatch(fn () => bwfOperation($writer, 'update'));
+
+    expect($raw->getMessage())->toContain(BWF_REASON_TAIL)
+        ->and((string) $thrown)->toContain(BWF_REASON_HEAD);
+
+    Assert::assertStringNotContainsString(BWF_REASON_TAIL, (string) $thrown);
+});
 
 it('names the operation, the SQLSTATE and the driver code of the failure and nothing else', function (string $operation) {
     [$writer] = bwfFailingWriter(bwfDeadlock());
@@ -276,7 +301,7 @@ it('keeps a deadlock, a lock wait and a locked database recognisable to the conc
 
     expect((new ConcurrencyErrorDetector)->causedByConcurrencyError($thrown))->toBe($retryable);
 
-    Assert::assertStringNotContainsString('REASON-0043', bwfEverythingReadable($thrown, false));
+    Assert::assertStringNotContainsString(BWF_REASON_TAIL, bwfEverythingReadable($thrown));
 })->with([
     'deadlock, SQLSTATE 40001' => [fn () => bwfDeadlock(), true],
     'lock wait timeout, 1205' => [fn () => bwfLockWait(), true],
@@ -299,7 +324,7 @@ it('runs the transaction twice on a deadlock, a lock wait or a locked database, 
 
     expect($attempts)->toBe($starts)->and($thrown)->toBeInstanceOf(BankTransactionWriteFailed::class);
 
-    Assert::assertStringNotContainsString($operation === 'insert' ? 'SENTINEL' : 'REASON-0043', bwfEverythingReadable($thrown, false));
+    Assert::assertStringNotContainsString($operation === 'insert' ? 'SENTINEL' : BWF_REASON_TAIL, bwfEverythingReadable($thrown));
 })->with([
     'deadlock, insert' => [fn () => bwfDeadlock(), 2, 'insert'],
     'lock wait, insert' => [fn () => bwfLockWait(), 2, 'insert'],

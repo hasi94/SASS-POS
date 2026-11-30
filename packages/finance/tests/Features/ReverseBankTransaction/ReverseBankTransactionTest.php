@@ -624,6 +624,59 @@ it('re-judges the movement under its lock: a reversal that lost the race answers
     'another reason' => ['Another reason', false],
 ]);
 
+/**
+ * The real rows, except that the first `byIdForUpdate` first reverses the movement's entry through the posting contract, as a
+ * caller of the contract would between this handler's plain peek of the entry (which saw it `posted`) and its locks: the
+ * ledger moves, the movement stays `pending`.
+ */
+final class RbtLateReversalRows extends BankTransactionRows
+{
+    private bool $reversed = false;
+
+    public function __construct(TenantConnection $tenant, private readonly string $entryId, private readonly string $actor)
+    {
+        parent::__construct($tenant);
+    }
+
+    public function byIdForUpdate(string $id): ?object
+    {
+        if (! $this->reversed) {
+            $this->reversed = true;
+
+            app(PostingService::class)->reverse(new ReversalRequest($this->entryId, '2026-03-20', 'Entered twice', $this->actor));
+        }
+
+        return parent::byIdForUpdate($id);
+    }
+}
+
+it('decides "already reversed" on the entry as locked, not as peeked: an entry reversed through the contract after the peek catches the movement up without an insufficient_balance refusal on an account that may not go negative (AC-47, W-1)', function () {
+    $x = rbtWorld();
+    $deposit = rbtPosted($x, ['amount' => '30']);
+    rbtPosted($x, ['type' => 'withdrawal', 'counter_account_id' => $x['loan'], 'amount' => '120']);
+    $entryId = (string) FinanceSeed::connection()->table('journal_entries')->where('source_id', $deposit['bank_transaction_id'])->value('id');
+
+    expect(rbtBalance($x['bank']))->toBe('10.0000')
+        ->and((int) FinanceSeed::connection()->table('financial_accounts')->where('id', $x['bank'])->value('allow_negative'))->toBe(0);
+
+    $entries = FinanceSeed::connection()->table('journal_entries')->count();
+
+    app()->singleton(BankTransactionRows::class, fn () => new RbtLateReversalRows(app(TenantConnection::class), $entryId, $x['actor']));
+
+    $view = rbtReverse($x['actor'], rbtRequest($deposit));
+
+    // The contract's reversal is the one new entry; the handler posted none, and the ledger holds what the contract left.
+    // This call did the flip, so it is not a replay; the next identical call is.
+    expect($view->replayed)->toBeFalse()
+        ->and(rbtReverse($x['actor'], rbtRequest($deposit))->replayed)->toBeTrue()
+        ->and($view->status)->toBe('cancelled')
+        ->and(rbtRow($deposit['bank_transaction_id'])['status'])->toBe('cancelled')
+        ->and(FinanceSeed::connection()->table('journal_entries')->count())->toBe($entries + 1)
+        ->and(rbtBalance($x['bank']))->toBe('-20.0000')
+        ->and(array_count_values(array_column(rbtAudit(), 'action'))['bank_transaction_reversed'] ?? 0)->toBe(1)
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+});
+
 it('throws a RuntimeException and rolls the reversal entry back when the flip changes no row (AC-48)', function () {
     $x = rbtWorld();
     $deposit = rbtPosted($x);
@@ -764,8 +817,12 @@ it('looks up and peeks before the transaction, then locks the accounts ascending
 
     expect($balanceAt === null)->toBe(! $moneyIn);
 
+    // The entry is read under its own lock straight after the movement's (W-1): the next statement, before the balance and
+    // before the posting service's own plain read of the entry.
+    expect($after[$movementLockAt + 1])->toMatch('/^\s*select\b.*\bfrom\s+"journal_entries"/is');
+
     if ($moneyIn) {
-        expect($balanceAt > $movementLockAt)->toBeTrue('the balance is read after the movement is locked');
+        expect($balanceAt > $movementLockAt + 1)->toBeTrue('the balance is read after the movement and the entry are locked');
     }
 })->with([
     'counter below the ledger account, money in' => [RBT_LOW, true],

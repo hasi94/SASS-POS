@@ -19,7 +19,8 @@ use RuntimeException;
  * drift, and no column stores it (D-28).
  *
  * An entry of one of the seven types that does not have exactly two lines,
- * numbered 1 and 2, is corrupt data: {@see self::of()} throws a
+ * numbered 1 and 2, line 1 a debit and line 2 a credit, on two different
+ * accounts, is corrupt data: {@see self::of()} throws a
  * {@see RuntimeException}, never a refusal and never a guess. A transfer leg has
  * no counter account and no line is read for it ({@see self::isTransferRow()}
  * tells the caller whether to read lines at all).
@@ -32,6 +33,11 @@ final readonly class BankTransactionRecord
      * Whether the row is a transfer leg (a transfer type, or a row that names a
      * transfer): the rows no line is ever read for, and no bank transaction
      * operation answers for.
+     *
+     * **Any new stored movement type must be added to {@see BankTransactionType}
+     * first**, and made postable or not there: this reads the enum and holds no list
+     * of its own, a type the enum does not know is a `ValueError` (corrupt data, never
+     * a refusal), and a case that is not postable is read as a transfer leg.
      */
     public static function isTransferRow(object $row): bool
     {
@@ -42,7 +48,7 @@ final readonly class BankTransactionRecord
     /**
      * @param  list<object>  $lines  the entry's lines by `line_no`; ignored for a transfer leg
      *
-     * @throws RuntimeException when a bank transaction's entry is not exactly two lines numbered 1 and 2
+     * @throws RuntimeException when a bank transaction's entry is not exactly two lines numbered 1 and 2, a debit then a credit, on two different accounts
      */
     public static function of(object $row, array $lines): self
     {
@@ -52,8 +58,8 @@ final readonly class BankTransactionRecord
 
         $numbers = array_map(static fn (object $line): int => (int) $line->line_no, $lines);
 
-        if ($numbers !== [1, 2]) {
-            throw new RuntimeException('The journal entry of bank transaction ['.(string) $row->id.'] does not have exactly two lines numbered 1 and 2.');
+        if ($numbers !== [1, 2] || ! self::isDebitThenCreditOnTwoAccounts($lines[0], $lines[1])) {
+            throw new RuntimeException('The journal entry of bank transaction ['.(string) $row->id.'] is not exactly two lines numbered 1 and 2, a debit then a credit, on two different accounts.');
         }
 
         $positive = BigDecimal::of(Money::stored($row->amount))->isPositive();
@@ -158,6 +164,25 @@ final readonly class BankTransactionRecord
         return $this->isCancelled()
             && (string) $this->row->reversal_date === $draft->reversalDate
             && (string) $this->row->reversal_reason === $draft->reason;
+    }
+
+    /**
+     * The shape every entry of the seven types has (the post writes it so, and the
+     * counter rule keeps both accounts apart, AC-17): line 1 only a debit, line 2
+     * only a credit, on two different accounts. The counter account is read by
+     * position and the direction by the stored sign, so a pair that is swapped,
+     * one-sided twice, or on one account would be read as a wrong answer, not as
+     * corrupt data.
+     */
+    private static function isDebitThenCreditOnTwoAccounts(object $first, object $second): bool
+    {
+        $amount = static fn (object $line, string $side): BigDecimal => BigDecimal::of(Money::stored($line->{$side}));
+
+        return $amount($first, 'debit')->isPositive()
+            && $amount($first, 'credit')->isZero()
+            && $amount($second, 'credit')->isPositive()
+            && $amount($second, 'debit')->isZero()
+            && strtoupper((string) $first->account_id) !== strtoupper((string) $second->account_id);
     }
 
     private function nullable(mixed $value): ?string

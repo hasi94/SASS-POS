@@ -4,6 +4,8 @@ use Flexipos\Finance\Cash\BankTransactionRows;
 use Flexipos\Finance\Cash\BankTransactionWriter;
 use Flexipos\Finance\Cash\FinancialAccountRows;
 use Flexipos\Finance\Cash\FinancialAccountWriter;
+use Flexipos\Finance\Journal\JournalRows;
+use Flexipos\Finance\Journal\JournalWriter;
 use Flexipos\Finance\Journal\LedgerReads;
 use Flexipos\Testing\Engine\EngineConnection;
 use Flexipos\Testing\Engine\EngineDatabase;
@@ -440,6 +442,71 @@ it('[ENGINE] AC-48: a second reversal waits on the movement the first holds, the
         Assert::assertNotNull($locked);
         expect((string) $locked->status)->toBe('cancelled')
             ->and($flip($sessions['secondName']))->toBe(0);
+    } finally {
+        DB::purge('t043_second');
+        $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-47 and the snapshot rule (T-043 review W-1): after the movement lock, the entry\'s locking read waits for a session that is reversing it through the contract, then sees it reversed, and the balance read made after it sees the reversal\'s posting', function () {
+    $db = EngineDatabase::engine();
+    $tenantName = btxEngineTenantName();
+
+    $db->recreate($tenantName);
+
+    try {
+        $sessions = btxEngineTwoSessions();
+        ['first' => $first, 'second' => $second] = $sessions;
+
+        $ledger = btxEngineId();
+        $other = btxEngineId();
+        $account = btxEngineAccount(['account_id' => $ledger]);
+        $first->table('financial_accounts')->insert($account);
+        $original = btxEngineBalancedEntry($first, 'JE-900001', $ledger, $other, '100.0000');
+
+        $lock = static fn (string $session): ?object => btxEngineAs($session, static fn (): ?object => app(JournalRows::class)->entryForUpdate($original));
+
+        // Session 2 is the reversal handler: its transaction is open, its locks so far taken, and it has made no plain read.
+        // Session 1 is a reversal through the posting contract, which holds the entry's lock and has not committed: the
+        // handler's locking read of the entry waits for it. The contract's reversal then commits (the entry `reversed`, its
+        // reversal posted), and the same locking read, repeated, answers the committed state, not an earlier one.
+        $second->beginTransaction();
+        $first->beginTransaction();
+
+        try {
+            Assert::assertNotNull($lock($sessions['firstName']));
+
+            btxEngineExpectLockWait(static fn () => $lock($sessions['secondName']));
+
+            $reversal = btxEngineBalancedEntry($first, 'JE-900002', $other, $ledger, '100.0000');
+
+            Assert::assertSame(1, btxEngineAs($sessions['firstName'], static fn (): int => app(JournalWriter::class)->markReversed($original, $reversal, now()->format('Y-m-d H:i:s.v'))));
+
+            $first->commit();
+        } finally {
+            if ($first->transactionLevel() > 0) {
+                $first->rollBack();
+            }
+        }
+
+        try {
+            $locked = $lock($sessions['secondName']);
+
+            Assert::assertNotNull($locked);
+            expect((string) $locked->status)->toBe('reversed');
+
+            // The locking read built no read view: the first plain read of session 2 is this one, made now, and it sees the
+            // reversal's posting, so an overdraft check that did run would judge the balance as the contract left it.
+            $balance = btxEngineAs($sessions['secondName'], static fn (): string => app(LedgerReads::class)->balanceUnlocked($ledger));
+
+            expect($balance)->toBe('0.0000');
+
+            $second->commit();
+        } finally {
+            if ($second->transactionLevel() > 0) {
+                $second->rollBack();
+            }
+        }
     } finally {
         DB::purge('t043_second');
         $db->drop($tenantName);

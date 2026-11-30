@@ -264,6 +264,29 @@ function qaCashUpdateKeys(string $code): array
 }
 
 /**
+ * Whether one method's update statement carries a guard: the guard must stand in that method's own body, before its
+ * `->update(`, so the same text elsewhere in the file (another method, or after the update) does not count (S-4).
+ *
+ * @return list<string> `file::method` with the reason, empty when the guard is there
+ */
+function qaCashUpdateGuardOffenders(string $path, string $code, string $method, string $guard): array
+{
+    $body = qaCashMethods($code)[$method] ?? null;
+
+    if ($body === null) {
+        return [$path.'::'.$method.' (missing)'];
+    }
+
+    $update = strpos($body, '->update(');
+
+    if ($update === false) {
+        return [$path.'::'.$method.' (no update)'];
+    }
+
+    return str_contains(substr($body, 0, $update), $guard) ? [] : [$path.'::'.$method.' lacks '.$guard];
+}
+
+/**
  * The code of every method of a class, as `method => code`.
  *
  * @return array<string, string>
@@ -540,7 +563,32 @@ it('AC-77: the two updates in BankTransactionWriter each set exactly the reversa
     expect(preg_match_all('/->\s*update\s*\(/', $code))->toBe(2)
         ->and(substr_count($code, "->where('status', '<>', BankTransactionStatus::Cancelled->value)"))->toBe(2)
         ->and(substr_count($code, "->where('status', '<>', BankTransactionStatus::Reconciled->value)"))->toBe(2)
-        ->and($code)->toContain("->whereNull('transfer_id')");
+        // The non-transfer guard is in the body of the movement flip itself, before its update (S-4), not anywhere in the writer.
+        ->and(qaCashUpdateGuardOffenders(QA_CASH_MOVEMENTS_WRITER, $code, 'markTransactionReversed', "->whereNull('transfer_id')"))->toBe([]);
+});
+
+it('AC-77 control: a transfer guard present only in another method, or only after the update, is reported; one before the update is not', function () {
+    $guard = "->whereNull('transfer_id')";
+    $good = "<?php\nclass W {\npublic function markTransferReversed() { return \$c->where('transfer_id', \$t)->update([]); }\n"
+        ."public function markTransactionReversed() { return \$c->where('id', \$i)->whereNull('transfer_id')->update([]); }\n}\n";
+    $elsewhere = str_replace("->where('id', \$i)->whereNull('transfer_id')->update([])", "->where('id', \$i)->update([])", $good)
+        ."class V {\npublic function insertTransaction() { \$c->whereNull('transfer_id')->count(); }\n}\n";
+    $inAnotherMethodOnly = str_replace(
+        ["->where('transfer_id', \$t)->update([])", "->where('id', \$i)->whereNull('transfer_id')->update([])"],
+        ["->where('transfer_id', \$t)->whereNull('transfer_id')->update([])", "->where('id', \$i)->update([])"],
+        $good,
+    );
+    $afterUpdate = str_replace("->where('id', \$i)->whereNull('transfer_id')->update([])", "->where('id', \$i)->update([]) && \$c->whereNull('transfer_id')", $good);
+    $noUpdate = str_replace("->update([]); }\n}\n", "->first(); }\n}\n", $good);
+
+    expect($elsewhere)->toContain($guard)
+        ->and($inAnotherMethodOnly)->toContain($guard)
+        ->and(qaCashUpdateGuardOffenders('G.php', $good, 'markTransactionReversed', $guard))->toBe([])
+        ->and(qaCashUpdateGuardOffenders('E.php', $elsewhere, 'markTransactionReversed', $guard))->toBe(['E.php::markTransactionReversed lacks '.$guard])
+        ->and(qaCashUpdateGuardOffenders('A.php', $inAnotherMethodOnly, 'markTransactionReversed', $guard))->toBe(['A.php::markTransactionReversed lacks '.$guard])
+        ->and(qaCashUpdateGuardOffenders('U.php', $afterUpdate, 'markTransactionReversed', $guard))->toBe(['U.php::markTransactionReversed lacks '.$guard])
+        ->and(qaCashUpdateGuardOffenders('N.php', $noUpdate, 'markTransactionReversed', $guard))->toBe(['N.php::markTransactionReversed (no update)'])
+        ->and(qaCashUpdateGuardOffenders('M.php', $good, 'markTransactionGone', $guard))->toBe(['M.php::markTransactionGone (missing)']);
 });
 
 it('AC-77 control: a planted extra update key, a second update and a missing key are each reported', function () {

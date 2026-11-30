@@ -565,17 +565,21 @@ it('(d): the post looks up and peeks before the transaction, locks the accounts 
     expect($body)->toContain('->anySharedLock(')->toContain('->anyForUpdate(')->toContain('->byIdUnlocked(')->toContain('->balanceUnlocked(');
 });
 
-it('(d): the reversal looks up and peeks before the transaction, locks the accounts, the financial account and the movement in that order, and makes no plain read before the last of them; its first plain read is the balance', function () {
+it('(d): the reversal looks up and peeks before the transaction, locks the accounts, the financial account, the movement and the entry in that order, and makes no plain read before the last of them; its first plain read is the balance', function () {
     $files = qaBtxFinanceFiles();
     $reverse = 'Features/ReverseBankTransaction/ReverseBankTransactionHandler.php';
 
-    expect(qaBtxConstructionOffenders($reverse, $files[$reverse], ['byIdUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked', 'linesOfEntryUnlocked'], 'reverse', 'byIdForUpdate', 'balanceUnlocked'))->toBe([]);
+    // The entry's lock (W-1) is the last lock: the "already reversed" decision is made on the entry as locked, and no plain
+    // read, which would build the read view, comes before it.
+    expect(qaBtxConstructionOffenders($reverse, $files[$reverse], ['byIdUnlocked', 'ledgerAccountsUnlocked', 'entryByIdUnlocked', 'linesOfEntryUnlocked'], 'reverse', 'entryForUpdate', 'balanceUnlocked'))->toBe([]);
 
     $body = qaBtxMethods($files[$reverse])['reverse'];
 
-    expect(strpos($body, '->anySharedLock('))->toBeLessThan((int) strpos($body, '->anyForUpdate('))
+    expect($body)->toContain('->entryForUpdate(')->toContain('->byIdForUpdate(')
+        ->and(strpos($body, '->anySharedLock('))->toBeLessThan((int) strpos($body, '->anyForUpdate('))
         ->and(strpos($body, '->anyForUpdate('))->toBeLessThan((int) strpos($body, '->byIdForUpdate('))
-        ->and(strpos($body, '->byIdForUpdate('))->toBeLessThan((int) strpos($body, '->balanceUnlocked('));
+        ->and(strpos($body, '->byIdForUpdate('))->toBeLessThan((int) strpos($body, '->entryForUpdate('))
+        ->and(strpos($body, '->entryForUpdate('))->toBeLessThan((int) strpos($body, '->balanceUnlocked('));
 });
 
 it('(d) control: a plain read planted before the lock, a peek planted after the transaction, a lock out of order and a missing read are each reported; a clean handler is not', function () {
@@ -614,6 +618,16 @@ PHP;
     $late = str_replace("        \$b = \$this->rows->ledgerAccountsUnlocked([\$id]);\n        return \$this->tenant->transaction(fn () => \$this->post(), 2);", '        return $this->tenant->transaction(fn () => $this->rows->ledgerAccountsUnlocked([$id]), 2);', $good);
 
     expect(qaBtxConstructionOffenders('L.php', $late, $peeks, 'post', 'anyForUpdate', 'byIdUnlocked'))->toContain('L.php :: ledgerAccountsUnlocked after ->transaction(');
+
+    // The reversal's shape (W-1): the entry is the last lock. The balance read planted before it, or no entry lock at all, is reported.
+    $reversal = "<?php\nclass H {\npublic function handle() {\n\$a = \$this->rows->byIdUnlocked(\$id);\nreturn \$this->tenant->transaction(fn () => \$this->reverse(), 2);\n}\n"
+        ."private function reverse() {\n\$this->l->anySharedLock(\$x);\n\$this->r->anyForUpdate(\$y);\n\$this->m->byIdForUpdate(\$id);\n\$this->e->entryForUpdate(\$e);\n\$b = \$this->ledger->balanceUnlocked(\$a);\n}\n}\n";
+    $balanceFirst = str_replace("\$this->e->entryForUpdate(\$e);\n\$b = \$this->ledger->balanceUnlocked(\$a);\n", "\$b = \$this->ledger->balanceUnlocked(\$a);\n\$this->e->entryForUpdate(\$e);\n", $reversal);
+    $noEntryLock = str_replace("\$this->e->entryForUpdate(\$e);\n", '', $reversal);
+
+    expect(qaBtxConstructionOffenders('V.php', $reversal, ['byIdUnlocked'], 'reverse', 'entryForUpdate', 'balanceUnlocked'))->toBe([])
+        ->and(qaBtxConstructionOffenders('W.php', $balanceFirst, ['byIdUnlocked'], 'reverse', 'entryForUpdate', 'balanceUnlocked'))->toBe(['W.php :: balanceUnlocked before entryForUpdate'])
+        ->and(qaBtxConstructionOffenders('N.php', $noEntryLock, ['byIdUnlocked'], 'reverse', 'entryForUpdate', 'balanceUnlocked'))->toBe(['N.php :: reverse lacks anySharedLock or entryForUpdate']);
 });
 
 // ------------------------------------------------------------------ (e) the write failure carries no message of the failure

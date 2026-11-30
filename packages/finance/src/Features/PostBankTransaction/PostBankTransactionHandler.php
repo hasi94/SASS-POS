@@ -71,6 +71,14 @@ use RuntimeException;
  * and AC-36 silently**: `QaBankTransactionSourceRulesTest` and the construction
  * test guard it.
  *
+ * **A peek that missed the financial account** (it was created between the peek
+ * and the lock, the T-043 review S-2): the transaction cannot lock the ledger
+ * account now without breaking the order, so `post()` answers null having written
+ * nothing, and `handle()` peeks again and runs the transaction once more. The
+ * retry is made once; a second miss is a `RuntimeException` (the ledger account
+ * of an existing financial account is immutable, so a second miss is corrupt
+ * data, not a race).
+ *
  * **The races** (Ruling 7 item 6). Same id, same account: the loser waits at L2
  * and answers from the second look. Same id, same type, different accounts: the
  * posting service's savepoint loses on the journal key and answers a replay or a
@@ -132,7 +140,15 @@ final class PostBankTransactionHandler
         $ledgerOf = $this->accounts->ledgerAccountsUnlocked([$draft->financialAccountId]);
 
         try {
-            return $this->tenant->get()->transaction(fn (): BankTransactionView => $this->post($draft, $ledgerOf, $actorId), 2);
+            $attempt = fn (array $peeked): ?BankTransactionView => $this->tenant->get()->transaction(fn (): ?BankTransactionView => $this->post($draft, $peeked, $actorId), 2);
+
+            // A peek that found no financial account while the locked read finds one (it was created in between) cannot be
+            // repaired inside the transaction: its ledger account was not locked first, and locking it now would break the
+            // order. `post()` writes nothing before that point and answers null; one fresh peek, then one more attempt. A
+            // second miss cannot be a creation race (the id exists and its ledger account is immutable): corrupt data.
+            return $attempt($ledgerOf)
+                ?? $attempt($this->accounts->ledgerAccountsUnlocked([$draft->financialAccountId]))
+                ?? throw new RuntimeException('The ledger account of financial account ['.$draft->financialAccountId.'] was missed by two peeks although the account exists.');
         } catch (UniqueConstraintViolationException $collision) {
             // Same id, another type, another account: the winner's movement holds the primary key. The transaction was
             // rolled back with the loser's own entry; the winner's row, committed, answers (AC-32).
@@ -148,8 +164,10 @@ final class PostBankTransactionHandler
 
     /**
      * @param  array<string, string>  $ledgerOf  the peeked ledger account of the financial account
+     * @return ?BankTransactionView null only when the peek found no financial account and the locked read did: nothing has
+     *                              been written, and the caller peeks again
      */
-    private function post(BankTransactionDraft $draft, array $ledgerOf, string $actorId): BankTransactionView
+    private function post(BankTransactionDraft $draft, array $ledgerOf, string $actorId): ?BankTransactionView
     {
         $peeked = $ledgerOf[$draft->financialAccountId] ?? null;
 
@@ -178,6 +196,11 @@ final class PostBankTransactionHandler
         $account = FinancialAccountRefusals::usable($account, $draft->financialAccountId, 'financial_account_id');
 
         if ($peeked !== (string) $account->account_id) {
+            // The peek found no account and the lock did: a creation committed between them. Nothing was written; retry.
+            if ($peeked === null) {
+                return null;
+            }
+
             throw new LogicException('A financial account\'s ledger account changed under its own lock.');
         }
 

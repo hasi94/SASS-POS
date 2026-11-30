@@ -44,23 +44,29 @@ use RuntimeException;
  * the identical request (same date, same trimmed reason) as a replay and any
  * other as `already_reversed`, never `idempotency_conflict`. The same place
  * peeks the ledger account of the financial account, the original entry (its
- * status and number) and its two lines, which name the counter account.
+ * number only) and its two lines, which name the counter account.
  *
  * **Inside the transaction, the lock order of Ruling 7**: the ledger account and
  * the counter account shared, ascending (L1); the financial account `FOR UPDATE`
  * (L2); the movement `FOR UPDATE`, re-judged because a concurrent reversal may
  * have won (L3, AC-48). Then, in this order, the financial account's state (a
  * reversal is not a way past a deactivation, AC-44), `transaction_reconciled`
- * (AC-46), the overdraft rule for money in, which a reversal takes back out (a
- * plain read of the balance, the first plain read of this transaction, AC-45),
- * then `PostingService::reverse`, then one compare-and-set on the movement that
- * must change exactly one row, then the audit row.
+ * (AC-46), the original entry `FOR UPDATE` (L4, whose status is read here), the
+ * overdraft rule for money in, which a reversal takes back out (a plain read of
+ * the balance, the first plain read of this transaction, AC-45), then
+ * `PostingService::reverse`, then one compare-and-set on the movement that must
+ * change exactly one row, then the audit row.
  *
  * **Already reversed through the posting contract** (AC-47, D-37, the T-042
- * W-2 fix): when the peeked entry is `reversed`, the service answers the replay
- * of an identical request, no money moves, and the overdraft check is **not**
- * run; the movement catches up to the ledger. `reversed` is terminal, so the
- * peek stays true under the lock.
+ * W-2 fix, the T-043 review W-1 fix): when the entry, **as locked at L4**, is
+ * `reversed`, the service answers the replay of an identical request, no money
+ * moves, and the overdraft check is **not** run; the movement catches up to the
+ * ledger. The decision is made on the locked read, not on a peek made before the
+ * transaction: a reversal through the contract that commits between the peek and
+ * the locks leaves a balance that already excludes the money, and the overdraft
+ * check against it would wrongly refuse. A locking read builds no read view, so
+ * the balance stays the first plain read, and the entry's lock is the one the
+ * posting contract takes next, so it adds no new ordering to the contract's own.
  *
  * Opens its own transaction, with one retry for an engine deadlock
  * (`attempts: 2`).
@@ -119,16 +125,14 @@ final class ReverseBankTransactionHandler
 
         $ledgerOf = $this->accounts->ledgerAccountsUnlocked([$looked->financialAccountId()]);
 
-        // A plain peek of the original entry, outside the transaction: its status says whether the entry was already
-        // reversed through the posting contract (no money moves then, so the overdraft check has nothing to judge; `reversed`
-        // is terminal, so a peek that says so stays true), and its number goes in the audit row and the answer.
+        // A plain peek of the original entry, outside the transaction, for its number, which never changes and goes in the
+        // audit row and the answer. Its status is not read: whether the entry was already reversed through the posting
+        // contract is decided inside the transaction, on the entry as locked (W-1).
         $entry = $this->entries->entryByIdUnlocked($looked->entryId())
             ?? throw new RuntimeException('The journal entry of bank transaction ['.$looked->id().'] does not exist.');
 
-        $alreadyReversed = (string) $entry->status === JournalEntryStatus::Reversed->value;
-
         return $this->tenant->get()->transaction(
-            fn (): BankTransactionView => $this->reverse($draft, $looked, $lines, $ledgerOf, $alreadyReversed, (string) $entry->number, $actorId),
+            fn (): BankTransactionView => $this->reverse($draft, $looked, $lines, $ledgerOf, (string) $entry->number, $actorId),
             2,
         );
     }
@@ -142,7 +146,6 @@ final class ReverseBankTransactionHandler
         BankTransactionRecord $looked,
         array $lines,
         array $ledgerOf,
-        bool $alreadyReversed,
         string $entryNumber,
         string $actorId,
     ): BankTransactionView {
@@ -188,6 +191,15 @@ final class ReverseBankTransactionHandler
                 ['financial_account_id' => $record->financialAccountId()],
             );
         }
+
+        // L4: the original entry, for update, and its status judged here and nowhere else: a reversal through the posting
+        // contract that committed after the plain peek is seen now, and the posting contract's own lock on the entry cannot
+        // be won by anyone else from here on. A locking read builds no read view, so the balance below is still the first
+        // plain read of this transaction.
+        $original = $this->entries->entryForUpdate($record->entryId())
+            ?? throw new RuntimeException('The journal entry of bank transaction ['.$record->id().'] vanished inside its own reversal.');
+
+        $alreadyReversed = (string) $original->status === JournalEntryStatus::Reversed->value;
 
         $amount = Money::format($record->magnitude());
 

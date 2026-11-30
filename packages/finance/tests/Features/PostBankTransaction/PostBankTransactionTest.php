@@ -18,6 +18,7 @@ use Flexipos\Contracts\Finance\PostingService;
 use Flexipos\Finance\Cash\BankTransactionRows;
 use Flexipos\Finance\Cash\BankTransactionView;
 use Flexipos\Finance\Cash\BankTransactionWriter;
+use Flexipos\Finance\Cash\FinancialAccountRows;
 use Flexipos\Finance\Exceptions\FinanceRefusal;
 use Flexipos\Finance\Exceptions\FinanceRefused;
 use Flexipos\Finance\Features\DeleteFinancialAccount\DeleteFinancialAccount;
@@ -39,9 +40,11 @@ use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Str;
+use LogicException;
 use PHPUnit\Framework\Assert;
 use RuntimeException;
 use Tests\TestCase;
+use Throwable;
 
 /*
 |--------------------------------------------------------------------------
@@ -421,10 +424,24 @@ it('refuses a cash or bank account, the account\'s own ledger account and a cont
     $grni = FinanceSeed::account('2100', ['type' => 'liability', 'normal_balance' => 'credit', 'subtype' => 'current_liability', 'control_type' => 'grni']);
     $state = cashState();
 
-    foreach (['the till\'s ledger account' => $x['w']['cash'], 'the account\'s own ledger account' => $x['w']['bank'], 'another cash account' => $x['pettyLedger'], 'a receivable control' => $ar, 'a grni control' => $grni] as $label => $counter) {
+    // The message and the control type the refusal carries, per counter account: an asset says a transfer is the way (AC-17,
+    // whether or not it is also a control account), a control account that is not an asset says only its own subledger writes
+    // it (AC-16). The three asset cases are asset accounts with no control type; the receivable is an asset control account.
+    foreach ([
+        'the till\'s ledger account' => [$x['w']['cash'], 'transfer', 'none'],
+        'the account\'s own ledger account' => [$x['w']['bank'], 'transfer', 'none'],
+        'another cash account' => [$x['pettyLedger'], 'transfer', 'none'],
+        'a receivable control' => [$ar, 'transfer', 'ar'],
+        'a grni control' => [$grni, 'subledger', 'grni'],
+    ] as $label => [$counter, $named, $controlType]) {
         $refused = FinanceRefusals::expect(FinanceRefusal::CounterAccountMismatch, fn () => pbtPost($x['actor'], pbtBody($x, ['counter_account_id' => $counter])), $label);
 
-        expect($refused->field)->toBe('counter_account_id');
+        expect($refused->field)->toBe('counter_account_id', $label)
+            ->and($refused->context['control_type'] ?? null)->toBe($controlType, $label);
+
+        // The wording named, and not the other one: a transfer is never named for a subledger refusal, nor the reverse.
+        Assert::assertStringContainsString($named, $refused->getMessage(), $label);
+        Assert::assertStringNotContainsString($named === 'transfer' ? 'subledger' : 'transfer', $refused->getMessage(), $label);
     }
 
     expect(cashState())->toBe($state);
@@ -810,6 +827,63 @@ it('answers a winner of another type on another account from the primary key: on
     expect($refused->context)->toBe(['bank_transaction_id' => $body['bank_transaction_id']])
         ->and(cashState())->toBe($state)
         ->and(FinanceSeed::connection()->table('journal_entries')->where('source_id', $body['bank_transaction_id'])->count())->toBe(1)
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+});
+
+/**
+ * The real rows, except that the first `$blind` calls of `ledgerAccountsUnlocked` answer "no such account": the peek that was
+ * made before the financial account was created, as a creation committed between the peek and the lock would leave it.
+ */
+final class PbtMissedPeekRows extends FinancialAccountRows
+{
+    public int $peeks = 0;
+
+    public function __construct(TenantConnection $tenant, private readonly int $blind)
+    {
+        parent::__construct($tenant);
+    }
+
+    public function ledgerAccountsUnlocked(array $ids): array
+    {
+        $this->peeks++;
+
+        return $this->peeks <= $this->blind ? [] : parent::ledgerAccountsUnlocked($ids);
+    }
+}
+
+it('retries once with a fresh peek when the peek missed a financial account that the locked read finds, and posts (S-2)', function () {
+    $x = pbtWorld();
+    $rows = new PbtMissedPeekRows(app(TenantConnection::class), 1);
+    app()->singleton(FinancialAccountRows::class, fn () => $rows);
+
+    $view = pbtPost($x['actor'], pbtBody($x, ['amount' => '30']));
+
+    expect($view->replayed)->toBeFalse()
+        ->and($rows->peeks)->toBe(2)
+        ->and(pbtBalance($x['bank']))->toBe('130.0000')
+        ->and(FinanceSeed::connection()->table('bank_transactions')->where('id', $view->bankTransactionId)->count())->toBe(1)
+        ->and(FinanceSeed::connection()->table('journal_entries')->where('source_id', $view->bankTransactionId)->count())->toBe(1)
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+});
+
+it('retries only once: a peek that misses twice ends in a RuntimeException, not a logic error, and leaves nothing written (S-2)', function () {
+    $x = pbtWorld();
+    $rows = new PbtMissedPeekRows(app(TenantConnection::class), 99);
+    app()->singleton(FinancialAccountRows::class, fn () => $rows);
+    $state = cashState();
+
+    $thrown = null;
+
+    try {
+        pbtPost($x['actor'], pbtBody($x, ['amount' => '30']));
+    } catch (Throwable $caught) {
+        $thrown = $caught;
+    }
+
+    expect($thrown)->toBeInstanceOf(RuntimeException::class)
+        ->and($thrown)->not->toBeInstanceOf(LogicException::class)
+        ->and($rows->peeks)->toBe(2)
+        ->and(cashState())->toBe($state)
         ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
 });
 
