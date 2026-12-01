@@ -227,3 +227,68 @@ it('keeps the guard on the source type alone: an entry of another source type st
     expect(reverseEntryAs($reverser, $entry->id)->replayed)->toBeFalse()
         ->and(jrnEntry($entry->id)['status'])->toBe('reversed');
 });
+
+// ------------------------------------------------------------------ T-046 step F3 (AC-70, plan Ruling 12)
+
+it('refuses to reverse an entry an expense payment owns, before any transaction, with the neutral message, nothing written and the source named (T-046 AC-70)', function () {
+    $world = jrnWorld();
+    $reverser = reverseReverser();
+    $paymentId = (string) Str::ulid();
+    $owned = jrnPost(jrnBody($world, ['source_type' => 'expense_payment', 'source_id' => $paymentId, 'source_purpose' => 'payment']), $world['actor']);
+    $before = jrnState();
+    $began = 0;
+
+    FinanceSeed::connection()->getEventDispatcher()?->listen(TransactionBeginning::class, static function () use (&$began): void {
+        $began++;
+    });
+
+    [$statements, $thrown] = jrnStatements(fn () => reverseEntryAs($reverser, strtolower($owned->id)));
+
+    expect($thrown)->toBeInstanceOf(FinanceRefused::class)
+        ->and($thrown instanceof FinanceRefused ? $thrown->reason : null)->toBe(FinanceRefusal::ReversalOwnedBySource)
+        ->and($thrown instanceof FinanceRefused ? $thrown->field : null)->toBe('entry_id')
+        ->and($thrown instanceof FinanceRefused ? $thrown->context : null)->toBe(['source_type' => 'expense_payment', 'source_id' => strtoupper($paymentId)])
+        ->and(strtolower($thrown instanceof FinanceRefused ? $thrown->getMessage() : 'x'))->not->toContain('bank')
+        ->and(jrnState())->toBe($before)
+        ->and(jrnEntry($owned->id)['status'])->toBe('posted')
+        ->and($began)->toBe(0)
+        ->and(array_values(array_filter($statements, static fn (string $sql): bool => preg_match('/^\s*(insert|update|delete)\b/i', $sql) === 1)))->toBe([])
+        ->and(FinanceSeed::connection()->transactionLevel())->toBe(0);
+
+    // A caller holding only the journal view key learns nothing about whose entry this is: no journal_entries statement.
+    $outsider = FinanceSeed::actor('outsider-expense', FinancePermissions::JOURNAL_VIEW);
+
+    [$silent, $refused] = jrnStatements(fn () => reverseEntryAs($outsider, $owned->id));
+
+    expect($refused instanceof FinanceRefused ? $refused->reason : null)->toBe(FinanceRefusal::NotPermitted)
+        ->and(jrnStatementsOn($silent, 'journal_entries'))->toBe([]);
+});
+
+it('does not reverse the reversal entry of a reversed expense payment here: the service refuses it as not reversible, unchanged (T-046 AC-70)', function () {
+    $world = jrnWorld();
+    $reverser = reverseReverser();
+    $owned = jrnPost(jrnBody($world, ['source_type' => 'expense_payment', 'source_id' => (string) Str::ulid(), 'source_purpose' => 'payment']), $world['actor']);
+    $reversal = jrnReverse($owned->id, '2026-03-20', 'Reversal of expense payment', $world['actor']);
+    $before = jrnState();
+
+    $refusal = null;
+
+    try {
+        reverseEntryAs($reverser, $reversal->id);
+    } catch (PostingRefused $refusal) {
+        // expected
+    }
+
+    expect($refusal)->not->toBeNull()
+        ->and($refusal->reason)->toBe(PostingRefusal::NotReversible)
+        ->and(jrnState())->toBe($before);
+});
+
+it('keeps the guard on bank_transaction and expense_payment only: a manual entry whose purpose is payment stays reversible (T-046 AC-70)', function () {
+    $world = jrnWorld();
+    $reverser = reverseReverser();
+    $entry = jrnPost(jrnBody($world, ['source_type' => 'manual', 'source_id' => (string) Str::ulid(), 'source_purpose' => 'payment']), $world['actor']);
+
+    expect(reverseEntryAs($reverser, $entry->id)->replayed)->toBeFalse()
+        ->and(jrnEntry($entry->id)['status'])->toBe('reversed');
+});

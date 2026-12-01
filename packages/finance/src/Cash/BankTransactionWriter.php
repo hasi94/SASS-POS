@@ -84,7 +84,8 @@ class BankTransactionWriter
 
     /**
      * One bank transaction row: a single-account movement, never a transfer
-     * leg (T-043 Ruling 9).
+     * leg (T-043 Ruling 9). Its callers are `PostBankTransaction` (the seven
+     * postable types) and `PayExpense` (the type `expense_payment`, T-046).
      *
      * @param  array<string, mixed>  $row
      *
@@ -96,8 +97,8 @@ class BankTransactionWriter
     {
         $type = $row['type'] ?? null;
 
-        if (! is_string($type) || BankTransactionType::tryFrom($type)?->isPostable() !== true) {
-            throw new LogicException('A bank transaction row must carry one of the seven postable types.');
+        if (! is_string($type) || BankTransactionType::tryFrom($type)?->isTransfer() !== false) {
+            throw new LogicException('A bank transaction row must carry a known single-account type.');
         }
 
         if (($row['transfer_id'] ?? null) !== null) {

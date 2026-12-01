@@ -11,11 +11,13 @@ use LogicException;
  * The movement types this package writes (T-042 AC-46, D-11; T-043 AC-1 to
  * AC-5, D-2 to D-4).
  *
- * The two transfer types are written only by the transfer slices. The seven
- * others are single-account movements written by `PostBankTransaction`;
+ * The two transfer types are written only by the transfer slices. Seven others
+ * are single-account movements written by `PostBankTransaction`;
  * `cash_in` and `cash_out` are not in the documented column enumeration and are
  * added by T-043 (the column is a `VARCHAR(30)` checked by the application).
- * The documented `bounced` status and the payment types wait for their tasks.
+ * The eighth single-account kind, `expense_payment`, is owned by an expense
+ * payment (T-046). The documented `bounced` status and the other payment types
+ * wait for their tasks.
  */
 enum BankTransactionType: string
 {
@@ -47,6 +49,13 @@ enum BankTransactionType: string
     case CashOut = 'cash_out';
 
     /**
+     * Money out of a financial account to pay an approved expense (T-046 D-11).
+     * Written only by `PayExpense` and reversed only by `ReverseExpensePayment`:
+     * it is neither a transfer leg nor postable here.
+     */
+    case ExpensePayment = 'expense_payment';
+
+    /**
      * The other leg of a transfer.
      *
      * @throws LogicException for a type that is not a transfer leg
@@ -61,11 +70,21 @@ enum BankTransactionType: string
     }
 
     /**
-     * Whether `PostBankTransaction` accepts it: every type but the two transfer legs.
+     * Whether it is one of the two transfer legs: the rows no line is read for and
+     * no bank transaction operation answers for (T-046 Ruling 8).
+     */
+    public function isTransfer(): bool
+    {
+        return $this === self::TransferOut || $this === self::TransferIn;
+    }
+
+    /**
+     * Whether `PostBankTransaction` accepts it: the seven single-account types,
+     * neither a transfer leg nor the expense payment's movement.
      */
     public function isPostable(): bool
     {
-        return $this !== self::TransferOut && $this !== self::TransferIn;
+        return ! $this->isTransfer() && $this !== self::ExpensePayment;
     }
 
     /**
@@ -75,7 +94,7 @@ enum BankTransactionType: string
     {
         return match ($this) {
             self::Deposit, self::Interest, self::CashIn, self::TransferIn => MovementDirection::In,
-            self::Withdrawal, self::BankCharge, self::CashOut, self::TransferOut => MovementDirection::Out,
+            self::Withdrawal, self::BankCharge, self::CashOut, self::TransferOut, self::ExpensePayment => MovementDirection::Out,
             self::Adjustment => null,
         };
     }

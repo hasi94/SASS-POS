@@ -176,6 +176,40 @@ final class ExpenseSeed
     }
 
     /**
+     * One paid expense whole, written raw and consistent: a category on the
+     * expense account, the expense (`paid`), the movement and its two-line entry
+     * ({@see self::paymentMovement()}) and the payment row that names the three.
+     * The ids are fresh and upper case unless an override names them. A test that
+     * needs one part wrong overrides it (`payment`, `expense`, `movement`).
+     *
+     * @param  array{expense?: array<string, mixed>, payment?: array<string, mixed>, movement?: array<string, mixed>, amount?: string, date?: string}  $over
+     * @return array{category: string, expense: string, payment: string, movement: string, entry: string}
+     */
+    public static function paid(
+        string $periodId,
+        string $financialAccountId,
+        string $expenseAccountId,
+        string $branchId,
+        string $recorder,
+        array $over = [],
+    ): array {
+        $amount = $over['amount'] ?? '25.0000';
+        $date = $over['date'] ?? '2026-03-15';
+        $paymentId = strtoupper((string) ($over['payment']['id'] ?? Str::ulid()));
+
+        $category = self::category($expenseAccountId);
+        $expense = self::expense($category, $branchId, $recorder, array_merge([
+            'amount' => $amount, 'status' => 'paid', 'approved_by' => $recorder, 'approved_at' => FinanceSeed::NOW, 'posted_at' => FinanceSeed::NOW,
+        ], $over['expense'] ?? []));
+        $movement = self::paymentMovement($periodId, $paymentId, $financialAccountId, $expenseAccountId, $amount, $date, $over['movement'] ?? []);
+        $payment = self::payment($expense, $financialAccountId, array_merge([
+            'id' => $paymentId, 'payment_date' => $date, 'amount' => $amount, 'bank_transaction_id' => $movement['id'], 'journal_entry_id' => $movement['entry'],
+        ], $over['payment'] ?? []));
+
+        return ['category' => $category, 'expense' => $expense, 'payment' => $payment, 'movement' => $movement['id'], 'entry' => $movement['entry']];
+    }
+
+    /**
      * The row of one of the three tables as stored, or null.
      *
      * @return array<string, mixed>|null

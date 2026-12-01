@@ -143,6 +143,32 @@ it('recognises a transfer row by its type or by its transfer id, and a bank tran
         ->and(BankTransactionRecord::of(btrRow(), btrLines(BTR_LEDGER, BTR_COUNTER))->isTransferLeg())->toBeFalse();
 });
 
+it('reads an expense payment row as a money-out, not a transfer leg: its lines are read and the counter account is line 1 (T-046 AC-46, AC-69)', function () {
+    $row = btrRow(['type' => 'expense_payment', 'amount' => '-10.0000']);
+    $record = BankTransactionRecord::of($row, btrLines(BTR_COUNTER, BTR_LEDGER));
+
+    expect(BankTransactionRecord::isTransferRow($row))->toBeFalse()
+        ->and($record->isTransferLeg())->toBeFalse()
+        ->and($record->type())->toBe(BankTransactionType::ExpensePayment)
+        ->and($record->counterAccountId())->toBe(BTR_COUNTER)
+        ->and($record->isMoneyIn())->toBeFalse()
+        ->and($record->magnitude()->__toString())->toBe('10.0000');
+});
+
+it('still treats an expense payment row that names a transfer as a transfer row', function () {
+    expect(BankTransactionRecord::isTransferRow(btrRow(['type' => 'expense_payment', 'transfer_id' => BTR_ENTRY])))->toBeTrue();
+});
+
+it('treats an expense payment whose entry is corrupt as corrupt data (T-046 AC-42)', function (array $lines) {
+    expect(fn () => BankTransactionRecord::of(btrRow(['type' => 'expense_payment', 'amount' => '-10.0000']), $lines))->toThrow(RuntimeException::class, BTR_ID);
+})->with([
+    'no lines' => [[]],
+    'one line' => [[btrLine(1, BTR_COUNTER, '10.0000', '0.0000')]],
+    'numbers 1 and 3' => [btrLines(BTR_COUNTER, BTR_LEDGER, 1, 3)],
+    'a credit first' => [[btrLine(1, BTR_COUNTER, '0.0000', '10.0000'), btrLine(2, BTR_LEDGER, '10.0000', '0.0000')]],
+    'one account twice' => [btrLines(BTR_LEDGER, BTR_LEDGER)],
+]);
+
 it('treats a stored type the enum does not know as corrupt data, not as a refusal', function () {
     expect(fn () => BankTransactionRecord::isTransferRow(btrRow(['type' => 'mystery'])))->toThrow(ValueError::class);
 });

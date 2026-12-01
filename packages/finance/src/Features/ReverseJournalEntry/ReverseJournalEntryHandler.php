@@ -34,8 +34,11 @@ use LogicException;
  * document still read as posted, wrong for good. It is refused
  * `reversal_owned_by_source`, before any transaction opens; a transfer is reversed
  * through `ReverseTransfer` and a bank transaction through `ReverseBankTransaction`,
- * which flip the movements with the entry. The message is neutral for every
- * purpose; the code, the field and the context are the contract.
+ * which flip the movements with the entry. An entry whose `source_type` is
+ * `expense_payment` is refused the same way (T-046 AC-70): the expense payment
+ * owns it, and `ReverseExpensePayment` flips the payment, the movement and the
+ * expense with the entry. The message is neutral for every
+ * purpose and source; the code, the field and the context are the contract.
  * The look-up is a plain read of an immutable column, made after the permission
  * check so a caller without the key learns nothing about whose entry this is. An
  * id that names no entry, or is not an id, falls through to the service
@@ -81,13 +84,13 @@ final class ReverseJournalEntryHandler
 
         $entry = $this->entries->entryByIdUnlocked(strtoupper($entryId));
 
-        if ($entry === null || $entry->source_type !== JournalSourceType::BankTransaction->value) {
+        if ($entry === null || ($entry->source_type !== JournalSourceType::BankTransaction->value && $entry->source_type !== JournalSourceType::ExpensePayment->value)) {
             return;
         }
 
         throw FinanceRefused::because(
             FinanceRefusal::ReversalOwnedBySource,
-            'The entry belongs to a bank document, which is reversed only through that document\'s own operation.',
+            'The entry belongs to a document, which is reversed only through that document\'s own operation.',
             'entry_id',
             ['source_type' => (string) $entry->source_type, 'source_id' => (string) $entry->source_id],
         );

@@ -35,6 +35,7 @@ use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Support\TenantConnection;
 use Flexipos\Finance\Tests\Support\BankTransactionSeed;
 use Flexipos\Finance\Tests\Support\CashSeed;
+use Flexipos\Finance\Tests\Support\ExpenseSeed;
 use Flexipos\Finance\Tests\Support\FinanceRefusals;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
@@ -713,6 +714,30 @@ it('refuses an id that is a transfer leg\'s own row id as idempotency_conflict, 
 
     expect($view->replayed)->toBeFalse()
         ->and(FinanceSeed::connection()->table('journal_entries')->where('source_id', $transferId)->count())->toBe(2);
+});
+
+it('refuses the expense payment type with no Finance statement, and an id equal to an expense movement\'s as idempotency_conflict with no transaction opened (T-046 AC-69)', function () {
+    $x = pbtWorld();
+
+    [$statements, $thrown] = cashStatements(fn () => pbtPost($x['actor'], pbtBody($x, ['type' => 'expense_payment'])));
+
+    expect($thrown)->toBeInstanceOf(FinanceRefused::class)
+        ->and($thrown instanceof FinanceRefused ? [$thrown->reason, $thrown->field] : null)->toBe([FinanceRefusal::TransactionTypeNotSupported, 'type'])
+        ->and(pbtFinanceStatements($statements))->toBe([]);
+
+    $paid = ExpenseSeed::paid($x['w']['periods'][3], $x['bank'], $x['expense'], $x['branch'], $x['actor']);
+    $state = cashState();
+
+    foreach ([pbtBody($x, ['bank_transaction_id' => $paid['movement']]), pbtBody($x, ['bank_transaction_id' => $paid['movement'], 'amount' => '25', 'type' => 'withdrawal', 'counter_account_id' => $x['expense']])] as $body) {
+        [$before, $after, $thrown] = cashStatementsAroundTransaction(fn () => pbtPost($x['actor'], $body));
+
+        expect($thrown)->toBeInstanceOf(FinanceRefused::class)
+            ->and($thrown instanceof FinanceRefused ? $thrown->reason : null)->toBe(FinanceRefusal::IdempotencyConflict)
+            ->and($after)->toBe([])
+            ->and($before)->not->toBe([]);
+    }
+
+    expect(cashState())->toBe($state);
 });
 
 // ------------------------------------------------------------------ AC-32, AC-33: races and corrupt data (stand-in seams)

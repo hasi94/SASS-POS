@@ -19,6 +19,7 @@ use Flexipos\Finance\Features\ReverseBankTransaction\ReverseBankTransaction;
 use Flexipos\Finance\Features\ReverseBankTransaction\ReverseBankTransactionHandler;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Tests\Support\CashSeed;
+use Flexipos\Finance\Tests\Support\ExpenseSeed;
 use Flexipos\Finance\Tests\Support\FinanceRefusals;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
@@ -120,6 +121,28 @@ it('shows a posted transaction with every field, signed, with its counter accoun
         'reversal_reason' => null, 'reversed_at' => null, 'reversed_by' => null, 'transfer_id' => null, 'contra_financial_account_id' => null,
         'replayed' => false,
     ]);
+});
+
+it('shows an expense payment movement with its type, negative amount, status and the expense account as the counter account, read back from the entry (T-046 AC-46)', function () {
+    $x = gbtWorld();
+    $paid = ExpenseSeed::paid($x['w']['periods'][3], $x['bank'], $x['expense'], strtoupper(AccessSeed::branch()), $x['w']['actor'], [
+        'amount' => '12.5000', 'date' => '2026-03-16', 'movement' => ['reference' => 'BILL-7', 'description' => 'Expense payment RENT'],
+    ]);
+
+    $view = gbtGet($x['viewer'], $paid['movement']);
+
+    expect($view->toArray())->toBe([
+        'bank_transaction_id' => $paid['movement'], 'financial_account_id' => $x['bank'], 'type' => 'expense_payment', 'amount' => '-12.5000',
+        'transaction_date' => '2026-03-16', 'counter_account_id' => strtoupper($x['expense']), 'reference' => 'BILL-7', 'description' => 'Expense payment RENT',
+        'status' => 'pending', 'journal_entry_id' => $paid['entry'], 'journal_entry_number' => $view->journalEntryNumber, 'created_by' => $view->createdBy,
+        'created_at' => $view->createdAt, 'reversal_entry_id' => null, 'reversal_entry_number' => null, 'reversal_date' => null,
+        'reversal_reason' => null, 'reversed_at' => null, 'reversed_by' => null, 'transfer_id' => null, 'contra_financial_account_id' => null,
+        'replayed' => false,
+    ]);
+
+    FinanceSeed::connection()->table('bank_transactions')->where('id', $paid['movement'])->update(['status' => 'cancelled']);
+
+    expect(gbtGet($x['viewer'], $paid['movement'])->status)->toBe('cancelled');
 });
 
 it('shows a reversed transaction with the reversal record and the reversal entry\'s number (AC-51)', function () {

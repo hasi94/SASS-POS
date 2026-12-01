@@ -35,14 +35,17 @@ final readonly class BankTransactionRecord
      * operation answers for.
      *
      * **Any new stored movement type must be added to {@see BankTransactionType}
-     * first**, and made postable or not there: this reads the enum and holds no list
-     * of its own, a type the enum does not know is a `ValueError` (corrupt data, never
-     * a refusal), and a case that is not postable is read as a transfer leg.
+     * first**, and classed there as a transfer leg, a postable type or a
+     * document-owned type (the expense payment's, T-046): this reads the enum and
+     * holds no list of its own, a type the enum does not know is a `ValueError`
+     * (corrupt data, never a refusal), and only a transfer type, or a stored transfer
+     * id, makes a row a transfer leg. A document-owned type is read like a money-out
+     * of the seven: its lines are read and its counter account is line 1.
      */
     public static function isTransferRow(object $row): bool
     {
         // A type the enum does not know is corrupt data: `from()` raises a ValueError, never a refusal.
-        return $row->transfer_id !== null || ! BankTransactionType::from((string) $row->type)->isPostable();
+        return $row->transfer_id !== null || BankTransactionType::from((string) $row->type)->isTransfer();
     }
 
     /**

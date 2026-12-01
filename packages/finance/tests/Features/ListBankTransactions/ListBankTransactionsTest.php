@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Finance\Tests\Features\ListBankTransactions;
 
+use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Finance\Cash\BankTransactionType;
 use Flexipos\Finance\Exceptions\FinanceRefusal;
@@ -14,6 +15,7 @@ use Flexipos\Finance\Features\ListBankTransactions\ListBankTransactionsResult;
 use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Tests\Support\BankTransactionSeed;
 use Flexipos\Finance\Tests\Support\CashSeed;
+use Flexipos\Finance\Tests\Support\ExpenseSeed;
 use Flexipos\Finance\Tests\Support\FinanceRefusals;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Illuminate\Support\Str;
@@ -136,7 +138,30 @@ it('filters by from and to inclusively, by type and by status, and combines them
         ->and($at(['type' => 'withdrawal', 'status' => 'pending', 'from' => '2026-03-01']))->toBe([$x['ids']['b']]);
 });
 
-it('accepts every one of the nine stored types as a filter and refuses a mis-cased, padded or unknown one as invalid_transaction_type (AC-52)', function () {
+it('shows an expense payment movement in the account\'s page and filters it by type, cancelled included (T-046 AC-46)', function () {
+    $x = lbtWorld();
+    $expense = FinanceSeed::account('6100', ['type' => 'expense', 'normal_balance' => 'debit', 'subtype' => 'operating_expense']);
+    $paid = ExpenseSeed::paid($x['w']['periods'][3], $x['bank'], $expense, strtoupper(AccessSeed::branch()), $x['w']['actor'], [
+        'movement' => ['id' => '01HZ00000000000000000000G1', 'reference' => 'BILL-9'], 'date' => '2026-03-16', 'amount' => '25.0000',
+    ]);
+    $at = static fn (array $filters): array => lbtIds(lbtList($x['viewer'], $x['bank'], $filters));
+    $row = array_values(array_filter(lbtList($x['viewer'], $x['bank'])->rows, static fn ($candidate): bool => $candidate->bankTransactionId === $paid['movement']))[0] ?? null;
+
+    expect($at(['type' => 'expense_payment']))->toBe([$paid['movement']])
+        ->and($at([]))->toContain($paid['movement'])
+        ->and($row?->toArray())->toBe([
+            'bank_transaction_id' => $paid['movement'], 'type' => 'expense_payment', 'amount' => '-25.0000', 'transaction_date' => '2026-03-16', 'reference' => 'BILL-9',
+            'status' => 'pending', 'journal_entry_id' => $paid['entry'], 'transfer_id' => null,
+        ]);
+
+    FinanceSeed::connection()->table('bank_transactions')->where('id', $paid['movement'])->update(['status' => 'cancelled']);
+
+    expect($at(['type' => 'expense_payment', 'status' => 'cancelled']))->toBe([$paid['movement']])
+        ->and($at(['type' => 'expense_payment', 'status' => 'pending']))->toBe([])
+        ->and($at(['type' => 'withdrawal']))->toBe([$x['ids']['b']]);
+});
+
+it('accepts every one of the stored types as a filter and refuses a mis-cased, padded or unknown one as invalid_transaction_type (AC-52)', function () {
     $x = lbtWorld();
 
     foreach (BankTransactionType::cases() as $type) {

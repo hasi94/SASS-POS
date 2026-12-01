@@ -19,10 +19,33 @@ use Flexipos\Finance\Exceptions\FinanceRefusal;
 | cannot slip in unclassified.
 */
 
-it('holds exactly the nine movement types, in order', function () {
+it('holds exactly the ten movement types, in order', function () {
     expect(array_map(static fn (BankTransactionType $type): string => $type->value, BankTransactionType::cases()))->toBe([
         'transfer_out', 'transfer_in', 'deposit', 'withdrawal', 'bank_charge', 'interest', 'adjustment', 'cash_in', 'cash_out',
+        'expense_payment', // T-046
     ]);
+});
+
+it('says a type is a transfer for exactly the two legs, and the expense payment is neither a transfer nor postable (T-046 AC-65, AC-69)', function () {
+    $transfers = array_values(array_filter(
+        BankTransactionType::cases(),
+        static fn (BankTransactionType $type): bool => $type->isTransfer(),
+    ));
+
+    expect(array_map(static fn (BankTransactionType $type): string => $type->value, $transfers))->toBe(['transfer_out', 'transfer_in'])
+        ->and(BankTransactionType::ExpensePayment->isTransfer())->toBeFalse()
+        ->and(BankTransactionType::ExpensePayment->isPostable())->toBeFalse()
+        ->and(BankTransactionType::Deposit->isTransfer())->toBeFalse();
+});
+
+it('moves the expense payment out, allows it on no account type and refuses other() for it (T-046 AC-37)', function () {
+    expect(BankTransactionType::ExpensePayment->direction())->toBe(MovementDirection::Out)
+        ->and(fn () => BankTransactionType::ExpensePayment->other())->toThrow(\LogicException::class, 'expense_payment');
+
+    foreach (FinancialAccountType::cases() as $account) {
+        expect(BankTransactionType::ExpensePayment->allowedOn($account))->toBeFalse($account->value)
+            ->and(BankTransactionType::allowedFor($account))->not->toContain('expense_payment');
+    }
 });
 
 it('says a type is postable for exactly the seven single-account types (AC-1, AC-2)', function () {
@@ -48,6 +71,7 @@ it('gives each type its direction, and an adjustment none (AC-4, AC-5)', functio
     'bank_charge' => [BankTransactionType::BankCharge, MovementDirection::Out],
     'cash_out' => [BankTransactionType::CashOut, MovementDirection::Out],
     'transfer_out' => [BankTransactionType::TransferOut, MovementDirection::Out],
+    'expense_payment' => [BankTransactionType::ExpensePayment, MovementDirection::Out],
     'adjustment' => [BankTransactionType::Adjustment, null],
 ]);
 

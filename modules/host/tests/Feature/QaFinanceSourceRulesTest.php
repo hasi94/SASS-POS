@@ -51,6 +51,7 @@ const QA_FINANCE_WRITE_SLICES = [
     // T-046 (plan section 8 row 15): the expense writes, each added in the step that creates it.
     'CreateExpenseCategory', 'UpdateExpenseCategory', 'DeactivateExpenseCategory', 'ReactivateExpenseCategory', 'DeleteExpenseCategory',
     'RecordExpense', 'ApproveExpense', 'RejectExpense', 'CancelExpense',
+    'PayExpense', 'ReverseExpensePayment',
 ];
 
 /** Every Finance slice that only reads (plan Ruling 9, Ruling 10). */
@@ -163,6 +164,16 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // T-046 step E4 (plan section 8 row 16): the expense's two reads answer from plain reads, with no lock and no transaction (AC-56).
     'Features/GetExpense/GetExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
     'Features/ListExpenses/ListExpensesHandler.php' => ['pageUnlocked'],
+    // T-046 step G1 (plan section 8 row 16): the payment look-up and the two peeks (the financial account's ledger account and
+    // the expense with its category) are plain by design and made before the transaction opens; the second look at the payment
+    // is the first plain read inside it, after the three locks, and the balance follows it in the same view (the snapshot
+    // rule, Ruling 9); the expense is read plainly only when the peek missed it, to tell "not found" from "created in between";
+    // the view is read after the writes.
+    'Features/PayExpense/PayExpenseHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked', 'payPeekUnlocked', 'balanceUnlocked', 'viewUnlocked'],
+    // T-046 step H1 (plan section 8 row 16): the payment look-up, the original entry's two lines and the ledger account peek are
+    // plain by design and made before the transaction opens, so the accounts to lock are known; inside it every lock comes before
+    // any plain read, and only the category's code (immutable) and the view are read plainly, after the last lock (Ruling 10).
+    'Features/ReverseExpensePayment/ReverseExpensePaymentHandler.php' => ['byIdUnlocked', 'linesOfEntryUnlocked', 'ledgerAccountsUnlocked', 'viewUnlocked'],
 ];
 
 /**

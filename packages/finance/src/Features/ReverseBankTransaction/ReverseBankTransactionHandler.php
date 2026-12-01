@@ -15,6 +15,7 @@ use Flexipos\Finance\Cash\BankTransactionInput;
 use Flexipos\Finance\Cash\BankTransactionRecord;
 use Flexipos\Finance\Cash\BankTransactionReversalDraft;
 use Flexipos\Finance\Cash\BankTransactionRows;
+use Flexipos\Finance\Cash\BankTransactionType;
 use Flexipos\Finance\Cash\BankTransactionView;
 use Flexipos\Finance\Cash\BankTransactionWriter;
 use Flexipos\Finance\Cash\FinancialAccountRefusals;
@@ -40,7 +41,8 @@ use RuntimeException;
  * {@see BankTransactionInput::forReverse()}; then, **outside any transaction**,
  * the look-up and the replay (D-33): an unknown id is `bank_transaction_not_found`;
  * a transfer leg, cancelled or not, is `reversal_owned_by_source` (a transfer is
- * reversed through its own operation); a transaction already `cancelled` answers
+ * reversed through its own operation), and so is an expense payment's movement
+ * (T-046 AC-69, reversed through the payment's own operation); a transaction already `cancelled` answers
  * the identical request (same date, same trimmed reason) as a replay and any
  * other as `already_reversed`, never `idempotency_conflict`. The same place
  * peeks the ledger account of the financial account, the original entry (its
@@ -113,6 +115,20 @@ final class ReverseBankTransactionHandler
                 'The movement is a leg of a transfer, which is reversed through the transfer\'s own operation.',
                 'bank_transaction_id',
                 ['transfer_id' => (string) $stored->transfer_id],
+            );
+        }
+
+        // An expense payment's movement belongs to the payment, cancelled or not (T-046 AC-69, D-34): the refusal names the
+        // payment, which is the source of the movement's own entry, and comes before any line read or replay answer.
+        if (BankTransactionType::from((string) $stored->type) === BankTransactionType::ExpensePayment) {
+            $owner = $this->entries->entryByIdUnlocked((string) $stored->journal_entry_id)
+                ?? throw new RuntimeException('The journal entry of bank transaction ['.(string) $stored->id.'] does not exist.');
+
+            throw FinanceRefused::because(
+                FinanceRefusal::ReversalOwnedBySource,
+                'The movement is the payment of an expense, which is reversed through the payment\'s own operation.',
+                'bank_transaction_id',
+                ['expense_payment_id' => (string) $owner->source_id],
             );
         }
 

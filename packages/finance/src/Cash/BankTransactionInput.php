@@ -151,7 +151,7 @@ final class BankTransactionInput
         if (! $type->isPostable()) {
             throw FinanceRefused::because(
                 FinanceRefusal::TransactionTypeNotSupported,
-                'A transfer movement is written only by a transfer.',
+                'This movement type is written only by its own document\'s operation.',
                 'type',
             );
         }
