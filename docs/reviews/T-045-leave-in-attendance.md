@@ -19,7 +19,7 @@ Done well (reviewer): the status and review rules are pure and integer-based, wi
 
 ## QA - docs/qa/T-045-leave-in-attendance.md
 
-See the QA report (round 1 runs after the review fixes, at `19b521f` or later).
+QA round 1: FAIL on BUG-1 only (an older contract-run test had no stop before the new contract step; test-only). Fixed `677b707`, verified by running that file alone (6 cases, no failures), lint and PHPStan. The whole gate was not re-run after the fix.
 
 ## NOT VERIFIED
 
