@@ -424,11 +424,12 @@ it('AC-77: every T-033 catalogue row is not destructive, and the phases are expa
         // Consecutive, and the contract file was the top of the shipped tree
         // until T-042 put its two expand files on top of it (+ 2), and T-034 then
         // put its six purchasing files on top of those (+ 8), and T-040 its seven
-        // notification files on top of those (+ 15).
+        // notification files on top of those (+ 15), and the HR line (T-038, T-041, T-044)
+        // its seventeen files on top of those (+ 32).
         ->and(jmigVersion(JMIG_LINES))->toBe(jmigVersion(JMIG_ENTRIES) + 1)
         ->and(jmigVersion(JMIG_SEQUENCE))->toBe(jmigVersion(JMIG_LINES) + 1)
         ->and(jmigVersion(JMIG_CONTRACT))->toBe(jmigVersion(JMIG_SEQUENCE) + 1)
-        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT) + 15);
+        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT) + 32);
 });
 
 it('AC-77 and S1: no T-033 file changes or tightens a column, and a contract written as a change is reported', function () {

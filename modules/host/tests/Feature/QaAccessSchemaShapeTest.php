@@ -244,7 +244,19 @@ it('creates the eight tables and nothing else, and the listing check can tell ot
     // T-040's five notification tables are excluded the same way.
     $t040 = ['channel_configs', 'deliveries', 'notification_consents', 'notification_templates', 'notifications'];
 
-    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040));
+    // T-038's four HR tables are excluded the same way.
+    $t038 = ['departments', 'designations', 'employee_documents', 'employee_profiles'];
+
+    // T-041's seven attendance tables are excluded the same way.
+    $t041 = [
+        'attendance_corrections', 'attendance_days', 'attendance_record_voids', 'attendance_records',
+        'overtime_records', 'shift_assignments', 'shifts',
+    ];
+
+    // T-044's five leave tables are excluded the same way.
+    $t044 = ['leave_balances', 'leave_ledger_entries', 'leave_request_days', 'leave_requests', 'leave_types'];
+
+    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044));
 
     expect($new)->toBe([
         'access_log', 'employee_branches', 'employee_permissions', 'employee_roles',

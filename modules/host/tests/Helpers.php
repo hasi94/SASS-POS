@@ -78,6 +78,10 @@ function toolchainGroupFiles(): array
         // sibling ToolchainGroupCoverageTest.php spawns nothing and is therefore
         // deliberately absent, so the registry lint runs in test:fast too.
         'modules/host/tests/Feature/ToolchainGroupBindingTest.php',
+        // T-038 review round 1: the two cases that make a directory link, which on
+        // Windows starts a child process. Split out so their files' other cases stay fast.
+        'packages/hr/tests/Documents/HrStagedFileReaderLinkTest.php',
+        'packages/kernel/tests/Files/LocalDocumentStoreLinkTest.php',
     ];
 }
 
@@ -621,6 +625,27 @@ function tenantTreeTables(): array
         'deliveries',
         'notifications',
         'notification_consents',
+        // T-038 step 2: the four HR tables (docs/database.md section 6.12).
+        'departments',
+        'designations',
+        'employee_profiles',
+        'employee_documents',
+        // T-041 step 1: the seven attendance tables (docs/database.md section
+        // 6.12).
+        'shifts',
+        'shift_assignments',
+        'attendance_records',
+        'attendance_record_voids',
+        'attendance_corrections',
+        'attendance_days',
+        'overtime_records',
+        // T-044 step 1: the five leave tables (docs/database.md section
+        // 6.12).
+        'leave_types',
+        'leave_requests',
+        'leave_request_days',
+        'leave_ledger_entries',
+        'leave_balances',
     ]);
 
     sort($tables);

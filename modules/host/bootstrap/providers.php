@@ -8,7 +8,9 @@ use Flexipos\Catalog\CatalogServiceProvider;
 use Flexipos\Customers\CustomersServiceProvider;
 use Flexipos\Eventbus\EventbusServiceProvider;
 use Flexipos\Finance\FinanceServiceProvider;
+use Flexipos\Hr\HrServiceProvider;
 use Flexipos\Kernel\Api\ApiServiceProvider;
+use Flexipos\Kernel\Files\FilesServiceProvider;
 use Flexipos\Kernel\Schema\SchemaServiceProvider;
 use Flexipos\Kernel\Tenancy\TenancyServiceProvider;
 use Flexipos\Notifications\NotificationsServiceProvider;
@@ -26,6 +28,7 @@ return [
     TenancyServiceProvider::class,
     SchemaServiceProvider::class,
     ApiServiceProvider::class,
+    FilesServiceProvider::class,
     AuthServiceProvider::class,
     AccessServiceProvider::class,
     OrganizationServiceProvider::class,
@@ -36,6 +39,7 @@ return [
     CatalogServiceProvider::class,
     CustomersServiceProvider::class,
     FinanceServiceProvider::class,
+    HrServiceProvider::class,
     PricingServiceProvider::class,
     SalesServiceProvider::class,
     PurchasingServiceProvider::class,

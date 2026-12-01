@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Flexipos\Access\Features\DeleteEmployee;
 
+use Flexipos\Access\Exceptions\AccessRefused;
 use Flexipos\Access\Support\AuditWriter;
+use Flexipos\Access\Support\EmployeeDependentsCensus;
 use Flexipos\Access\Support\EmployeeLookup;
 use Flexipos\Access\Support\LastOwner;
 use Flexipos\Access\Support\PermVersion;
@@ -46,6 +48,7 @@ final class DeleteEmployeeHandler
         private readonly RunnerClock $clock,
         private readonly LastOwner $lastOwner,
         private readonly AuditWriter $audit,
+        private readonly EmployeeDependentsCensus $dependents,
     ) {}
 
     public function handle(DeleteEmployee $command): void
@@ -55,10 +58,22 @@ final class DeleteEmployeeHandler
         $connection->transaction(function () use ($connection, $command): void {
             // Refuses an employee who is already deleted: a second delete is
             // `validation`, not a silent success, so a caller cannot read
-            // "done" for an operation that did nothing.
-            EmployeeLookup::findLive($connection, $command->employeeId);
+            // "done" for an operation that did nothing. The row is held
+            // `FOR UPDATE` (T-038 Ruling 5): a package's shared lock on it
+            // and this delete serialise.
+            EmployeeLookup::findLiveForUpdate($connection, $command->employeeId);
 
             $this->lastOwner->requireAnother($connection, $command->employeeId);
+
+            // T-038 D-35, AC-85. Who still depends on this employee, asked of
+            // every package that declares an answer. No declaring package is
+            // the "none" default: the delete proceeds exactly as it did.
+            // Refused before the update, the bump and the audit row.
+            $kinds = $this->dependents->kindsOf($command->employeeId);
+
+            if ($kinds !== []) {
+                throw AccessRefused::hasDependents($kinds);
+            }
 
             $now = $this->clock->timestamp();
 

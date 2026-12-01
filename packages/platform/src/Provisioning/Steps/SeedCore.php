@@ -7,6 +7,7 @@ namespace Flexipos\Platform\Provisioning\Steps;
 use Flexipos\Contracts\Access\TenantAccessBootstrap;
 use Flexipos\Contracts\Organization\BranchSeed;
 use Flexipos\Contracts\Organization\DefaultBranch;
+use Flexipos\Contracts\Organization\SettingsRegistrySync;
 use Flexipos\Kernel\Tenancy\Provisioning\SchemaMetaStamp;
 use Flexipos\Kernel\Tenancy\Tenancy;
 use Flexipos\Kernel\Tenancy\TenantConnectionPurpose;
@@ -26,8 +27,9 @@ use Illuminate\Database\DatabaseManager;
  * AC-25a, AC-26, AC-27).
  *
  * **Order, and why it is this order.** The `schema_meta` identity stamp
- * (AC-25a) first, then `seedPermissions()` (AC-25), then
- * {@see DefaultBranch::ensure()} (AC-26). Each later step depends on nothing
+ * (AC-25a) first, then `seedPermissions()` (AC-25), then the settings
+ * registry sync (T-041 D-42), then {@see DefaultBranch::ensure()} (AC-26).
+ * Each later step depends on nothing
  * the earlier ones would refuse to have written, and a refusal from any of
  * them stops this step before the next one runs - a refused permission key
  * means no branch exists, and a refused branch means `create_owner` never
@@ -55,6 +57,7 @@ final class SeedCore implements ProvisioningStep
         private readonly MasterConnection $master,
         private readonly Tenancy $tenancy,
         private readonly TenantAccessBootstrap $access,
+        private readonly SettingsRegistrySync $settings,
         private readonly DefaultBranch $branch,
         private readonly DatabaseManager $database,
         private readonly ConfigRepository $config,
@@ -80,6 +83,18 @@ final class SeedCore implements ProvisioningStep
                 if ($refused !== []) {
                     throw PlatformRefused::validation(
                         'seed_core: the permission registry refused these keys: '.implode(', ', $refused)
+                    );
+                }
+
+                // T-041 Ruling 6, D-42: the settings the booted providers
+                // declare are registered here, after the permissions and
+                // before the branch, and a refusal stops provisioning the
+                // same way a refused permission does.
+                $refusedSettings = $this->settings->sync();
+
+                if ($refusedSettings !== []) {
+                    throw PlatformRefused::validation(
+                        'seed_core: the settings registry refused these keys: '.implode(', ', $refusedSettings)
                     );
                 }
 

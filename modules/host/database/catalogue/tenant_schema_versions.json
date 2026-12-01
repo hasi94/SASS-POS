@@ -798,5 +798,141 @@
         "checksum": "5b20e51817cf043f0bc9478ef55a78e864291aac9ab81b0df94d55c4439029de",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 101,
+        "migration": "2026_11_21_003801_create_departments_table",
+        "phase": "expand",
+        "checksum": "f59d71c4f4567adf1f245829b399b00da72e36c1758c38e00ad9b9450c379503",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 102,
+        "migration": "2026_11_21_003802_create_designations_table",
+        "phase": "expand",
+        "checksum": "fe69e692843db6aba5ed737b1a71a0d51c8a1f1876c46206d9036a6914c923ab",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 103,
+        "migration": "2026_11_21_003803_create_employee_profiles_table",
+        "phase": "expand",
+        "checksum": "d8adedba7908af1caef2a20324a66ec04c6f9ca5536652b8ab525f4d45ff21b9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 104,
+        "migration": "2026_11_21_003804_create_employee_documents_table",
+        "phase": "expand",
+        "checksum": "136837b38fd23c738f4751f3506607c3cad2442dc6247d6f35b70afe372b1f5a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 105,
+        "migration": "2026_11_29_004101_create_shifts_table",
+        "phase": "expand",
+        "checksum": "342a158c6efd8951086b8913716087fa0a91214db6945ce8dd79e5e020f0e8ea",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 106,
+        "migration": "2026_11_29_004102_create_shift_assignments_table",
+        "phase": "expand",
+        "checksum": "4c1f291578131dd16a3bd73174c5000decb130416d6016cfe056a1532bf33402",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 107,
+        "migration": "2026_11_29_004103_create_attendance_records_table",
+        "phase": "expand",
+        "checksum": "dadfd1556e438093a7b1bc1ed39fd00c70b0e9179f0f41334ff0f2d04d20ea64",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 108,
+        "migration": "2026_11_29_004104_create_attendance_corrections_table",
+        "phase": "expand",
+        "checksum": "3fb00fc7af5ce9aeb741ea72693337691655b97e218cefe99fdae7ca4bbdfde3",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 109,
+        "migration": "2026_11_29_004105_create_attendance_record_voids_table",
+        "phase": "expand",
+        "checksum": "bddb1507e9b282566183d59df7f533ca801c6169b17f70efc397c6b4086a87c0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 110,
+        "migration": "2026_11_29_004106_create_attendance_days_table",
+        "phase": "expand",
+        "checksum": "ccf684126b6bdfa161926abacc0cf944e98adc9bb7a8088456594fedfe1c5890",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 111,
+        "migration": "2026_11_29_004107_create_overtime_records_table",
+        "phase": "expand",
+        "checksum": "40f1aae819c7daa69ea6cd9a1aa460160c5a27df53d580251bc6e19c4e753f61",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 112,
+        "migration": "2026_11_29_004108_add_punched_at_index_to_attendance_records_table",
+        "phase": "expand",
+        "checksum": "649ffcf105c54316192acaeb23ff5b2ed86a8f5ed2f6327e1ebcd16855ec4587",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 113,
+        "migration": "2026_11_30_004401_create_leave_types_table",
+        "phase": "expand",
+        "checksum": "866db057222d44a94cd65c3a9fc00662521e6194abcb32e149702ce237c8f971",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 114,
+        "migration": "2026_11_30_004402_create_leave_requests_table",
+        "phase": "expand",
+        "checksum": "b88d49d43aa015c322be5424368c11e86976fb45e552262788b5555fd36ac443",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 115,
+        "migration": "2026_11_30_004403_create_leave_request_days_table",
+        "phase": "expand",
+        "checksum": "dcf342cd471d42783c4a997020b2c23a940c8c2d59310d88c25e1c6366a90553",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 116,
+        "migration": "2026_11_30_004404_create_leave_ledger_entries_table",
+        "phase": "expand",
+        "checksum": "ce0559b744e23a62e8e6eaf8033644fec11516196a88d6f4ceb311584d963200",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 117,
+        "migration": "2026_11_30_004405_create_leave_balances_table",
+        "phase": "expand",
+        "checksum": "1ec9b35fe5e96db593ed748b1f34f53f818b257949713c1c1c3b335bd117bc32",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

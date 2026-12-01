@@ -128,11 +128,18 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // T-040 step 2 put its five notification tables on top (76 becomes 81).
     // T-040b step 25 put its pair on top (81 becomes 83): the owed
     // customer_communications.delivery_id column, then its key (a contract step).
-    // On main the T-040 versions follow T-034's, so the top is 100 (83 on its own
+    // On main the T-040 versions follow T-034's, so the top was 100 (83 on its own
     // branch, renumbered at merge).
+    // T-041 step 1 republished it again with its seven attendance tables on
+    // top (80 becomes 87), all expand. Its code review added one more expand
+    // file, an index on attendance_records (87 becomes 88).
+    // T-044 step 1 republished it with its five leave tables on top (88
+    // becomes 93), all expand. On main the HR line (T-038, T-041, T-044: 17
+    // files) follows T-040's, so the top is 117 (93 on its own branch,
+    // renumbered at merge).
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(100)
-        ->and($top['migration'])->toBe('2026_11_20_004007_add_customer_communication_delivery_foreign_key')
-        ->and($top['phase'])->toBe('contract');
+    expect($top['version'])->toBe(117)
+        ->and($top['migration'])->toBe('2026_11_30_004405_create_leave_balances_table')
+        ->and($top['phase'])->toBe('expand');
 });

@@ -49,6 +49,34 @@ final class EmployeeLookup
     }
 
     /**
+     * {@see self::findLive()} with the row held `FOR UPDATE` (T-038 Ruling 5).
+     *
+     * The employee soft delete takes this lock before it asks who still
+     * depends on the employee, so a package's shared lock on the same row
+     * (a head assignment, a reports-to change) and the delete serialise
+     * rather than both succeeding (D-48, race 2).
+     *
+     * @return object{id: string, code: string, first_name: string, last_name: ?string, display_name: string, status: string, pin_hash: ?string, pin_set_at: ?string, pin_failed_attempts: int, pin_locked_until: ?string}
+     *
+     * @throws AccessRefused when no live employee has that id
+     */
+    public static function findLiveForUpdate(Connection $connection, string $employeeId): object
+    {
+        $employee = $connection->table('employees')
+            ->where('id', $employeeId)
+            ->whereNull('deleted_at')
+            ->lockForUpdate()
+            ->first();
+
+        if ($employee === null) {
+            throw AccessRefused::validation("No live employee has id [{$employeeId}].");
+        }
+
+        /** @var object{id: string, code: string, first_name: string, last_name: ?string, display_name: string, status: string, pin_hash: ?string, pin_set_at: ?string, pin_failed_attempts: int, pin_locked_until: ?string} $employee */
+        return $employee;
+    }
+
+    /**
      * Render these employee rows, reading every one's roles in one pass.
      *
      * @param  iterable<object>  $rows

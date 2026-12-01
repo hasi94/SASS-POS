@@ -37,9 +37,13 @@ use RuntimeException;
  */
 final class AccessRefused extends RuntimeException implements AccessRefusal
 {
+    /**
+     * @param  list<string>  $detail  in-process only: what the refusal is about, never an id and never rendered over HTTP (T-038 D-43)
+     */
     private function __construct(
         public readonly RefusalReason $reason,
         string $message,
+        public readonly array $detail = [],
     ) {
         parent::__construct($message);
     }
@@ -232,6 +236,27 @@ final class AccessRefused extends RuntimeException implements AccessRefusal
     public static function branchInactive(string $message): self
     {
         return new self(RefusalReason::BranchInactive, $message);
+    }
+
+    /**
+     * The employee still heads a department or manages others (T-038 D-35,
+     * D-43, AC-85).
+     *
+     * **The detail names the KIND of dependent and never an id**
+     * (`department_head`, `direct_reports`), and it stays in this process:
+     * `AccessRefusals::refused()` renders the reason and nothing else, so the
+     * HTTP body is `{"error": "has_dependents"}` with no detail key. The
+     * message holds no id either.
+     *
+     * @param  list<string>  $kinds
+     */
+    public static function hasDependents(array $kinds): self
+    {
+        return new self(
+            RefusalReason::HasDependents,
+            'The employee still has dependents ('.implode(', ', $kinds).') and cannot be deleted until they are reassigned.',
+            $kinds,
+        );
     }
 
     /**

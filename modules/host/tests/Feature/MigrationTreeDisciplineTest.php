@@ -154,7 +154,10 @@ it('creates exactly the tenant tables the shipped tree declares', function () {
         // T-042 step A1 adds the two cash and bank tables (71 becomes 73).
         // T-034 step 4 adds the six purchasing tables (73 becomes 79).
         // T-040 step 2 adds the five notification tables (79 becomes 84).
-        ->and(tenantTreeTables())->toHaveCount(84)
+        // T-038 step 2 adds the four HR tables (84 becomes 88).
+        // T-041 step 1 adds the seven attendance tables (88 becomes 95).
+        // T-044 step 1 adds the five leave tables (95 becomes 100).
+        ->and(tenantTreeTables())->toHaveCount(100)
         ->and(migrationTreeSources(MigrationTree::Tenant))->toHaveCount(tenantMigrationFileCount())
         ->and($tableless)->not->toBe([])
         ->and(tenantMigrationFileCount())->toBe(count(tenantTreeTables()) + count($tableless));

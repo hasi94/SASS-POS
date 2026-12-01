@@ -167,7 +167,22 @@ function closeOutNewTables(): array
     // an in-app notification or a consent.
     $t040 = ['channel_configs', 'deliveries', 'notification_consents', 'notification_templates', 'notifications'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040));
+    // T-038's four HR tables are excluded the same way: this sweep's exercise
+    // never writes a department, a designation, a profile or a document.
+    $t038 = ['departments', 'designations', 'employee_documents', 'employee_profiles'];
+
+    // T-041's seven attendance tables are excluded the same way: this sweep's
+    // exercise never writes a shift, a punch, a day or an overtime record.
+    $t041 = [
+        'attendance_corrections', 'attendance_days', 'attendance_record_voids', 'attendance_records',
+        'overtime_records', 'shift_assignments', 'shifts',
+    ];
+
+    // T-044's five leave tables are excluded the same way: this sweep's
+    // exercise never writes a leave type, a request, a day, an entry or a balance.
+    $t044 = ['leave_balances', 'leave_ledger_entries', 'leave_request_days', 'leave_requests', 'leave_types'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044));
 }
 
 /**
