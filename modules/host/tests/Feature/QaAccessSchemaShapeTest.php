@@ -241,7 +241,10 @@ it('creates the eight tables and nothing else, and the listing check can tell ot
     // T-034's six Purchasing tables are excluded the same way.
     $t034 = ['purchase_order_items', 'purchase_order_receipt_applications', 'purchase_orders', 'purchase_request_items', 'purchase_requests', 'suppliers'];
 
-    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034));
+    // T-040's five notification tables are excluded the same way.
+    $t040 = ['channel_configs', 'deliveries', 'notification_consents', 'notification_templates', 'notifications'];
+
+    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040));
 
     expect($new)->toBe([
         'access_log', 'employee_branches', 'employee_permissions', 'employee_roles',

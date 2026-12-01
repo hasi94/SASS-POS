@@ -431,8 +431,8 @@ it('refuses every guarded route for an employee holding every other key, and log
         }
 
         $path = '/'.str_replace(
-            ['{employee}', '{role}', '{permissionKey}', '{branch}'],
-            [$ids['employee'], $ids['role'], $ids['key'], $ids['branch']],
+            ['{employee}', '{role}', '{permissionKey}', '{branch}', '{config}', '{template}', '{delivery}', '{notification}', '{customer}'],
+            [$ids['employee'], $ids['role'], $ids['key'], $ids['branch'], $ids['branch'], $ids['branch'], '987654', $ids['branch'], $ids['branch']],
             $uri
         );
 
@@ -522,8 +522,8 @@ it('lets the same routes through for an employee holding only their own key (AC-
         }
 
         $path = '/'.str_replace(
-            ['{employee}', '{role}', '{permissionKey}', '{branch}'],
-            [$ids['employee'], $ids['role'], $ids['key'], $ids['branch']],
+            ['{employee}', '{role}', '{permissionKey}', '{branch}', '{config}', '{template}', '{delivery}', '{notification}', '{customer}'],
+            [$ids['employee'], $ids['role'], $ids['key'], $ids['branch'], $ids['branch'], $ids['branch'], '987654', $ids['branch'], $ids['branch']],
             $uri
         );
 

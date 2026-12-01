@@ -193,13 +193,13 @@ it('creates customer_notes with exactly the documented columns', function () {
     ]);
 });
 
-it('creates customer_communications with exactly the documented columns, no delivery_id (AC-36)', function () {
+it('creates customer_communications with exactly the documented columns, delivery_id included since T-040b (AC-36)', function () {
     customersApplyTenantTree();
 
     expect(customersColumns('customer_communications'))->toBe([
-        'body', 'campaign_ref', 'channel', 'created_at', 'customer_id', 'direction', 'employee_id', 'id',
+        'body', 'campaign_ref', 'channel', 'created_at', 'customer_id', 'delivery_id', 'direction', 'employee_id', 'id',
         'occurred_at', 'subject', 'updated_at',
-    ])->and(customersColumns('customer_communications'))->not->toContain('delivery_id');
+    ])->and(customersColumns('customer_communications'))->toContain('delivery_id');
 });
 
 it('holds the customer_groups.code unique key and the default_marker backstop (AC-1, AC-2)', function () {
@@ -321,7 +321,7 @@ it('holds exactly one default billing address and one default delivery address p
     expect($connection->table('customer_addresses')->where('is_default', true)->count())->toBe(3);
 });
 
-it('holds exactly the 18 documented foreign keys (17 from T-028, 1 from T-030)', function () {
+it('holds exactly the 19 documented foreign keys (17 from T-028, 1 from T-030, 1 from T-040b)', function () {
     customersApplyTenantTree();
 
     $tables = [
@@ -343,6 +343,7 @@ it('holds exactly the 18 documented foreign keys (17 from T-028, 1 from T-030)',
     expect($keys)->toBe([
         'customer_addresses.customer_id -> customers.id',
         'customer_communications.customer_id -> customers.id',
+        'customer_communications.delivery_id -> deliveries.id',
         'customer_communications.employee_id -> employees.id',
         'customer_ledger.branch_id -> branches.id',
         'customer_ledger.customer_id -> customers.id',

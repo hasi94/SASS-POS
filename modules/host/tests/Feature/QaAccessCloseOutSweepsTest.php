@@ -162,7 +162,12 @@ function closeOutNewTables(): array
     // exercise never writes a supplier, request, order, line or receipt.
     $t034 = ['purchase_order_items', 'purchase_order_receipt_applications', 'purchase_orders', 'purchase_request_items', 'purchase_requests', 'suppliers'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034));
+    // T-040's five notification tables, excluded the same way: this sweep's
+    // exercise never writes a template, a channel configuration, a delivery,
+    // an in-app notification or a consent.
+    $t040 = ['channel_configs', 'deliveries', 'notification_consents', 'notification_templates', 'notifications'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040));
 }
 
 /**

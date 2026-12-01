@@ -423,11 +423,12 @@ it('AC-77: every T-033 catalogue row is not destructive, and the phases are expa
         ->and(jmigSet()->entryFor(jmigVersion(JMIG_CONTRACT))->phase)->toBe(MigrationPhase::Contract)
         // Consecutive, and the contract file was the top of the shipped tree
         // until T-042 put its two expand files on top of it (+ 2), and T-034 then
-        // put its six purchasing files on top of those (+ 8).
+        // put its six purchasing files on top of those (+ 8), and T-040 its seven
+        // notification files on top of those (+ 15).
         ->and(jmigVersion(JMIG_LINES))->toBe(jmigVersion(JMIG_ENTRIES) + 1)
         ->and(jmigVersion(JMIG_SEQUENCE))->toBe(jmigVersion(JMIG_LINES) + 1)
         ->and(jmigVersion(JMIG_CONTRACT))->toBe(jmigVersion(JMIG_SEQUENCE) + 1)
-        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT) + 8);
+        ->and(jmigSet()->highestVersion())->toBe(jmigVersion(JMIG_CONTRACT) + 15);
 });
 
 it('AC-77 and S1: no T-033 file changes or tightens a column, and a contract written as a change is reported', function () {
@@ -477,7 +478,7 @@ it('AC-77: the planner plans the contract file only once every tenant is at the 
         $refused = null;
 
         try {
-            app(PlanMigrationRunHandler::class)->handle(new PlanMigrationRun(set: $set, targetVersion: null));
+            app(PlanMigrationRunHandler::class)->handle(new PlanMigrationRun(set: $set, targetVersion: $v));
         } catch (MigrationRunRefused $thrown) {
             $refused = $thrown->getMessage();
         }
@@ -491,10 +492,12 @@ it('AC-77: the planner plans the contract file only once every tenant is at the 
         // The remedy's other half: move the straggler to the version before, and the plan is written.
         DB::connection('master')->table('tenant_databases')->where('tenant_id', migrateFixtureId('jmig-behind'))->update(['schema_version' => $v - 1]);
 
-        app(PlanMigrationRunHandler::class)->handle(new PlanMigrationRun(set: $set, targetVersion: null));
+        // Planned to the contract file itself, not to the top: later tasks put their own contract steps
+        // above it (T-040b's), and a run to the top is refused for those until every tenant is at their V-1.
+        app(PlanMigrationRunHandler::class)->handle(new PlanMigrationRun(set: $set, targetVersion: $v));
 
         expect(runFixtureRunRows())->toHaveCount(1)
-            ->and(array_values(array_unique(array_map(static fn (array $job): int => (int) $job['to_version'], runFixtureJobRows()))))->toBe([$set->highestVersion()]);
+            ->and(array_values(array_unique(array_map(static fn (array $job): int => (int) $job['to_version'], runFixtureJobRows()))))->toBe([$v]);
     } finally {
         migrateFixtureTearDown();
     }

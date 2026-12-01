@@ -81,7 +81,7 @@ A modular monolith, not microservices. Modules are Composer path packages under 
 | **Reports** | Report registry, report runs, dashboards, exports |
 | **Workflow** | Configurable approval rules driving discounts, expenses, purchase orders, payroll and leave |
 | **Plugin** | Plugin runtime, hook dispatch, tenant plugin settings and data |
-| **Notification** | Email, SMS, in-app, webhooks, templates |
+| **Notification** | Email, SMS, in-app, webhooks, templates. As built (T-040): a path package, `packages/notifications`, which other modules reach only through `Contracts\Notifications\NotificationSender`. A send is rendered and stored at request time and attempted asynchronously by the `notifications` consumer group from one id-only outbox event; customer addresses come through `Contracts\Customers\CustomerContacts`. Nothing real is sent yet: the only outbound drivers are `log` and `null`, in-app is a database write, webhooks and notification rules are not built. As built (T-040b): 22 tenant routes under `api/v1/notifications` (channel configs, templates, consents, deliveries and retry, and the employee's own inbox), each behind the tenant token and one permission, on the T-021 envelope; none of them sends a message. `notifications:purge-deliveries` expires stale queued deliveries and deletes terminal ones past `retention_days`, scheduled daily beside `notifications:dispatch-due` and, like it, inert until a scheduler runs (FP-319). Customers link a communication to a delivery only through `Contracts\Notifications\DeliveryLinks` |
 | **Audit** | Audit log and security events |
 | **Sync** | Offline push and pull, the POS replica, terminal sync state |
 | **Printing** | Printers, routes, kitchen stations, templates, print jobs, agent heartbeat |

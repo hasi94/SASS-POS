@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Flexipos\Customers;
 
 use Flexipos\Contracts\Audit\DeclaresAuditActions;
+use Flexipos\Contracts\Customers\CustomerContacts;
 use Flexipos\Contracts\Customers\CustomerCreditLedger;
 use Flexipos\Contracts\Customers\LoyaltyLedger;
 use Flexipos\Contracts\Finance\AccountReferrers;
 use Flexipos\Contracts\Finance\DeclaresAccountReferrers;
+use Flexipos\Customers\Customers\ContractCustomerContacts;
 use Flexipos\Customers\Finance\CustomerAccountReferrers;
 use Flexipos\Customers\Ledger\ContractCreditLedger;
 use Flexipos\Customers\Loyalty\ContractLoyaltyLedger;
@@ -29,7 +31,9 @@ use Illuminate\Support\ServiceProvider;
  *
  * **`CustomerCreditLedger` is bound to `Ledger\ContractCreditLedger`**
  * (plan chunk C, Ruling 2/6), and **`LoyaltyLedger` to
- * `Loyalty\ContractLoyaltyLedger`** (plan chunk D).
+ * `Loyalty\ContractLoyaltyLedger`** (plan chunk D), and **`CustomerContacts` to
+ * `Customers\ContractCustomerContacts`** (T-040 AC-115): the one door through
+ * which the notifications package reads a customer's address and liveness.
  */
 final class CustomersServiceProvider extends ServiceProvider implements DeclaresAccountReferrers, DeclaresAuditActions
 {
@@ -37,6 +41,7 @@ final class CustomersServiceProvider extends ServiceProvider implements Declares
     {
         $this->app->singleton(CustomerCreditLedger::class, ContractCreditLedger::class);
         $this->app->singleton(LoyaltyLedger::class, ContractLoyaltyLedger::class);
+        $this->app->singleton(CustomerContacts::class, ContractCustomerContacts::class);
     }
 
     /**

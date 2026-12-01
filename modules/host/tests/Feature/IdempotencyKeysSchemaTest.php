@@ -124,10 +124,15 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // alone for the reason the notes above give.
     // T-034 step 4 does it again: its six purchasing tables put the top at 93
     // (79 on its own branch, renumbered on top of main's 87 at merge), an
-    // expand step. This is the one place a T-034 file is pinned as the top.
+    // expand step.
+    // T-040 step 2 put its five notification tables on top (76 becomes 81).
+    // T-040b step 25 put its pair on top (81 becomes 83): the owed
+    // customer_communications.delivery_id column, then its key (a contract step).
+    // On main the T-040 versions follow T-034's, so the top is 100 (83 on its own
+    // branch, renumbered at merge).
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(93)
-        ->and($top['migration'])->toBe('2026_11_18_003406_create_purchase_order_receipt_applications_table')
-        ->and($top['phase'])->toBe('expand');
+    expect($top['version'])->toBe(100)
+        ->and($top['migration'])->toBe('2026_11_20_004007_add_customer_communication_delivery_foreign_key')
+        ->and($top['phase'])->toBe('contract');
 });

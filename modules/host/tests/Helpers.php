@@ -614,6 +614,13 @@ function tenantTreeTables(): array
         'purchase_order_items',
         'purchase_request_items',
         'purchase_order_receipt_applications',
+        // T-040 step 2: the five notification tables (docs/database.md
+        // section 6.16, plus this task's own notification_consents).
+        'notification_templates',
+        'channel_configs',
+        'deliveries',
+        'notifications',
+        'notification_consents',
     ]);
 
     sort($tables);
