@@ -350,14 +350,14 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk A: schema, value sets, contract (steps 0 to 2)
 
-- [ ] **Step 0: verify the base. STOP on any difference.**
+- [x] **Step 0: verify the base. STOP on any difference.**
   - Run `COMPOSER install` in `modules/host`.
   - Measure: the tree top 93 (`004405`); `.env.example` 93; `tenantTreeTables()` 85; `HrRefusal` 51; HR permissions 26; audit actions 48; settings 9.
   - Check the literal of every predicted-red row at the line named.
   - Check that no other branch has landed tenant migrations on this base.
   - Record the baseline of the targeted lists below (pass counts, seconds).
   - Get `ba`'s rulings on **Q-1 and Q-2 before step 1**, and on Q-3 to Q-12 before the step each names. *(No AC.)*
-- [ ] **Step 1: the two migrations, republish, schema listings.**
+- [x] **Step 1: the two migrations, republish, schema listings.**
   - Write the two files of Ruling 2. Run `PHP artisan schema:publish --write-fixture`. Change `.env.example` 93 → 95.
   - New `packages/hr/tests/Attendance/Schema/AttendanceLeaveColumnsSchemaTest.php`:
     - AC-1: exact sorted column and nullable lists of `attendance_days`. Every other existing table named in AC-1 has its pre-task columns. Control: a scratch schema with one extra and one missing column fails the listing.
@@ -374,7 +374,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - **Stand-in risk (measure first):** adding the key rebuilds `attendance_days` on SQLite while `overtime_records` references it. If the AC-4 case with an overtime row fails on the stand-in, **stop and report** (do not edit a committed file, do not drop the key).
   - Test: `PEST ../../packages/hr/tests/Attendance/Schema ../../packages/hr/tests/Leave/Schema ../../packages/hr/tests/Schema tests/Feature/MigrationTreeDisciplineTest.php tests/Feature/IdempotencyKeysSchemaTest.php tests/Feature/TenantBaselineBuildsTest.php tests/Feature/QaAccessCloseOutSweepsTest.php tests/Feature/QaAccessSchemaShapeTest.php tests/Feature/SchemaCataloguePublishTest.php tests/Feature/TenantDecimalPrecisionTest.php tests/Feature/MigrationSourceRulesTest.php tests/Feature/QaSchemaSignatureInstrumentTest.php`
   - *(AC-1 stand-in, AC-2, AC-3, AC-4, AC-5 schema half.)*
-- [ ] **Step 2: value sets and the contract** (Ruling 9; `DayStatus`, `ReviewReason`, `AttendanceDay`, `AttendanceTotals`, `NoPayrollAttendance` docblock).
+- [x] **Step 2: value sets and the contract** (Ruling 9; `DayStatus`, `ReviewReason`, `AttendanceDay`, `AttendanceTotals`, `NoPayrollAttendance` docblock).
   - `DatabasePayrollAttendance` compiles unchanged: defaults, and `array_fill_keys(STATUSES)` gives five keys.
   - New `packages/hr/tests/Contracts/AttendanceLeaveContractTest.php`:
     - AC-38: the 19 names in order, by reflection and by source text, with mutations: a scratch twentieth field reported, a scratch removed field reported, and a field named `leaveTypeCode` / `leaveReason` refused by name.
@@ -387,12 +387,12 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk B: the pure core (steps 3, 4)
 
-- [ ] **Step 3: `LeaveShare`, `DayLeave`, `LeaveQuantity`, `LeaveDayRules`.**
+- [x] **Step 3: `LeaveShare`, `DayLeave`, `LeaveQuantity`, `LeaveDayRules`.**
   - New `packages/hr/tests/Attendance/Rules/AttendanceDayLeaveTest.php`: the pure unit rows above.
   - **Mutation M1:** the tie broken by the higher id (rows 14 and 15 go red).
   - Test: `PEST ../../packages/hr/tests/Attendance/Rules`
   - *(AC-12, AC-16 logic, AC-17 logic, AC-22 logic, D-8.)*
-- [ ] **Step 4: `DayInput`, `DaySummary`.**
+- [x] **Step 4: `DayInput`, `DaySummary`.**
   - New `packages/hr/tests/Attendance/Rules/AttendanceLeaveStatusTableTest.php`: rows 1 to 29 as a dataset through `DaySummary::compute`. Each row also runs with **no leave** and asserts the T-041 figures (the "without leave" numbers in the table). Worked, break and overtime are asserted equal with and without leave.
   - **Mutation M2:** excuse lateness on an afternoon half (row 12 goes red).
   - **Mutation M3:** subtract the leave halves times 240 from the overtime threshold (rows 25 and 26 go red).
@@ -402,7 +402,7 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk C: reading leave, the recalculator, the rebuild (steps 5 to 7)
 
-- [ ] **Step 5: the leave read** (`LeaveDayFact`, `LeaveForAttendance`, `RequestDayRows::approvedFactsOfEmployeeInRangeUnlocked`, `RequestRows::employeesWithApprovedInRangeUnlocked`).
+- [x] **Step 5: the leave read** (`LeaveDayFact`, `LeaveForAttendance`, `RequestDayRows::approvedFactsOfEmployeeInRangeUnlocked`, `RequestRows::employeesWithApprovedInRangeUnlocked`).
   - New `packages/hr/tests/Leave/Days/LeaveForAttendanceTest.php`:
     - only approved requests count; pending, rejected and cancelled give nothing, one at a time;
     - halves from `"0.5000"`, `"1.0000"` and the stand-in's numbers;
@@ -414,7 +414,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - Tenants A and B with the same ids answer their own (AC-5).
   - Test: `PEST ../../packages/hr/tests/Leave/Days ../../packages/hr/tests/Leave/Rows tests/Feature/QaHrLeaveSourceRulesTest.php tests/Feature/QaHrSourceRulesTest.php`
   - *(AC-10 read half, AC-37 read half, AC-5 read half.)*
-- [ ] **Step 6: the recalculator** (`DayRecalculator` both entries and `writeDay`, `DayOutcome::Removed`, `OvertimeReactor` plain mode, `DayRows::lockStateOfDateUnlocked`, `DayRows::removeIfUnlocked`, `PunchRows::forDateUnlocked`).
+- [x] **Step 6: the recalculator** (`DayRecalculator` both entries and `writeDay`, `DayOutcome::Removed`, `OvertimeReactor` plain mode, `DayRows::lockStateOfDateUnlocked`, `DayRows::removeIfUnlocked`, `PunchRows::forDateUnlocked`).
   - New `packages/hr/tests/Attendance/Days/AttendanceLeaveRecalculatorTest.php`:
     - fixture leave (`LeaveSeed::type`, `request` with status approved, `requestDay`) under S1 and the Colombo branch;
     - stored rows 1 to 5, 9, 13, 15, 17, 20 and 24 of the table through `recalculate` (forced row) and through `refreshForLeave`, asserted equal column by column;
@@ -429,7 +429,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - `AttendanceDayRecalculatorTest`, `AttendanceOvertimeReactorTest`, the clock-event, correction and rebuild suites must stay green unedited (AC-23).
   - Test: `PEST ../../packages/hr/tests/Attendance/Days ../../packages/hr/tests/Attendance/Features/RecordClockEvent ../../packages/hr/tests/Attendance/Features/ApproveCorrection ../../packages/hr/tests/Attendance/Features/RebuildAttendanceDays tests/Feature/QaHrAttendanceSourceRulesTest.php tests/Feature/QaHrSourceRulesTest.php`
   - *(AC-10 to AC-24 stored, AC-29 door, AC-33.)*
-- [ ] **Step 7: the rebuild, and the T-044 interaction test inverted (K4).**
+- [x] **Step 7: the rebuild, and the T-044 interaction test inverted (K4).**
   - New `packages/hr/tests/Attendance/Days/AttendanceLeaveRebuildTest.php`:
     - AC-34: a future Tuesday with leave gets an `on_leave` row and no absent row is owed; a rebuild with no employee named walks a leave-only employee; a second run changes only `recalculated_at` and writes no overtime change; locked rows are skipped and counted.
     - AC-35: `absent` rows seeded as the T-041 rebuild wrote them over fixture approved leave become the AC-11 rows; a punched row gains the facts; a missing date gets a row; a locked row stays and is counted; unlock, rebuild and lock corrects it; the result equals approving the same leave on clean data (step 8 adds the handler half).
@@ -441,7 +441,7 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk D: the refresh door and the decisions (steps 8, 9)
 
-- [ ] **Step 8: `AttendanceForLeave::refreshDays`, `LeaveDayRefresh`, the three handlers.**
+- [x] **Step 8: `AttendanceForLeave::refreshDays`, `LeaveDayRefresh`, the three handlers.**
   - New `packages/hr/tests/Leave/Features/LeaveDayRefreshTest.php`:
     - AC-25: approval turns `absent` into `on_leave`, attaches facts to a punched row (with the flag for whole-day leave with a clock-in) and creates rows for dates with none, including future dates. Each stored day equals delete-and-rebuild.
     - AC-26: cancellation and revocation restore each case:
@@ -461,7 +461,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - **Mutation M5:** `CancelLeave` refreshing a pending cancellation (the AC-28 case goes red in step 9).
   - Test: `PEST ../../packages/hr/tests/Leave/Features/LeaveDayRefreshTest.php ../../packages/hr/tests/Leave/Features/ApproveLeave ../../packages/hr/tests/Leave/Features/CancelLeave ../../packages/hr/tests/Leave/Features/RevokeLeave ../../packages/hr/tests/Leave/Features/RejectLeave ../../packages/hr/tests/Qa tests/Feature/QaHrLeaveSourceRulesTest.php`
   - *(AC-25 to AC-30, AC-32, AC-49, AC-52.)*
-- [ ] **Step 9: the query-log rules (K3), the AC-28 and AC-51 scenario.**
+- [x] **Step 9: the query-log rules (K3), the AC-28 and AC-51 scenario.**
   - New instrument `packages/hr/tests/Leave/Support/LeaveDoorLog.php`. Like `LeaveQueryLog`, it also records for each statement whether the backtrace holds `Flexipos\Hr\Attendance\Days\AttendanceForLeave::refreshDays`, and whether it holds `Flexipos\Hr\Attendance\Days\OvertimeReactor::react`. `LeaveQueryLog` itself is not edited.
   - Rewrite predicted-red row 14 (K3):
     - AC-56 case: every write against `attendance_days` or `overtime_records` in the leave scenario carries the door frame; no other attendance table is written; liveness: at least one `attendance_days` write.
@@ -477,7 +477,7 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk E: the contract, reads, readiness, sweeps (steps 10, 11)
 
-- [ ] **Step 10: `DatabasePayrollAttendance` and `DayReadSession`.**
+- [x] **Step 10: `DatabasePayrollAttendance` and `DayReadSession`.**
   - New `packages/hr/tests/Attendance/Payroll/AttendanceLeavePayrollTest.php`:
     - AC-39 read half: every stored column returned exactly.
     - AC-40: two paid whole days, one unpaid half day and one `absent` day give `on_leave` 3, paid `"2.0000"`, unpaid `"0.5000"`; a `worked_on_leave` day is unsettled.
@@ -491,7 +491,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - Widen predicted-red row 8 (Q-3).
   - Test: `PEST ../../packages/hr/tests/Attendance/Payroll ../../packages/hr/tests/Attendance/Features/ListAttendanceDays ../../packages/hr/tests/Attendance/Features/GetAttendanceDay ../../packages/hr/tests/Attendance/Features/AttendanceLeaveReadsTest.php ../../packages/hr/tests/Contracts ../../packages/hr/tests/Qa`
   - *(AC-39 to AC-41 read halves, AC-44 to AC-46.)*
-- [ ] **Step 11: the sweeps and K5.**
+- [x] **Step 11: the sweeps and K5.**
   - New instrument `packages/hr/tests/Attendance/Support/AttendanceLeaveWorld.php`. It provides:
     - S1, N1, the Colombo branch and Monday-to-Friday assignments;
     - approved leave through the handlers and by fixture;
@@ -528,7 +528,7 @@ Rules carried from T-041 and T-044, which apply to every step:
 
 ### Chunk F: source rules, engine, documents (steps 12 to 15)
 
-- [ ] **Step 12: `modules/host/tests/Feature/QaHrLeaveAttendanceDoorsTest.php`.**
+- [x] **Step 12: `modules/host/tests/Feature/QaHrLeaveAttendanceDoorsTest.php`.**
   - Helpers are prefixed `qaHrDoor`, copied from the leave rule file's token-stream logic, with private helpers expanded and exemptions keyed by collaborator type and method.
   - A scope proof prints the files each rule reads and pins: the three handlers that refresh, the three attendance files that import the leave read, and the one deletion call site.
 
@@ -552,7 +552,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - No child process.
   - Test: `PEST tests/Feature/QaHrLeaveAttendanceDoorsTest.php tests/Feature/QaHrLeaveSourceRulesTest.php tests/Feature/QaHrAttendanceSourceRulesTest.php tests/Feature/QaHrSourceRulesTest.php tests/Feature/QaAssertionShapeGuardTest.php tests/Feature/QaVocabularyRenameSweepTest.php` and `COMPOSER deptrac`
   - *(AC-6, AC-20 scan, AC-33 source half, AC-48 construction.)*
-- [ ] **Step 13: held engine cases appended to `modules/host/tests/Engine/HrLeaveEngineTest.php`** (Q-4; database `flexipos_t8test_t044_tenant`, created and dropped by exact name through `EngineDatabase`, never a `LIKE` sweep). The cases are written in the existing two-session shape:
+- [x] **Step 13: held engine cases appended to `modules/host/tests/Engine/HrLeaveEngineTest.php`** (Q-4; database `flexipos_t8test_t044_tenant`, created and dropped by exact name through `EngineDatabase`, never a `LIKE` sweep). The cases are written in the existing two-session shape:
   - AC-1 live listing of the three columns;
   - AC-2 and AC-3 `information_schema`: `char(26)` `ascii_bin` link, `decimal(18,4)` quantities, the key RESTRICT on both engines, the index;
   - AC-4 two-engine comparison of `attendance_days`;
@@ -561,7 +561,7 @@ Rules carried from T-041 and T-044, which apply to every step:
   - the docblock states that no guard relies on a gap lock.
 
   Under the hold only the existing "refuses to reach the engine" case runs. *(Every [ENGINE] clause; NOT VERIFIED.)*
-- [ ] **Step 14 (`architect`): documents.**
+- [x] **Step 14 (`architect`): documents.**
   - Insert the "As built (T-045)" text below into `docs/database.md` §6.12, after the "As built (T-044)" paragraph, corrected against the code as built.
   - Add a "Built as" section to this plan, with deviations and conformance (lock order, the doors, the deletion conditions).
   - Describe, never quote, retired vocabulary. *(D-1 follow-up.)*
@@ -709,3 +709,44 @@ Rules carried from T-041 and T-044, which apply to every step:
 ## Questions for the human
 
 None. The nine owner-visible items are in the decisions file, all defaulted.
+
+## Built as (2026-12-01, `architect`, step 14)
+
+Read at `669dc37` (steps 0 to 13) against this plan and spec revision 2 (D-24 to D-37, which accepted every recommendation of Q-1 to Q-12). Sources: the diff `5efe9a1..669dc37` and `dev`'s hand-over note. Step 15 (`COMPOSER check`) is still open; nothing below claims a gate result. Every engine clause stays NOT VERIFIED (ENGINE_HOLD).
+
+### Built exactly as ruled (verified in the code)
+
+- **Schema (Ruling 2).** `2026_11_30_004501_add_leave_columns_to_attendance_days_table.php` is `@phase expand`: `IdentifierColumn::nullable` link, two `decimal(18, 4)->default(0)` quantities, `index('leave_request_id')`. `2026_11_30_004502_add_attendance_day_leave_request_foreign_key.php` is `@phase contract`: the orphan count before any change (table, column and number only, nothing changed), the skip when a key covers exactly that column, `foreign(...)->references('id')->on('leave_requests')` with no action, no `down()`. `.env.example` reads 95. `docs/database.md` §6.12 "As built (T-045)" is written from these two files.
+- **The two doors (Ruling 1).** Attendance imports leave only in `DayRecalculator` (`LeaveForAttendance`, `LeaveDayFact`), `DayRebuilder` and `DatabasePayrollAttendance` (`LeaveForAttendance`). `LeaveForAttendance` calls only `approvedFactsOfEmployeeInRangeUnlocked` and `employeesWithApprovedInRangeUnlocked`, both plain. Leave reaches attendance only through `AttendanceForLeave` (`rosteredDates`, `lockedDates`, `refreshDays`); `refreshDays` is called from the three decision handlers only. No attendance source names a leave table and no leave source names an attendance table outside the door. `QaHrLeaveAttendanceDoorsTest` holds D1 to D7, each with planted controls.
+- **The refresh (Ruling 6).** In approve, revoke, and cancel when the stored status was approved, the private `refreshDays` runs after `RequestRows::update` and before `AuditTrail::record`, inside the transaction closure. It reads the counted dates through `RequestDayRows::ofRequestUnlocked`, and a non-empty `locked` is a `LogicException`. The door refuses with no open transaction, no dates or more than 366, sorts the distinct dates, reads the owed dates once over the range, and maps each `DayOutcome`.
+- **A locked row is never written.** `refreshForLeave` returns `Locked` after the id-and-flag read and before any other read; `removeIfUnlocked` deletes `where id = ? and is_locked = false` and throws unless exactly one row went.
+- **The five deletion conditions (Ruling 4)** are all present: an unlocked existing row, `forDateUnlocked` empty (that statement is the `withVoids` read, so voided punches count), `! hasLeave()`, `! $owedAbsent`, and `OvertimeRows::forDayUnlocked` null. A row that fails only condition 5 is recomputed to zero figures. `recalculate` never deletes.
+- **Plain reads after the employee lock (Ruling 5).** In the refresh: `lockStateOfDateUnlocked` (selects `id` and `is_locked` only), `forDateUnlocked`, `factsOf`, `forDayUnlocked`, plain shift and assignment reads, and the reactor with `plainRead` true. The T-041 entry keeps `forUpdate`, `forDateShared` and `forDayForUpdate`.
+- **The status rule and the worked examples (Ruling 3).** `DaySummary` excuses late and early before the status, takes the status from the excused minutes, then applies `LeaveDayRules::status`. `reviewReason` puts the missed clock-out first, then whole-day leave with a clock-in. `DayLeave` links the share with the most halves, the lower id on a tie (`strcmp`), and refuses a one-half share with no period. `AttendanceLeaveStatusTableTest` carries the table.
+- **Rebuild, readiness, contract, reads (Rulings 8 to 10)** are as written. The `AttendanceDay` constructor refuses all five of Ruling 9's cases; readiness counts the union of owed dates and leave dates against existing rows.
+- **The lock-order table (Ruling 7) holds, with two clarifications in the code's favour.** (1) The owed-absent read of the assignments is taken once for the whole range, before the per-date loop, not per date. (2) The overtime record is read plainly twice on a date with no basis: once for condition 5 and, if the row is kept, again in the reaction. Both reads are plain and come after the employee lock, so the cycle argument is unchanged. After the refresh, the handlers' existing re-read of the request (`byIdForUpdate`, a row they already hold) still precedes the audit insert.
+- **Predicted red.** The existing files edited are exactly rows 1 to 17 of the table, plus the instrument `AttendanceSeed` (item (a) below). `HrLeaveEngineTest` is append-only (338 lines added, none removed).
+
+### Deviations, and the ruling on each
+
+| # | What `dev` built differently | Verified at | Ruling |
+|---|---|---|---|
+| 1 | A request with no counted dates skips the refresh in the handler (`if ($dates === []) return;`). The plan let the door's `LogicException` fire. | the three handlers' `refreshDays` | **Accept.** A request with no counted date cannot change a day, and refusing the decision for it would be a new refusal (AC-7). The door still refuses an empty list from any other caller. |
+| (a) | `AttendanceSeed::day` updates the existing (employee, date) row with the overrides, and returns its id, instead of inserting. It inserts only when no row exists or an `id` is given. Approvals now write day rows, so four T-044 fixtures that lock "the day of an approved request" hit the unique key during setup. | `AttendanceSeed.php:439-458` | **Accept.** It is an instrument, not an assertion, so it is outside the AC-8 kinds and is reported as "instrument, widened". Before this task a second insert on one key always threw, so no test that passed could have depended on the old behaviour. A fixture that names a date the decision did not write still inserts with every default. `qa` should report it next to row 15. |
+| (b) | `AttendanceTenantSchemaTest`'s prior-tree case (`:584-591`) also excludes `2026_11_30_0045*`. Without it, the scratch tree without T-041's files would run the T-045 alter of `attendance_days`, which does not exist there. | `AttendanceTenantSchemaTest.php:590` | **Accept, as K1 within predicted-red row 2.** The plan named the matching exclusion only for the leave schema test (row 13); this is the same edit in the attendance copy. The case still compares what it compared before. |
+| (c) | `ListAttendanceDaysTest`'s refused status filter changed from on-leave to `holiday`, because on-leave is now a valid value. | `ListAttendanceDaysTest.php:182` | **Accept, as K1 within predicted-red row 8** (the status value set, one value moved to accepted). `holiday` is a status the schema documents and this task does not build, so the refusal stays live. AC-44's "`holiday` is `validation`" case covers the same ground. |
+| (d) | The first case of `AttendanceContractValuesTest` (`:47`) still lists `['status' => 'on_leave']` among the malformed values. It passes now only because a day with no link is refused. | `AttendanceContractValuesTest.php:47` | **Must be rewritten: fix for `dev`.** The case still asserts T-041's meaning (on-leave is not a status), which is no longer true, and it passes for a different reason. Replace that entry with `['status' => 'holiday']`, which stays refused because it is not in `STATUSES`. The on-leave-without-link refusal is already proved by `AttendanceLeaveContractTest` (AC-39). The file is predicted-red row 10 (K2), so no new kind is needed. Then run `PEST ../../packages/hr/tests/Contracts`. |
+| (e) | The refresh reads `overtime_records` for deletion condition 5 (D-10, AC-33). AC-37 and D-28 say that table is read and written only by the overtime reaction. `AttendanceLeaveReadSetTest` lists it apart from the figure inputs (`ALRS_REACTION`). | `DayRecalculator::refreshForLeave`; `AttendanceLeaveReadSetTest.php:54-57` | **Accept the code; the spec words are wrong (the plan's own Ruling 4 named this read).** Sentence for `ba`, to replace the AC-37 sentence about `overtime_records` and the matching clause of D-28 (a new decision row that revises D-28): "`overtime_records` is **not** an input of any day figure. It is written only by the existing overtime reaction after the figures are computed (AC-20, AC-50). It is read by that reaction and, in the refresh after a leave decision, by the check that keeps a day row an overtime record still names (the fifth condition of AC-33). The test lists both reads apart from the inputs of the figures." |
+| 2 | `AttendanceLeaveReadSetTest` lists `settings_registry` among the inputs. | `AttendanceLeaveReadSetTest.php:54` | **Accept.** The settings are read through their registry. "The settings" in AC-37 covers both tables, and no spec change is needed. `ba` may add "(the settings and their registry)" when making the (e) edit. |
+
+### Conformance findings (not deviations from the plan; the plan missed them)
+
+1. **Future leave rows make the shift assignment and the shift "in use".** An approval now writes future rows that carry the rostered `shift_id`. `DeleteShiftAssignmentHandler` (`datesForShiftInRangeSharedLock`) and `DeleteShiftHandler` (`countForShiftSharedLock`) then refuse `in_use` until the leave is revoked or cancelled. Also, a future row keeps the `shift_id` in force when it was written until something touches that date again. No AC covers this. **Not a fix for this task.** It is for `lead` to file as a follow-up and for `ba` to rule on, with two options: either the delete counts only rows on or before the cutoff, or assignment writes refresh the affected leave days. §6.12 now states the staleness as built.
+2. **`DayLeave` accepts a share of zero or fewer halves.** `LeaveDays::fromStored` returns 0 for `"0.0000"` and a negative number for a signed value. `DayLeave` would then set a link with zero quantities, and the contract would only fail later, when payroll reads the row. T-044 never stores such a row. **Optional hardening for `dev`:** throw a `LogicException` in `DayLeave::__construct` when `$share->halves < 1`, beside the no-period check, with one unit row in `AttendanceDayLeaveTest`. Close the write instead of the read.
+
+### Fixes for `dev` before step 15
+
+- **Required:** item (d).
+- **Optional:** finding 2.
+- **`ba`:** the item (e) sentence, and finding 1 as a question.
+- **`lead`:** finding 1 as a follow-up row.
