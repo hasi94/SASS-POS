@@ -323,7 +323,7 @@ it('holds exactly the thirteen foreign keys of the two journal tables, and entry
     ]);
 });
 
-it('leaves department_id and supplier_id unguarded, because departments and suppliers do not exist (D-16)', function () {
+it('leaves department_id and supplier_id unguarded, because departments did not exist when the journal was built (D-16)', function () {
     $keyed = array_map(
         static fn (string $key): string => explode(' ', $key)[0],
         journalSchemaForeignKeys('journal_lines')
@@ -331,8 +331,9 @@ it('leaves department_id and supplier_id unguarded, because departments and supp
 
     expect($keyed)->not->toContain('department_id')
         ->and($keyed)->not->toContain('supplier_id')
-        ->and(Schema::connection(AccessTenantFixture::connectionName())->hasTable('departments'))->toBeFalse()
-        ->and(Schema::connection(AccessTenantFixture::connectionName())->hasTable('suppliers'))->toBeFalse();
+        // T-034 has since put the suppliers table in the shipped tree, so its absence is no longer
+        // asserted; the journal_lines keys above still carry no supplier_id.
+        ->and(Schema::connection(AccessTenantFixture::connectionName())->hasTable('departments'))->toBeFalse();
 });
 
 it('cascades the delete of an entry to its lines, and refuses a line whose account does not exist', function () {

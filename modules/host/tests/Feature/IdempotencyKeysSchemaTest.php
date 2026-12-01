@@ -122,9 +122,12 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // migrations on top (63 becomes 73), the last of which is a contract step
     // (the one loyalty_transactions.sale_id key). Stale by name again, left
     // alone for the reason the notes above give.
+    // T-034 step 4 does it again: its six purchasing tables put the top at 93
+    // (79 on its own branch, renumbered on top of main's 87 at merge), an
+    // expand step. This is the one place a T-034 file is pinned as the top.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(87)
-        ->and($top['migration'])->toBe('2026_11_17_004202_create_bank_transactions_table')
+    expect($top['version'])->toBe(93)
+        ->and($top['migration'])->toBe('2026_11_18_003406_create_purchase_order_receipt_applications_table')
         ->and($top['phase'])->toBe('expand');
 });

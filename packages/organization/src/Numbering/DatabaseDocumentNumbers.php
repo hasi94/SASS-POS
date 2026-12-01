@@ -66,6 +66,8 @@ final class DatabaseDocumentNumbers implements DocumentNumbers
         'refund' => 'R',
         'cash_shift' => 'SH',
         'journal_entry' => 'JE-',
+        'purchase_request' => 'PR',
+        'purchase_order' => 'PO',
     ];
 
     public function __construct(

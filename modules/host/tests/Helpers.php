@@ -607,6 +607,13 @@ function tenantTreeTables(): array
         // section 6.10).
         'financial_accounts',
         'bank_transactions',
+        // T-034 step 4: the six Purchasing tables.
+        'suppliers',
+        'purchase_requests',
+        'purchase_orders',
+        'purchase_order_items',
+        'purchase_request_items',
+        'purchase_order_receipt_applications',
     ]);
 
     sort($tables);
