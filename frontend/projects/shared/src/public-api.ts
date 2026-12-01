@@ -17,3 +17,14 @@ export * from './lib/ui/login-page';
 export * from './lib/ui/context-page';
 export * from './lib/plugins/plugin-routes';
 export * from './lib/pricing-engine/index';
+
+// T-036 catalog
+export * from './lib/contracts/catalog/catalog-permissions';
+export * from './lib/contracts/catalog/catalog.models';
+export * from './lib/contracts/catalog/catalog.requests';
+export * from './lib/contracts/catalog/catalog.endpoints';
+export * from './lib/api/api-list';
+export * from './lib/auth/permission.service';
+export * from './lib/auth/permission.guard';
+export { MOCK_CATALOG_SENTINEL, resetMockCatalog } from './lib/mock/catalog/mock-catalog.store';
+export { mockCatalogInterceptor } from './lib/mock/catalog/mock-catalog.interceptor';
