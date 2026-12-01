@@ -9,6 +9,7 @@ use Flexipos\Contracts\Hr\AttendanceDay;
 use Flexipos\Hr\Attendance\Features\RebuildAttendanceDays\RebuildAttendanceDays;
 use Flexipos\Hr\Attendance\Features\RebuildAttendanceDays\RebuildAttendanceDaysHandler;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
+use Flexipos\Hr\Attendance\Rules\LeaveQuantity;
 use Flexipos\Hr\Attendance\Support\DayStatus;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceClockWorld;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
@@ -154,8 +155,8 @@ it('accepts clock in, a break and clock out on an approved leave date, differs f
     // Everything else is the colleague's day, column for column.
     expect(array_diff_key((array) $withLeave, $leaveColumns))->toBe(array_diff_key((array) $without, $leaveColumns));
 
-    expect((float) $withLeave['leave_paid_quantity'])->toBe(1.0);
-    expect((float) $withLeave['leave_unpaid_quantity'])->toBe(0.0);
+    expect(LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($withLeave['leave_paid_quantity'])))->toBe('1.0000');
+    expect(LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($withLeave['leave_unpaid_quantity'])))->toBe('0.0000');
 });
 
 it('writes the absent rows a rebuild writes with no leave, and after approval and a rebuild the two leave dates are on_leave and their neighbours are unchanged (AC-58, revised)', function () {
@@ -189,7 +190,7 @@ it('writes the absent rows a rebuild writes with no leave, and after approval an
     expect(array_column($after, 'business_date'))->toBe(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'])
         ->and(array_column($after, 'status'))->toBe(['absent', 'on_leave', 'on_leave', 'absent'])
         ->and(array_column($after, 'leave_request_id'))->toBe([null, $id, $id, null])
-        ->and(array_map(static fn (mixed $quantity): float => (float) $quantity, array_column($after, 'leave_paid_quantity')))->toBe([0.0, 1.0, 1.0, 0.0])
+        ->and(array_map(static fn (mixed $quantity): string => LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($quantity)), array_column($after, 'leave_paid_quantity')))->toBe(['0.0000', '1.0000', '1.0000', '0.0000'])
         ->and($after[0])->toBe($before[0])
         ->and($after[3])->toBe($before[3])
         ->and(World::row($id)['status'])->toBe('approved');

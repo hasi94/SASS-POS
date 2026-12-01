@@ -44,7 +44,8 @@ it('builds an attendance day and refuses each malformed field', function () {
         ['employeeId' => ''],
         ['businessDate' => '2026-3-2'],
         ['businessDate' => '2026-03-02T00:00:00Z'],
-        ['status' => 'on_leave'],
+        // A status the schema lists and nothing builds: refused because it is not one of the five (T-045 AC-39).
+        ['status' => 'holiday'],
         ['shiftId' => ''],
         ['firstIn' => '2026-03-02T03:30:00Z'],
         ['lastOut' => '2026-03-02 11:30:00.000'],
@@ -54,6 +55,12 @@ it('builds an attendance day and refuses each malformed field', function () {
     ] as $bad) {
         expect(fn () => attContractDay($bad))->toThrow(InvalidArgumentException::class);
     }
+});
+
+it('refuses an on-leave day that names no leave request, and takes it once it does (T-045 AC-39: a day with status on_leave has a link)', function () {
+    expect(fn () => attContractDay(['status' => 'on_leave']))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => attContractDay(['status' => 'on_leave', 'leavePaidQuantity' => '1.0000']))->toThrow(InvalidArgumentException::class)
+        ->and(attContractDay(['status' => 'on_leave', 'leaveRequestId' => '01JABCDEFGHJKMNPQRSTVWXYZ2', 'leavePaidQuantity' => '1.0000'])->status)->toBe('on_leave');
 });
 
 it('names the five day statuses once', function () {

@@ -1010,8 +1010,8 @@ it('[ENGINE] T-045 AC-4: every existing day row keeps its columns across the two
             }
 
             expect($row->leave_request_id)->toBeNull()
-                ->and((float) $row->leave_paid_quantity)->toBe(0.0)
-                ->and((float) $row->leave_unpaid_quantity)->toBe(0.0);
+                ->and($row->leave_paid_quantity)->toBe('0.0000')
+                ->and($row->leave_unpaid_quantity)->toBe('0.0000');
         }
 
         $applied = $db1->table('migrations')->count();

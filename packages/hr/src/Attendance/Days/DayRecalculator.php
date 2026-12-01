@@ -56,6 +56,10 @@ use LogicException;
  * existing row is kept by `recalculate`, so a date whose punches were all voided
  * recomputes to zero figures. A date with none of these makes none.
  *
+ * Whether a row with no basis exists can depend on history: the recalculation
+ * never deletes, so such a row stays once made; only the refresh after a leave
+ * decision removes one.
+ *
  * The branch the day's settings, zone and overtime record belong to is **the
  * branch of its first punch**, voided ones counted when none is effective, so it
  * follows from the punches alone. A day with no punch has none; the caller may
@@ -96,6 +100,7 @@ final class DayRecalculator
     /**
      * @param  int  $nowMs  the one instant the operation read from the clock: `recalculated_at` and every comparison
      * @param  bool  $forceRow  write a row even when the date holds no punch, no approved leave and none exists (the rebuild's absent rows)
+     * @param  DayLeave|null  $leave  the date's approved leave when the caller read a whole range once ({@see self::leaveByDate()}); null reads this date's own
      *
      * @throws LogicException a day with punches has a branch with no readable zone
      */
@@ -107,6 +112,7 @@ final class DayRecalculator
         ?string $actorId,
         bool $forceRow = false,
         ?string $fallbackBranchId = null,
+        ?DayLeave $leave = null,
     ): DayOutcome {
         $existing = $this->days->forUpdate($employeeId, $businessDate);
 
@@ -115,7 +121,7 @@ final class DayRecalculator
         }
 
         $rows = $this->punches->forDateShared($employeeId, $businessDate);
-        $leave = $this->leaveOf($employeeId, $businessDate);
+        $leave ??= $this->leaveOf($employeeId, $businessDate);
 
         if ($rows === [] && $existing === null && ! $forceRow && ! $leave->hasLeave()) {
             return DayOutcome::Absent;
@@ -149,6 +155,7 @@ final class DayRecalculator
      * because the record's key names it.
      *
      * @param  bool  $owedAbsent  the rebuild would write an absent row for this date: a shift in force, on or before the cutoff
+     * @param  DayLeave|null  $leave  the date's approved leave when the door read the whole range once ({@see self::leaveByDate()}); null reads this date's own
      *
      * @throws LogicException a day with punches has a branch with no readable zone, or a stored quantity is not a plain number
      */
@@ -159,6 +166,7 @@ final class DayRecalculator
         int $nowMs,
         ?string $actorId,
         bool $owedAbsent,
+        ?DayLeave $leave = null,
     ): DayOutcome {
         $state = $this->days->lockStateOfDateUnlocked($employeeId, $businessDate);
 
@@ -167,14 +175,14 @@ final class DayRecalculator
         }
 
         $rows = $this->punches->forDateUnlocked($employeeId, $businessDate);
-        $leave = $this->leaveOf($employeeId, $businessDate);
+        $leave ??= $this->leaveOf($employeeId, $businessDate);
 
         if ($rows === [] && ! $leave->hasLeave() && ! $owedAbsent) {
             if ($state === null) {
                 return DayOutcome::Absent;
             }
 
-            if ($this->overtimeRows->forDayUnlocked($employeeId, $businessDate) === null) {
+            if (! $this->overtimeRows->anyNamingDayUnlocked((string) $state->id)) {
                 $this->days->removeIfUnlocked((string) $state->id);
 
                 return DayOutcome::Removed;
@@ -185,13 +193,40 @@ final class DayRecalculator
     }
 
     /**
+     * The approved leave of an inclusive date range, by date, in one plain read
+     * of the one leave-owned door, taken after the employee's lock. A date with
+     * no approved leave is absent from the result. The refresh door and the
+     * rebuild read a whole range once and hand each date its own part, so the
+     * leave read does not repeat per date under the employee's lock; the clock
+     * event and the correction recalculate one date and keep their own read.
+     *
+     * @return array<string, DayLeave> `Y-m-d` => the date's leave
+     */
+    public function leaveByDate(string $employeeId, string $from, string $to): array
+    {
+        $byDate = [];
+
+        foreach ($this->leave->factsOf($employeeId, $from, $to) as $date => $facts) {
+            $byDate[$date] = $this->leaveFrom($facts);
+        }
+
+        return $byDate;
+    }
+
+    /**
      * The approved leave of one date as the pure rules take it: a plain read of
      * the one leave-owned door, taken after the employee's lock.
      */
     private function leaveOf(string $employeeId, string $businessDate): DayLeave
     {
-        $facts = $this->leave->factsOf($employeeId, $businessDate, $businessDate)[$businessDate] ?? [];
+        return $this->leaveFrom($this->leave->factsOf($employeeId, $businessDate, $businessDate)[$businessDate] ?? []);
+    }
 
+    /**
+     * @param  list<LeaveDayFact>  $facts
+     */
+    private function leaveFrom(array $facts): DayLeave
+    {
         return DayLeave::of(array_map(
             static fn (LeaveDayFact $fact): LeaveShare => new LeaveShare($fact->requestId, $fact->halves, $fact->isPaid, $fact->halfDayPeriod),
             $facts,

@@ -216,7 +216,7 @@ it('refuses approved leave over a locked day as day_locked, never a pending requ
     $w = World::make();
     $pending = World::pending($w, ['from_date' => '2026-12-14', 'to_date' => '2026-12-15']);
     $approved = leaveCxApproved($w);
-    $locked = AttendanceSeed::day($w['employee'], '2026-11-12', ['is_locked' => true]);
+    $locked = AttendanceSeed::dayUpdate($w['employee'], '2026-11-12', ['is_locked' => true]);
     AttendanceSeed::day($w['employee'], '2026-12-14', ['is_locked' => true]);
 
     $refused = HrRefusals::expect(HrRefusal::DayLocked, fn () => World::cancel($approved, $w));
@@ -238,7 +238,7 @@ it('refuses approved leave over a locked day as day_locked, never a pending requ
 it('judges leave_started before day_locked: a started approved request over a locked day is leave_started (AC-51, D-45)', function () {
     $w = World::make();
     $id = leaveCxApproved($w, ['from_date' => '2026-11-10', 'to_date' => '2026-11-10']);
-    AttendanceSeed::day($w['employee'], '2026-11-10', ['is_locked' => true]);
+    AttendanceSeed::dayUpdate($w['employee'], '2026-11-10', ['is_locked' => true]);
 
     HrRefusals::expect(HrRefusal::LeaveStarted, fn () => World::cancel($id, $w));
 });

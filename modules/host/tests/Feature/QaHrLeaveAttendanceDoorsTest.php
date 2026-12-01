@@ -47,13 +47,19 @@ use Symfony\Component\Finder\Finder;
 |       request's status update and before the audit row, and by no other
 |       handler (AC-28, AC-30, AC-48);
 |   D5  `AttendanceForLeave::refreshDays` reaches day rows only through
-|       `DayRecalculator::refreshForLeave`; `DayRows::removeIfUnlocked` is called
-|       only from `DayRecalculator::refreshForLeave`, and the one `->delete(` of
-|       `DayRows` is its body (AC-33);
-|   D6  in `refreshForLeave` (private helpers read in place, `writeDay` judged by
-|       D6b), every call on a `*Rows` or `LeaveForAttendance` collaborator ends
-|       `Unlocked`, or is a pure mapper listed **by collaborator type and
-|       method**; D6b: `writeDay` reads only through `ShiftResolver::forDate` and
+|       `DayRecalculator::refreshForLeave`, and every call it makes is on a
+|       closed list by collaborator type and exact method (the recalculator's
+|       `context`, `leaveByDate` and `refreshForLeave`, the rebuilder's
+|       `rosteredDates`, the connection's `get`): the rebuild is not on it;
+|       `DayRows::removeIfUnlocked` is called only from
+|       `DayRecalculator::refreshForLeave`, and the one `->delete(` of `DayRows`
+|       is its body (AC-33);
+|   D6  every call in `refreshForLeave` (its leave read and the range read read
+|       in place) is on a closed list by collaborator type and **exact method**:
+|       a name that only ends `Unlocked` is not a plain read, and the one
+|       conditional delete is listed by name; D6b: `writeDay` and its helpers
+|       call only the closed writer list (the shift, the effective punches, the
+|       row write, the reaction), a type or method not on it is refused, and it
 |       hands the reactor the plain flag of its caller (AC-48);
 |   D7  `Attendance/Rules/Thresholds.php`, `Attendance/Rules/OvertimeReaction.php`
 |       and `Attendance/Days/OvertimeReactor.php` name no identifier containing
@@ -83,12 +89,40 @@ const QA_HR_DOOR_IMPORTING_FILES = ['Attendance/Days/DayRebuilder.php', 'Attenda
 /** The three handlers that decide approved leave and so refresh days. */
 const QA_HR_DOOR_REFRESHING_HANDLERS = ['Leave/Features/ApproveLeave/ApproveLeaveHandler.php', 'Leave/Features/CancelLeave/CancelLeaveHandler.php', 'Leave/Features/RevokeLeave/RevokeLeaveHandler.php'];
 
-/** The calls on a leave read, a door and the pure mappers of `refreshForLeave`, by the collaborator's type. */
+/** The calls on a leave read and on the attendance door. */
 const QA_HR_DOOR_READ_CALLS = ['factsOf', 'employeesWithLeave'];
 
 const QA_HR_DOOR_ATTENDANCE_CALLS = ['rosteredDates', 'lockedDates', 'refreshDays'];
 
-const QA_HR_DOOR_PURE_CALLS = ['PunchRows' => ['punchOf', 'effectivePunches', 'dateOf', 'instantOf'], 'LeaveForAttendance' => ['factsOf']];
+/*
+ * Three closed lists of "what this code may call", each by the collaborator's type and the exact method. Anything not
+ * in a list is refused: a property of a type that is not listed, a listed type with a method that is not listed, and a
+ * property with no type at all. A name that merely ends `Unlocked` is not a plain read (S-1): `removeIfUnlocked` is the
+ * one conditional delete and is listed by name.
+ */
+
+/** What `refreshForLeave`, its plain leave read and the range read may call. */
+const QA_HR_DOOR_REFRESH_CALLS = [
+    'DayRows' => ['lockStateOfDateUnlocked', 'removeIfUnlocked'],
+    'PunchRows' => ['forDateUnlocked'],
+    'OvertimeRows' => ['anyNamingDayUnlocked'],
+    'LeaveForAttendance' => ['factsOf'],
+];
+
+/** What the one writer (`writeDay`, `store`, `firstBranchOf`) may call: the shift, the effective punches, the row write, the reaction. */
+const QA_HR_DOOR_WRITER_CALLS = [
+    'ShiftResolver' => ['forDate'],
+    'PunchRows' => ['effectivePunches', 'punchOf'],
+    'DayRows' => ['insert', 'update'],
+    'OvertimeReactor' => ['react'],
+];
+
+/** What `AttendanceForLeave::refreshDays` may call: the recalculator's three entries, the owed-dates read and the connection getter. */
+const QA_HR_DOOR_DOOR_CALLS = [
+    'DayRecalculator' => ['context', 'leaveByDate', 'refreshForLeave'],
+    'DayRebuilder' => ['rosteredDates'],
+    'TenantConnection' => ['get'],
+];
 
 function qaHrDoorRoot(): string
 {
@@ -547,14 +581,10 @@ function qaHrDoorD5(string $src): array
         $properties = qaHrDoorProperties($files['Attendance/Days/AttendanceForLeave.php']);
 
         foreach (qaHrDoorCalls($door) as [$property, $method]) {
-            $type = $properties[$property] ?? '';
+            $type = $properties[$property] ?? "untyped \${$property}";
 
-            if ($type === 'DayRecalculator' && ! in_array($method, ['context', 'refreshForLeave'], true)) {
-                $found[] = "refreshDays calls [DayRecalculator::{$method}]";
-            }
-
-            if (! in_array($type, ['DayRecalculator', 'DayRebuilder', 'TenantConnection'], true)) {
-                $found[] = "refreshDays calls [{$property}->{$method}], a {$type}, and may use only the recalculator, the rebuilder's owed dates and the connection";
+            if (! in_array($method, QA_HR_DOOR_DOOR_CALLS[$type] ?? [], true)) {
+                $found[] = "refreshDays calls [{$type}::{$method}], which is not one of the calls the door may make";
             }
         }
     }
@@ -607,28 +637,24 @@ function qaHrDoorD6(string $src): array
     $properties = qaHrDoorProperties($code);
     $found = [];
 
-    // refreshForLeave with its private helper read in place.
-    $text = ($methods['refreshForLeave'] ?? '').($methods['leaveOf'] ?? '');
-
-    if (! isset($methods['refreshForLeave'])) {
-        return ['DayRecalculator has no refreshForLeave'];
+    // refreshForLeave with its private helper and the range read, read in place: every call is on the closed list.
+    foreach (['refreshForLeave', 'leaveByDate'] as $required) {
+        if (! isset($methods[$required])) {
+            return ["DayRecalculator has no {$required}"];
+        }
     }
+
+    $text = $methods['refreshForLeave'].($methods['leaveOf'] ?? '').$methods['leaveByDate'].($methods['leaveFrom'] ?? '');
 
     foreach (qaHrDoorCalls($text) as [$property, $method]) {
-        $type = $properties[$property] ?? '';
+        $type = $properties[$property] ?? "untyped \${$property}";
 
-        if (preg_match('/Rows\z|\ALeaveForAttendance\z/', $type) !== 1) {
-            continue;
+        if (! in_array($method, QA_HR_DOOR_REFRESH_CALLS[$type] ?? [], true)) {
+            $found[] = "refreshForLeave calls [{$type}::{$method}], which is not one of the plain reads or the one conditional delete it may make";
         }
-
-        if (str_ends_with($method, 'Unlocked') || in_array($method, QA_HR_DOOR_PURE_CALLS[$type] ?? [], true)) {
-            continue;
-        }
-
-        $found[] = "refreshForLeave calls [{$type}::{$method}], which is neither a plain read nor a listed pure call";
     }
 
-    // D6b: the writer.
+    // D6b: the writer. The same closed list, and a type or a method that is not on it is refused.
     $writer = ($methods['writeDay'] ?? '').($methods['store'] ?? '').($methods['firstBranchOf'] ?? '');
 
     if (! isset($methods['writeDay'])) {
@@ -636,18 +662,10 @@ function qaHrDoorD6(string $src): array
     }
 
     foreach (qaHrDoorCalls($writer) as [$property, $method]) {
-        $type = $properties[$property] ?? '';
+        $type = $properties[$property] ?? "untyped \${$property}";
 
-        $ok = match ($type) {
-            'ShiftResolver' => $method === 'forDate',
-            'PunchRows' => in_array($method, QA_HR_DOOR_PURE_CALLS['PunchRows'], true),
-            'DayRows' => in_array($method, ['insert', 'update'], true),
-            'OvertimeReactor' => $method === 'react',
-            default => true,
-        };
-
-        if (! $ok) {
-            $found[] = "writeDay calls [{$type}::{$method}]";
+        if (! in_array($method, QA_HR_DOOR_WRITER_CALLS[$type] ?? [], true)) {
+            $found[] = "writeDay calls [{$type}::{$method}], which is not one of the calls the writer may make";
         }
     }
 
@@ -760,6 +778,7 @@ final class DayRecalculator
         private readonly ShiftResolver $shifts,
         private readonly OvertimeReactor $overtime,
         private readonly LeaveForAttendance $leave,
+        private readonly OvertimeRows $overtimeRows,
     ) {}
 
     public function refreshForLeave(): void
@@ -767,8 +786,14 @@ final class DayRecalculator
         $state = $this->days->lockStateOfDateUnlocked('a', 'b');
         $rows = $this->punches->forDateUnlocked('a', 'b');
         $leave = $this->leaveOf('a', 'b');
+        $named = $this->overtimeRows->anyNamingDayUnlocked('x');
         $this->days->removeIfUnlocked('x');
         $this->writeDay($rows, $leave, true);
+    }
+
+    public function leaveByDate(string $a, string $b, string $c): array
+    {
+        return $this->leave->factsOf($a, $b, $c);
     }
 
     private function leaveOf(string $a, string $b): array
@@ -790,7 +815,7 @@ PHP;
         'Attendance/Days/DayRecalculator.php' => $recalculator,
         'Attendance/Days/DayRebuilder.php' => "<?php\n\nuse Flexipos\\Hr\\Leave\\Days\\LeaveForAttendance;\n\nfinal class DayRebuilder\n{\n    public function __construct(private readonly LeaveForAttendance \$leave) {}\n\n    public function run(): void\n    {\n        \$this->leave->factsOf('a', 'b', 'c');\n        \$this->leave->employeesWithLeave('b', 'c');\n    }\n}\n",
         'Attendance/Payroll/DatabasePayrollAttendance.php' => "<?php\n\nuse Flexipos\\Hr\\Leave\\Days\\LeaveForAttendance;\n\nfinal class DatabasePayrollAttendance\n{\n    public function __construct(private readonly LeaveForAttendance \$leave) {}\n}\n",
-        'Attendance/Days/AttendanceForLeave.php' => "<?php\n\nfinal class AttendanceForLeave\n{\n    public function __construct(private readonly TenantConnection \$tenant, private readonly DayRebuilder \$rebuilder, private readonly DayRecalculator \$recalculator) {}\n\n    public function refreshDays(): void\n    {\n        \$this->tenant->get();\n        \$this->rebuilder->rosteredDates('a', 'b', 'c', 1);\n        \$this->recalculator->context();\n        \$this->recalculator->refreshForLeave();\n    }\n}\n",
+        'Attendance/Days/AttendanceForLeave.php' => "<?php\n\nfinal class AttendanceForLeave\n{\n    public function __construct(private readonly TenantConnection \$tenant, private readonly DayRebuilder \$rebuilder, private readonly DayRecalculator \$recalculator) {}\n\n    public function refreshDays(): void\n    {\n        \$this->tenant->get();\n        \$this->rebuilder->rosteredDates('a', 'b', 'c', 1);\n        \$this->recalculator->leaveByDate('a', 'b', 'c');\n        \$this->recalculator->context();\n        \$this->recalculator->refreshForLeave();\n    }\n}\n",
         'Attendance/Rows/DayRows.php' => "<?php\n\nclass DayRows\n{\n    public function removeIfUnlocked(string \$id): void\n    {\n        \$this->query()->where('id', \$id)->delete();\n    }\n}\n",
         'Attendance/Rules/Thresholds.php' => "<?php\n\nfinal class Thresholds\n{\n    public function earlyLeaveMinutes(): int\n    {\n        return 0;\n    }\n}\n",
         'Attendance/Rules/OvertimeReaction.php' => "<?php\n\nfinal class OvertimeReaction {}\n",
@@ -929,6 +954,22 @@ it('reports D5: a rebuilder calling the deletion, a deletion outside the refresh
         ->and(count($door))->toBeGreaterThanOrEqual(2);
 });
 
+it('reports D5 on the door itself: the rebuild, a method of the connection other than its getter, and an untyped property (W-2)', function () {
+    $clean = qaHrDoorClean();
+    $door = $clean['Attendance/Days/AttendanceForLeave.php'];
+
+    // The exemption was once by type alone: the rebuilder as a type passed whatever was called on it.
+    $rebuild = qaHrDoorPlanted(array_merge($clean, ['Attendance/Days/AttendanceForLeave.php' => str_replace("\$this->rebuilder->rosteredDates('a', 'b', 'c', 1);", "\$this->rebuilder->rebuild([], 'a', 'b', 1, null);", $door)]), qaHrDoorD5(...));
+    $transaction = qaHrDoorPlanted(array_merge($clean, ['Attendance/Days/AttendanceForLeave.php' => str_replace('$this->tenant->get();', '$this->tenant->transaction();', $door)]), qaHrDoorD5(...));
+    $untyped = qaHrDoorPlanted(array_merge($clean, ['Attendance/Days/AttendanceForLeave.php' => str_replace('$this->tenant->get();', '$this->mystery->get();', $door)]), qaHrDoorD5(...));
+    $recalculate = qaHrDoorPlanted(array_merge($clean, ['Attendance/Days/AttendanceForLeave.php' => str_replace('$this->recalculator->refreshForLeave();', '$this->recalculator->recalculate();', $door)]), qaHrDoorD5(...));
+
+    expect($rebuild)->toHaveCount(1)->and($rebuild[0])->toContain('DayRebuilder::rebuild')
+        ->and($transaction)->toHaveCount(1)->and($transaction[0])->toContain('TenantConnection::transaction')
+        ->and($untyped)->toHaveCount(1)->and($untyped[0])->toContain('untyped $mystery')
+        ->and($recalculate)->toHaveCount(1)->and($recalculate[0])->toContain('DayRecalculator::recalculate');
+});
+
 it('reports D6: a locking read in the refresh, a read the writer must not make, and a writer that drops the plain flag', function () {
     $clean = qaHrDoorClean();
     $recalculator = $clean['Attendance/Days/DayRecalculator.php'];
@@ -942,6 +983,31 @@ it('reports D6: a locking read in the refresh, a read the writer must not make, 
         ->and($shared[0])->toContain('forDateShared')
         ->and($writerReads[0])->toContain('writeDay calls')
         ->and($noFlag[0])->toContain('plain flag');
+});
+
+it('reports D6 on the closed lists: a locking overtime read in the writer, a collaborator or method not listed, and a method that only ends Unlocked (W-1, S-1)', function () {
+    $clean = qaHrDoorClean();
+    $recalculator = $clean['Attendance/Days/DayRecalculator.php'];
+    $plant = static fn (string $source): array => qaHrDoorPlanted(array_merge($clean, ['Attendance/Days/DayRecalculator.php' => $source]), qaHrDoorD6(...));
+
+    // W-1: the writer's list once ended in a default that allowed everything. A locking overtime read inside it is the control.
+    $overtimeLock = $plant(str_replace("\$this->days->update('x', []);", "\$this->days->update('x', []);\n        \$this->overtimeRows->forDayForUpdate('a', 'b');", $recalculator));
+    // A collaborator the writer is not listed to use, typed, and one with no type at all.
+    $typed = $plant(str_replace('private readonly OvertimeRows $overtimeRows,', "private readonly OvertimeRows \$overtimeRows,\n        private readonly AttendancePolicyReader \$policies,", str_replace("\$this->days->update('x', []);", "\$this->days->update('x', []);\n        \$this->policies->policyAt('a');", $recalculator)));
+    $untyped = $plant(str_replace("\$this->days->update('x', []);", "\$this->days->update('x', []);\n        \$this->mystery->go();", $recalculator));
+    // A listed type with a method that is not listed.
+    $method = $plant(str_replace("\$this->shifts->forDate('a', 'b');", "\$this->shifts->forDates('a', ['b']);", $recalculator));
+
+    // S-1: names that end `Unlocked` are not plain reads by that name alone.
+    $purge = $plant(str_replace("\$this->days->removeIfUnlocked('x');", '$this->days->purgeEverythingUnlocked();', $recalculator));
+    $typeFiltered = $plant(str_replace('anyNamingDayUnlocked', 'forDayUnlocked', $recalculator));
+
+    expect($overtimeLock)->toHaveCount(1)->and($overtimeLock[0])->toContain('writeDay calls [OvertimeRows::forDayForUpdate]')
+        ->and($typed)->toHaveCount(1)->and($typed[0])->toContain('writeDay calls [AttendancePolicyReader::policyAt]')
+        ->and($untyped)->toHaveCount(1)->and($untyped[0])->toContain('untyped $mystery')
+        ->and($method)->toHaveCount(1)->and($method[0])->toContain('ShiftResolver::forDates')
+        ->and($purge)->toHaveCount(1)->and($purge[0])->toContain('DayRows::purgeEverythingUnlocked')
+        ->and($typeFiltered)->toHaveCount(1)->and($typeFiltered[0])->toContain('OvertimeRows::forDayUnlocked');
 });
 
 it('reports D7: a scratch threshold that subtracts leave quantity, and lets the early-leave names through', function () {

@@ -437,26 +437,14 @@ final class AttendanceSeed
     }
 
     /**
-     * One attendance day row (a derived row, written directly as a fixture).
-     *
-     * **A date that already has a row is changed, not inserted over** (T-045): a leave approval now writes the days of
-     * its dates, so a fixture that locks or edits "the day of an approved request" names a row the decision made. The
-     * overrides are applied to that row and its id is returned; nothing else of it is touched.
+     * One attendance day row (a derived row, written directly as a fixture). **Insert only**: a second seed on the
+     * same (employee, date) fails at the unique key, so a fixture that names a date twice is found, not absorbed.
+     * To change a row a decision already wrote, use {@see self::dayUpdate()}.
      *
      * @param  array<string, mixed>  $overrides
      */
     public static function day(string $employeeId, string $businessDate, array $overrides = []): string
     {
-        $present = self::connection()->table('attendance_days')->where('employee_id', $employeeId)->where('business_date', $businessDate)->first();
-
-        if ($present !== null && ! isset($overrides['id'])) {
-            if ($overrides !== []) {
-                self::connection()->table('attendance_days')->where('id', $present->id)->update($overrides);
-            }
-
-            return (string) $present->id;
-        }
-
         $id = (string) ($overrides['id'] ?? strtoupper((string) Str::ulid()));
 
         self::connection()->table('attendance_days')->insert(array_merge([
@@ -481,6 +469,27 @@ final class AttendanceSeed
         ], $overrides));
 
         return $id;
+    }
+
+    /**
+     * Change the day row that already exists for an (employee, date), and nothing else of it: the way a fixture edits
+     * or locks "the day an approval wrote" (T-045), where {@see self::day()} would fail at the unique key. It asserts
+     * the row is there, so a date no decision wrote is found, not silently inserted. Returns the row's id.
+     *
+     * @param  array<string, mixed>  $overrides  the columns to change; never `id`, `employee_id` or `business_date`
+     */
+    public static function dayUpdate(string $employeeId, string $businessDate, array $overrides): string
+    {
+        Assert::assertNotSame([], $overrides, 'dayUpdate changes something; name the columns.');
+        Assert::assertSame([], array_intersect(['id', 'employee_id', 'business_date'], array_keys($overrides)), 'dayUpdate never moves a row: id, employee_id and business_date are its key.');
+
+        $present = self::connection()->table('attendance_days')->where('employee_id', $employeeId)->where('business_date', $businessDate)->first();
+
+        Assert::assertNotNull($present, "dayUpdate found no day row for [{$employeeId}] on [{$businessDate}].");
+
+        self::connection()->table('attendance_days')->where('id', $present->id)->update($overrides);
+
+        return (string) $present->id;
     }
 
     /**

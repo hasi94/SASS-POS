@@ -7,6 +7,7 @@ namespace Flexipos\Hr\Tests\Attendance\Features;
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Hr\Attendance\Registry\AttendancePermissions;
 use Flexipos\Hr\Attendance\Rows\DayRows;
+use Flexipos\Hr\Attendance\Rules\LeaveQuantity;
 use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceCorrectionWorld;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceDayWorld as World;
@@ -192,7 +193,7 @@ it('reproduces every day, deleted and rebuilt from nothing, and rebuilt over row
     // The month is a month of every kind of day, so the comparison is not over a trivial set.
     expect(count($original))->toBeGreaterThan(12)
         ->and(array_values(array_unique(array_column($original, 'status'))))->toContain('present', 'late', 'half_day', 'absent', 'on_leave')
-        ->and(array_sum(array_map(static fn (mixed $quantity): float => (float) $quantity, array_column($original, 'leave_unpaid_quantity'))))->toBe(0.5)
+        ->and(array_values(array_filter(array_map(static fn (mixed $quantity): string => LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($quantity)), array_column($original, 'leave_unpaid_quantity')), static fn (string $quantity): bool => $quantity !== '0.0000')))->toBe(['0.5000'])
         ->and(array_sum(array_column($original, 'needs_review')))->toBeGreaterThan(0)
         ->and(array_sum(array_column($original, 'overtime_minutes')))->toBeGreaterThan(0);
 

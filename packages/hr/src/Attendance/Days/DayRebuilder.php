@@ -9,6 +9,7 @@ use Flexipos\Hr\Attendance\Rows\DayRows;
 use Flexipos\Hr\Attendance\Rows\PunchRows;
 use Flexipos\Hr\Attendance\Rules\AssignmentRules;
 use Flexipos\Hr\Attendance\Rules\AssignmentSpan;
+use Flexipos\Hr\Attendance\Rules\DayLeave;
 use Flexipos\Hr\Attendance\Rules\WallClock;
 use Flexipos\Hr\Attendance\Support\AttendanceLimits;
 use Flexipos\Hr\Attendance\Support\EmployeeLocks;
@@ -96,13 +97,14 @@ final class DayRebuilder
                 );
                 $punched = $this->punches->businessDatesInRangeShared($employeeId, $from, $to);
                 $rostered = $this->rosteredDates($employeeId, $from, $to, $nowMs);
-                $leaveDates = array_keys($this->leave->factsOf($employeeId, $from, $to));
+                // One read of the approved leave for the whole range; each date takes its own part.
+                $leaves = $this->recalculator->leaveByDate($employeeId, $from, $to);
 
-                $dates = array_values(array_unique([...$existing, ...$punched, ...$rostered, ...$leaveDates]));
+                $dates = array_values(array_unique([...$existing, ...$punched, ...$rostered, ...array_keys($leaves)]));
                 sort($dates, SORT_STRING);
 
                 foreach ($dates as $date) {
-                    $outcome = $this->recalculator->recalculate($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $rostered, true));
+                    $outcome = $this->recalculator->recalculate($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $rostered, true), null, $leaves[$date] ?? DayLeave::none());
 
                     if ($outcome === DayOutcome::Written) {
                         $written++;

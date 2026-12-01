@@ -154,7 +154,7 @@ it('refuses a payroll-locked day in the range as day_locked, and succeeds after 
     $id = leaveRvApproved($w);
     AttendanceSeed::day($other, '2026-12-08', ['is_locked' => true]);
     AttendanceSeed::day($w['employee'], '2026-12-10', ['is_locked' => true]);
-    $inside = AttendanceSeed::day($w['employee'], '2026-12-09', ['is_locked' => true]);
+    $inside = AttendanceSeed::dayUpdate($w['employee'], '2026-12-09', ['is_locked' => true]);
 
     $refused = HrRefusals::expect(HrRefusal::DayLocked, fn () => World::revoke($id, $w));
 

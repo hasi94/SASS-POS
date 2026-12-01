@@ -314,7 +314,7 @@ it('refuses a decision over a locked day as day_locked with no attendance statem
 
     // Revocation and the cancellation of approved leave: the same, once a day is locked after the approval.
     foreach (['revoke', 'cancel'] as $decision) {
-        $locked = AttendanceSeed::day($w['employee'], '2026-12-08', ['is_locked' => true, 'locked_ref' => 'PAY-2', 'locked_at' => '2026-12-09 00:00:00.000']);
+        $locked = AttendanceSeed::dayUpdate($w['employee'], '2026-12-08', ['is_locked' => true, 'locked_ref' => 'PAY-2', 'locked_at' => '2026-12-09 00:00:00.000']);
         $snapshot = AttendanceSeed::snapshot('attendance_days');
         $log->entries = [];
 

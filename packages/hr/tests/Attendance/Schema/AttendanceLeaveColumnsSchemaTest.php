@@ -2,6 +2,7 @@
 
 namespace Flexipos\Hr\Tests\Attendance\Schema;
 
+use Flexipos\Hr\Attendance\Rules\LeaveQuantity;
 use Flexipos\Kernel\Schema\Support\SourceRules;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
@@ -511,8 +512,8 @@ it('keeps every existing row and value, creates and deletes none, and reads old 
 
         foreach ($days as $row) {
             expect($row->leave_request_id)->toBeNull()
-                ->and((float) $row->leave_paid_quantity)->toBe(0.0)
-                ->and((float) $row->leave_unpaid_quantity)->toBe(0.0);
+                ->and(LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($row->leave_paid_quantity)))->toBe('0.0000')
+                ->and(LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($row->leave_unpaid_quantity)))->toBe('0.0000');
         }
 
         // The overtime record still names its day, and the foreign keys still hold afterwards.

@@ -221,6 +221,23 @@ it('keeps the row when only the fifth condition is broken: an overtime record na
         ->and(AttendanceSeed::row('overtime_records', $overtime))->not->toBeNull();
 });
 
+it('keeps the row when an overtime record of any stored type names it: the key is on the day id, not on the type (AC-33)', function () {
+    $w = alrmWorld();
+    $row = alrmLeaveRowThenCancelled($w);
+
+    // A type value the code does not build, planted straight into the table: only the day id says the record names the row.
+    $overtime = AttendanceSeed::overtime($w['employee'], '2026-12-12', $row['day'], $w['branch'], ['minutes' => 30, 'type' => 'holiday']);
+
+    expect(alrmRefresh($w['employee'], '2026-12-12', false))->toBe(DayOutcome::Written)
+        ->and(alrmDay($w['employee'], '2026-12-12'))->toMatchArray(['id' => $row['day']])
+        ->and(AttendanceSeed::row('overtime_records', $overtime))->toMatchArray(['attendance_day_id' => $row['day'], 'type' => 'holiday']);
+
+    // Control: the same row with no record of any type is the one the refresh removes.
+    AttendanceSeed::connection()->table('overtime_records')->where('id', $overtime)->delete();
+
+    expect(alrmRefresh($w['employee'], '2026-12-12', false))->toBe(DayOutcome::Removed);
+});
+
 it('never deletes from the recalculation: over the same basis-less row it keeps and rewrites it (AC-33, O-1)', function () {
     $w = alrmWorld();
     $row = alrmLeaveRowThenCancelled($w);

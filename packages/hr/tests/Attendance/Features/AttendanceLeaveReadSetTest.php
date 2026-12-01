@@ -77,8 +77,8 @@ function alrsRecord(): object
 
         foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 150) as $frame) {
             $name = ($frame['class'] ?? '').'::'.$frame['function'];
-            $inside = $inside || $name === 'Flexipos\\Hr\\Attendance\\Days\\DayRecalculator::recalculate' || $name === 'Flexipos\\Hr\\Attendance\\Days\\DayRecalculator::refreshForLeave';
-            $reaction = $reaction || $name === 'Flexipos\\Hr\\Attendance\\Days\\OvertimeReactor::react' || $name === 'Flexipos\\Hr\\Attendance\\Rows\\OvertimeRows::forDayUnlocked';
+            $inside = $inside || $name === 'Flexipos\\Hr\\Attendance\\Days\\DayRecalculator::recalculate' || $name === 'Flexipos\\Hr\\Attendance\\Days\\DayRecalculator::refreshForLeave' || $name === 'Flexipos\\Hr\\Attendance\\Days\\DayRecalculator::leaveByDate';
+            $reaction = $reaction || $name === 'Flexipos\\Hr\\Attendance\\Days\\OvertimeReactor::react' || $name === 'Flexipos\\Hr\\Attendance\\Rows\\OvertimeRows::forDayUnlocked' || $name === 'Flexipos\\Hr\\Attendance\\Rows\\OvertimeRows::anyNamingDayUnlocked';
         }
 
         if (! $inside) {
@@ -169,8 +169,9 @@ function alrsMismatches(): array
             }
         }
 
-        $expected = [$link, $paid * 0.5, $unpaid * 0.5];
-        $stored = [$day->leave_request_id === null ? null : (string) $day->leave_request_id, (float) $day->leave_paid_quantity, (float) $day->leave_unpaid_quantity];
+        // Four-decimal strings on both sides; a multiple of a half is exact in a float, so the format loses nothing.
+        $expected = [$link, number_format($paid * 0.5, 4, '.', ''), number_format($unpaid * 0.5, 4, '.', '')];
+        $stored = [$day->leave_request_id === null ? null : (string) $day->leave_request_id, number_format((float) $day->leave_paid_quantity, 4, '.', ''), number_format((float) $day->leave_unpaid_quantity, 4, '.', '')];
 
         if ($stored !== $expected) {
             $lines[] = "{$key}: stored ".json_encode($stored).', recomputed '.json_encode($expected);

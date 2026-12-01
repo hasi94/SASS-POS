@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Flexipos\Hr\Attendance\Days;
 
 use Flexipos\Hr\Attendance\Rows\DayRows;
+use Flexipos\Hr\Attendance\Rules\DayLeave;
 use Flexipos\Hr\Attendance\Support\AttendanceLimits;
 use Flexipos\Hr\Support\TenantConnection;
 use LogicException;
@@ -99,7 +100,12 @@ final class AttendanceForLeave
             throw new LogicException('The day refresh of a leave decision takes between one date and the most a request can count.');
         }
 
-        $owed = $this->rebuilder->rosteredDates($employeeId, $sorted[0], $sorted[count($sorted) - 1], $nowMs);
+        $first = $sorted[0];
+        $last = $sorted[count($sorted) - 1];
+
+        $owed = $this->rebuilder->rosteredDates($employeeId, $first, $last, $nowMs);
+        // One read of the approved leave for the whole range; each date takes its own part (plain, after the caller's lock).
+        $leaves = $this->recalculator->leaveByDate($employeeId, $first, $last);
         $context = $this->recalculator->context();
 
         $written = 0;
@@ -108,7 +114,7 @@ final class AttendanceForLeave
         $locked = [];
 
         foreach ($sorted as $date) {
-            $outcome = $this->recalculator->refreshForLeave($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $owed, true));
+            $outcome = $this->recalculator->refreshForLeave($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $owed, true), $leaves[$date] ?? DayLeave::none());
 
             match ($outcome) {
                 DayOutcome::Written => $written++,

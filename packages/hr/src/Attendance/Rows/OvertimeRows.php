@@ -113,6 +113,17 @@ class OvertimeRows
     }
 
     /**
+     * Whether any overtime record, of whatever type or status, names this day row.
+     *
+     * The foreign key `overtime_records.attendance_day_id` is on the day id and says nothing of the type, so the
+     * question "may this day row be deleted" is asked by the id alone (T-045 AC-33, condition 5).
+     */
+    public function anyNamingDayUnlocked(string $dayId): bool
+    {
+        return $this->query()->where('attendance_day_id', $dayId)->exists();
+    }
+
+    /**
      * One keyset page, `ORDER BY business_date, id`, after the cursor's
      * `[business_date, id]` (AC-66).
      *

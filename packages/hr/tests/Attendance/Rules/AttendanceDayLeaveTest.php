@@ -108,6 +108,17 @@ it('excuses lateness on a morning half or a whole day and early leave on an afte
     }
 });
 
+it('refuses a share of fewer than one half day, of any sign or period, with a logic error naming the half day (hardening)', function () {
+    foreach ([0, -1, -4] as $halves) {
+        foreach ([null, 'morning', 'afternoon'] as $period) {
+            expect(fn () => DayLeave::of([alShare('R1', $halves, true, $period)]))->toThrow(LogicException::class, 'at least one half day');
+        }
+    }
+
+    // Control: the smallest share that can be stored is one half with a side, and it is taken.
+    expect(DayLeave::of([alShare('R1', 1, false, 'afternoon')])->unpaidHalves)->toBe(1);
+});
+
 it('refuses a half day with no period, and a share of no halves, closed (D-4)', function () {
     expect(fn () => DayLeave::of([alShare('R1', 1, true, null)]))->toThrow(LogicException::class)
         ->and(fn () => DayLeave::of([alShare('R1', 0, true, null)]))->toThrow(LogicException::class)
