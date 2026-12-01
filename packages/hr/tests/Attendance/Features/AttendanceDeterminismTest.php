@@ -11,21 +11,26 @@ use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceCorrectionWorld;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceDayWorld as World;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
+use Flexipos\Hr\Tests\Leave\Support\LeaveSeed;
 use Tests\TestCase;
 
 /*
 |--------------------------------------------------------------------------
 | T-041 plan step 20 - AC-62: a day row is reproducible from the punches alone
+| (revised by design by T-045, kind K5: from the punches and the approved leave days)
 |--------------------------------------------------------------------------
 |
 | A scripted month (March 2026, the clock at 2026-03-10 03:00Z): two rostered
 | employees (a day shift and a night shift across midnight), a split day, a
 | late day, a day with a break and overtime, a missed clock-out closed by the
 | system, a day whose punches were all voided, an unrostered rest-day absence,
-| and a day a correction fixed. Every day is rebuilt from nothing, and rebuilt
-| again over rows whose every figure was overwritten with junk: each must equal
-| the original in every column but `id` and `recalculated_at`. The days
-| examined are printed and are not none.
+| and a day a correction fixed. T-045 adds approved leave to it: a whole paid day
+| for the night worker on the Thursday and an afternoon unpaid half for the day
+| worker on the Monday (fixtures). Every day is rebuilt from nothing, and rebuilt
+| again over rows whose every figure, the link and the two leave quantities
+| included, was overwritten with junk: each must equal the original in every
+| column but `id` and `recalculated_at`. The days examined are printed and are
+| not none.
 |
 | **Mutation control.** A rebuild that keeps a column of the earlier day row
 | (a gateway that drops `late_minutes` and `needs_review` from its update) is
@@ -81,6 +86,15 @@ function attScriptedMonth(): array
     $punch($worker, 'clock_out', '2026-03-04', '19:45');
     $punch($worker, 'clock_in', '2026-03-05', '08:50');
     $punch($worker, 'clock_out', '2026-03-05', '08:50', null, ['source' => 'system', 'note' => 'missed_clock_out']);
+
+    // Approved leave, by fixture: a whole paid day for the night worker on the Thursday (no punch that date), and an afternoon
+    // unpaid half for the day worker on the Monday, which he also worked.
+    $paid = LeaveSeed::type('DET-PAID');
+    $unpaid = LeaveSeed::type('DET-UNPAID', ['is_paid' => false]);
+    $wholeDay = LeaveSeed::request($nightWorker, $paid, $w['branch'], ['status' => 'approved', 'from_date' => '2026-03-05', 'to_date' => '2026-03-05', 'days' => '1.0000']);
+    LeaveSeed::requestDay($wholeDay, $nightWorker, '2026-03-05');
+    $half = LeaveSeed::request($worker, $unpaid, $w['branch'], ['status' => 'approved', 'from_date' => '2026-03-02', 'to_date' => '2026-03-02', 'days' => '0.5000', 'is_half_day' => true, 'half_day_period' => 'afternoon']);
+    LeaveSeed::requestDay($half, $worker, '2026-03-02', ['quantity' => '0.5000']);
 
     // The night worker: the sessions cross midnight and both punches keep the date they began on.
     $punch($nightWorker, 'clock_in', '2026-03-02', '22:03');
@@ -177,7 +191,8 @@ it('reproduces every day, deleted and rebuilt from nothing, and rebuilt over row
 
     // The month is a month of every kind of day, so the comparison is not over a trivial set.
     expect(count($original))->toBeGreaterThan(12)
-        ->and(array_values(array_unique(array_column($original, 'status'))))->toContain('present', 'late', 'half_day', 'absent')
+        ->and(array_values(array_unique(array_column($original, 'status'))))->toContain('present', 'late', 'half_day', 'absent', 'on_leave')
+        ->and(array_sum(array_map(static fn (mixed $quantity): float => (float) $quantity, array_column($original, 'leave_unpaid_quantity'))))->toBe(0.5)
         ->and(array_sum(array_column($original, 'needs_review')))->toBeGreaterThan(0)
         ->and(array_sum(array_column($original, 'overtime_minutes')))->toBeGreaterThan(0);
 
@@ -193,6 +208,7 @@ it('reproduces every day, deleted and rebuilt from nothing, and rebuilt over row
     AttendanceSeed::connection()->table('attendance_days')->update([
         'shift_id' => null, 'first_in' => null, 'last_out' => null, 'worked_minutes' => 7777, 'break_minutes' => 7, 'late_minutes' => 77, 'early_leave_minutes' => 77,
         'overtime_minutes' => 7, 'status' => 'present', 'needs_review' => true, 'review_reason' => 'missed_clock_out',
+        'leave_request_id' => null, 'leave_paid_quantity' => 7, 'leave_unpaid_quantity' => 7,
     ]);
 
     expect(attDayDifferences($original, attDayFigures($employees)))->not->toBe([]);

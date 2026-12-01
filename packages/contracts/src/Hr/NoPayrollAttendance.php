@@ -8,8 +8,8 @@ namespace Flexipos\Contracts\Hr;
  * The attendance that knows nothing (T-041 plan Ruling 9, AC-71, D-24; the
  * {@see NoOrgChart} precedent).
  *
- * Every question answers "nothing": an empty list, zero totals with the four
- * status keys, `ready` true, a lock of zero days and an unlock of zero. It
+ * Every question answers "nothing": an empty list, zero totals with the five
+ * status keys and both leave sums `"0.0000"`, `ready` true, a lock of zero days and an unlock of zero. It
  * sits beside the interface so a consumer's fixture need not import HR.
  */
 final class NoPayrollAttendance implements PayrollAttendance

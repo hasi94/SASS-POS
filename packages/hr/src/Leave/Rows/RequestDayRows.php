@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Leave\Rows;
 
+use Flexipos\Hr\Leave\Days\LeaveForAttendance;
 use Flexipos\Hr\Leave\Rules\CountedDay;
 use Flexipos\Hr\Leave\Support\LeaveDays;
 use Flexipos\Hr\Leave\Support\RequestStatus;
@@ -96,6 +97,41 @@ class RequestDayRows
                 'leave_requests.half_day_period',
                 'leave_requests.leave_type_id',
                 'leave_types.code',
+                'leave_types.is_paid',
+            ])
+            ->orderBy('leave_request_days.leave_date')
+            ->orderBy('leave_request_days.leave_request_id')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * The counted dates of an employee's **approved** requests inside an
+     * inclusive range with what a day needs of each: the quantity, the request's
+     * half-day period and its type's paid flag, in date order then request id
+     * (T-045 plan Ruling 1, AC-37). **No lock**: the read of
+     * {@see LeaveForAttendance}, sound only inside a
+     * transaction that already holds the employee's row. Like the payroll read
+     * above it joins no employee and judges neither the type's state nor the
+     * employee's standing, so a leaver's and a deactivated type's leave is read.
+     * It selects no type code, no reason and no note.
+     *
+     * @return list<object{leave_date: string, leave_request_id: string, quantity: int|float|string, half_day_period: ?string, is_paid: int|bool}>
+     */
+    public function approvedFactsOfEmployeeInRangeUnlocked(string $employeeId, string $from, string $to): array
+    {
+        return array_values($this->query()
+            ->join('leave_requests', 'leave_requests.id', '=', 'leave_request_days.leave_request_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
+            ->where('leave_request_days.employee_id', $employeeId)
+            ->where('leave_requests.status', RequestStatus::Approved->value)
+            ->where('leave_request_days.leave_date', '>=', $from)
+            ->where('leave_request_days.leave_date', '<=', $to)
+            ->select([
+                'leave_request_days.leave_date',
+                'leave_request_days.leave_request_id',
+                'leave_request_days.quantity',
+                'leave_requests.half_day_period',
                 'leave_types.is_paid',
             ])
             ->orderBy('leave_request_days.leave_date')

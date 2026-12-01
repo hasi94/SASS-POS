@@ -37,12 +37,12 @@ it('pins every value set in both directions', function () {
     expect(attValuesOf(PunchType::class))->toBe(['clock_in', 'clock_out', 'break_start', 'break_end'])
         ->and(attValuesOf(PunchSource::class))->toBe(['pos_terminal', 'web', 'mobile', 'manual', 'system'])
         ->and(attValuesOf(TimeSource::class))->toBe(['server', 'device', 'correction'])
-        ->and(attValuesOf(DayStatus::class))->toBe(['present', 'late', 'half_day', 'absent'])
+        ->and(attValuesOf(DayStatus::class))->toBe(['present', 'late', 'half_day', 'absent', 'on_leave'])
         ->and(attValuesOf(CorrectionStatus::class))->toBe(['pending', 'approved', 'rejected', 'cancelled'])
         ->and(attValuesOf(OvertimeStatus::class))->toBe(['pending', 'approved', 'rejected', 'cancelled'])
         ->and(attValuesOf(OvertimeType::class))->toBe(['normal'])
         ->and(attValuesOf(BreakPolicy::class))->toBe(['recorded_only', 'deduct_scheduled_when_none'])
-        ->and(attValuesOf(ReviewReason::class))->toBe(['missed_clock_out'])
+        ->and(attValuesOf(ReviewReason::class))->toBe(['missed_clock_out', 'worked_on_leave'])
         ->and(attValuesOf(ClockState::class))->toBe(['out', 'in', 'on_break']);
 });
 

@@ -439,10 +439,24 @@ final class AttendanceSeed
     /**
      * One attendance day row (a derived row, written directly as a fixture).
      *
+     * **A date that already has a row is changed, not inserted over** (T-045): a leave approval now writes the days of
+     * its dates, so a fixture that locks or edits "the day of an approved request" names a row the decision made. The
+     * overrides are applied to that row and its id is returned; nothing else of it is touched.
+     *
      * @param  array<string, mixed>  $overrides
      */
     public static function day(string $employeeId, string $businessDate, array $overrides = []): string
     {
+        $present = self::connection()->table('attendance_days')->where('employee_id', $employeeId)->where('business_date', $businessDate)->first();
+
+        if ($present !== null && ! isset($overrides['id'])) {
+            if ($overrides !== []) {
+                self::connection()->table('attendance_days')->where('id', $present->id)->update($overrides);
+            }
+
+            return (string) $present->id;
+        }
+
         $id = (string) ($overrides['id'] ?? strtoupper((string) Str::ulid()));
 
         self::connection()->table('attendance_days')->insert(array_merge([

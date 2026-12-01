@@ -10,6 +10,7 @@ use Flexipos\Hr\Tests\Attendance\Support\AttendanceMatrix;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceScenario;
 use Flexipos\Hr\Tests\Attendance\Support\AttendanceSeed;
 use Flexipos\Hr\Tests\Leave\Support\LeaveDecisionWorld as World;
+use Flexipos\Hr\Tests\Leave\Support\LeaveDoorLog;
 use Flexipos\Hr\Tests\Leave\Support\LeaveMatrix;
 use Flexipos\Hr\Tests\Leave\Support\LeaveQueryLog;
 use Flexipos\Hr\Tests\Leave\Support\LeaveScenario;
@@ -19,7 +20,9 @@ use Tests\TestCase;
 /*
 |--------------------------------------------------------------------------
 | T-044 plan step 17 - AC-2, AC-5, AC-56, AC-65: the query log over every
-| operation
+| operation (AC-56 and AC-65 revised by design by T-045, kind K3: a leave
+| decision may write `attendance_days` through the refresh door, and
+| `overtime_records` through the reaction inside it, and nothing else)
 |--------------------------------------------------------------------------
 |
 | Every operation's refusal and success script, enumerated from the directory
@@ -31,11 +34,14 @@ use Tests\TestCase;
 |          issues the identity lock), with that lock as the positive control;
 |   AC-5   only `insert` and `select` on the ledger and the day rows, no
 |          `delete` on a balance row;
-|   AC-56  no leave statement writes an attendance table, and no attendance
-|          operation writes a leave table;
+|   AC-56  (T-045 AC-51) every write a leave operation sends to
+|          `attendance_days` is inside the refresh door and every write to
+|          `overtime_records` is inside the overtime reaction; no other
+|          attendance table is written; no attendance operation writes a
+|          leave table;
 |   AC-65  no `access_log` row, no master write, `perm_version` of every
 |          fixture employee and the rows of `employees` and `employee_profiles`
-|          and the attendance tables as they were.
+|          and the attendance tables the doors do not reach as they were.
 |
 | **Every rule is shown a violation**: a rule that has only seen a clean log is
 | not known to see anything, so each has a planted statement run through the
@@ -60,7 +66,8 @@ afterAll(function () {
 });
 
 /**
- * The tables a leave operation must leave alone, as rows keyed by their key column.
+ * The tables a leave operation must leave alone, as rows keyed by their key column. `attendance_days` and `overtime_records`
+ * are not here: a decision writes them through its two doors (T-045 AC-51), which the door log judges instead.
  *
  * @return array<string, array<string, array<string, mixed>>>
  */
@@ -68,7 +75,7 @@ function leaveQlUntouchedTables(): array
 {
     $keys = [
         'employees' => 'id', 'employee_profiles' => 'employee_id', 'shifts' => 'id', 'shift_assignments' => 'id',
-        'attendance_records' => 'id', 'attendance_days' => 'id', 'attendance_corrections' => 'id', 'overtime_records' => 'id',
+        'attendance_records' => 'id', 'attendance_corrections' => 'id',
     ];
     $tables = [];
 
@@ -245,8 +252,34 @@ it('keeps a rejected and a cancelled request\'s day rows and its ledger entries 
     }
 });
 
-it('writes no attendance table from any leave operation, and no leave table from any attendance operation (AC-56)', function () {
+/**
+ * Real decisions over requests that count dates, with a long day worked on one of them (so the overtime reaction runs as well),
+ * recorded by the door log: what a leave decision writes to attendance and through which door. The scenario of
+ * `leaveQlLoggedRun()` cannot show it, because its fixture requests count no date and so refresh nothing.
+ */
+function leaveQlDoorRun(): LeaveDoorLog
+{
+    $log = LeaveDoorLog::attach();
+
+    $w = World::make();
+    $approved = World::pending($w);
+    $later = World::pending($w, ['from_date' => '2026-12-14', 'to_date' => '2026-12-15']);
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_in', '2026-12-08T03:30:00Z', '2026-12-08');
+    AttendanceSeed::punch($w['employee'], $w['branch'], 'clock_out', '2026-12-08T13:30:00Z', '2026-12-08');
+
+    $log->during(static function () use ($w, $approved, $later): void {
+        World::approve($approved, $w);
+        World::approve($later, $w);
+        World::revoke($later, $w);
+        World::cancel($approved, $w);
+    });
+
+    return $log;
+}
+
+it('writes attendance_days only inside the refresh door and overtime_records only inside the reaction, and no other attendance table, from any leave operation; and no leave table from any attendance operation (AC-56, revised by T-045 AC-51)', function () {
     ['log' => $log] = leaveQlLoggedRun();
+    $door = leaveQlDoorRun();
 
     $written = [];
 
@@ -260,16 +293,23 @@ it('writes no attendance table from any leave operation, and no leave table from
     sort($tables);
 
     $readsAttendance = array_values(array_filter($log->entries, static fn (array $entry): bool => LeaveQueryLog::touchesAttendanceTable($entry['sql'])));
+    $doorTables = $door->writtenTables();
+    $dayWrites = array_values(array_filter($door->writes(), static fn (array $write): bool => $write['table'] === 'attendance_days'));
 
     fwrite(STDOUT, "\nleave scenario wrote: ".implode(', ', $tables).'; read an attendance table in '.count($readsAttendance)." statements\n");
+    fwrite(STDOUT, 'door run wrote: '.implode(', ', array_map(static fn (string $table, int $count): string => "{$table} x{$count}", array_keys($doorTables), $doorTables))."\n");
 
+    // The scenario on its own sends no attendance write; the door run, which counts dates, sends them all through the door.
     expect(LeaveQueryLog::attendanceWrites($log->entries))->toBe([])
-        // Liveness: the scenario did write the leave tables, and did read the shift and the day lock.
+        ->and($door->leaveViolations())->toBe([])
+        // Liveness: the scenario wrote the leave tables and read the shift and the day lock; the door run wrote the day table, every time inside the door.
         ->and($tables)->toContain('leave_requests')
         ->and($tables)->toContain('leave_ledger_entries')
         ->and($tables)->toContain('leave_balances')
         ->and($tables)->toContain('leave_request_days')
-        ->and(count($readsAttendance))->toBeGreaterThan(0);
+        ->and(count($readsAttendance))->toBeGreaterThan(0)
+        ->and(count($dayWrites))->toBeGreaterThan(0)
+        ->and(array_column($dayWrites, 'door'))->each->toBeTrue();
 
     // The other direction: run every attendance operation's success script under the same log; none writes a leave table.
     $attendance = LeaveQueryLog::attach();
@@ -291,11 +331,17 @@ it('writes no attendance table from any leave operation, and no leave table from
     expect(count($attendanceWrites))->toBeGreaterThan(20)
         ->and($leaveWrites)->toBe([]);
 
-    // Mutation: a leave operation writing `attendance_days`, and an attendance one writing a leave table, are each reported.
-    $before = count($log->entries);
-    $log->during(static fn () => LeaveSeed::connection()->table('attendance_days')->where('id', 'none')->update(['status' => 'absent']));
+    // Mutation: a leave operation writing `attendance_days` outside the door, and one writing `attendance_records`, are each reported;
+    // an attendance operation writing a leave table is reported too.
+    $outside = LeaveDoorLog::attach();
+    $outside->during(static fn () => LeaveSeed::connection()->table('attendance_days')->where('id', 'none')->update(['status' => 'absent']));
 
-    expect(LeaveQueryLog::attendanceWrites(array_slice($log->entries, $before)))->toHaveCount(1);
+    $punches = LeaveDoorLog::attach();
+    $punches->during(static fn () => LeaveSeed::connection()->table('attendance_records')->where('id', 'none')->update(['note' => 'x']));
+
+    expect($outside->leaveViolations())->toHaveCount(1)
+        ->and($punches->leaveViolations())->toHaveCount(1)
+        ->and(LeaveQueryLog::attendanceWrites([['connection' => 'tenant', 'sql' => 'update "attendance_days" set "status" = ?', 'caller' => '']]))->toHaveCount(1);
 
     $before = count($attendance->entries);
     $attendance->during(static fn () => LeaveSeed::connection()->table('leave_balances')->where('id', 'none')->update(['available' => '0.0000']));
@@ -331,7 +377,7 @@ it('changes no perm_version, identity or attendance row, writes no access_log ro
         ->and(LeaveQueryLog::masterWrites($log->entries))->toBe([]);
 
     // One table per assertion: a negated multi-needle contains passes as soon as any one needle is absent.
-    foreach (['employees', 'employee_profiles', 'access_log', 'departments', 'designations', 'attendance_days', 'shifts'] as $untouched) {
+    foreach (['employees', 'employee_profiles', 'access_log', 'departments', 'designations', 'shifts'] as $untouched) {
         expect($tables)->not->toContain($untouched);
     }
 

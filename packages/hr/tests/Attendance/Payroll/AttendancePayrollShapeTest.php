@@ -10,7 +10,8 @@ use Flexipos\Contracts\Hr\AttendanceDay;
 | (T-041 plan step 2, AC-67)
 |--------------------------------------------------------------------------
 |
-| Exactly sixteen fields, no more and no fewer. Adding one (a punch, a note, a
+| Exactly nineteen fields (T-045 AC-38 widened the sixteen of T-041 AC-67 by the
+| link and the two leave quantities), no more and no fewer. Adding one (a punch, a note, a
 | reason) or removing one turns this red, so a later additive field is a
 | deliberate edit of this file. The list is read two ways: from the class by
 | reflection, and from the source text, so a mutated copy of the source can
@@ -18,7 +19,7 @@ use Flexipos\Contracts\Hr\AttendanceDay;
 */
 
 /**
- * The sixteen of AC-67, in snake_case as the spec states them.
+ * The sixteen of T-041 AC-67 and the three of T-045 AC-38, in snake_case as the specs state them.
  *
  * @return list<string>
  */
@@ -27,7 +28,8 @@ function attPayrollDayFields(): array
     return [
         'employee_id', 'business_date', 'status', 'shift_id', 'first_in', 'last_out', 'worked_minutes',
         'break_minutes', 'late_minutes', 'early_leave_minutes', 'overtime_minutes', 'approved_overtime_minutes',
-        'overtime_rate_multiplier', 'needs_review', 'is_locked', 'final',
+        'overtime_rate_multiplier', 'needs_review', 'is_locked', 'final', 'leave_request_id', 'leave_paid_quantity',
+        'leave_unpaid_quantity',
     ];
 }
 
@@ -69,39 +71,39 @@ function attPayrollShapeDifference(array $parameters): array
     ];
 }
 
-it('has exactly the sixteen fields of AC-67 as constructor parameters, by reflection', function () {
+it('has exactly the nineteen fields of AC-67 and AC-38 as constructor parameters, by reflection', function () {
     $parameters = array_map(
         static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
         (new \ReflectionClass(AttendanceDay::class))->getConstructor()?->getParameters() ?? []
     );
 
-    expect($parameters)->toHaveCount(16)
+    expect($parameters)->toHaveCount(19)
         ->and(array_map(attPayrollSnake(...), $parameters))->toBe(attPayrollDayFields())
         ->and(attPayrollShapeDifference($parameters))->toBe(['extra' => [], 'missing' => []]);
 });
 
-it('has exactly the sixteen fields as public properties, so nothing is hidden outside the constructor', function () {
+it('has exactly the nineteen fields as public properties, so nothing is hidden outside the constructor', function () {
     $properties = array_map(
         static fn (\ReflectionProperty $property): string => $property->getName(),
         (new \ReflectionClass(AttendanceDay::class))->getProperties()
     );
 
-    expect($properties)->toHaveCount(16)
+    expect($properties)->toHaveCount(19)
         ->and(array_map(attPayrollSnake(...), $properties))->toBe(attPayrollDayFields());
 });
 
-it('reads the same sixteen from the source text', function () {
+it('reads the same nineteen from the source text', function () {
     $source = (string) file_get_contents((new \ReflectionClass(AttendanceDay::class))->getFileName());
 
-    expect(attPayrollSourceParameters($source))->toHaveCount(16)
+    expect(attPayrollSourceParameters($source))->toHaveCount(19)
         ->and(attPayrollShapeDifference(attPayrollSourceParameters($source)))->toBe(['extra' => [], 'missing' => []]);
 });
 
-it('mutation: a seventeenth parameter in a scratch copy of the source is reported', function () {
+it('mutation: a twentieth parameter in a scratch copy of the source is reported', function () {
     $source = (string) file_get_contents((new \ReflectionClass(AttendanceDay::class))->getFileName());
     $mutated = str_replace(
-        "        public bool \$final,\n    ) {",
-        "        public bool \$final,\n        public ?string \$punchNote,\n    ) {",
+        "        public string \$leaveUnpaidQuantity = self::NO_QUANTITY,\n    ) {",
+        "        public string \$leaveUnpaidQuantity = self::NO_QUANTITY,\n        public ?string \$punchNote,\n    ) {",
         $source
     );
 
@@ -124,7 +126,7 @@ it('mutation: a removed parameter in a scratch copy of the source is reported', 
 it('carries no punch, note, reason or personal field under any name', function () {
     $joined = implode(' ', attPayrollDayFields());
 
-    foreach (['punch', 'note', 'reason', 'name', 'email', 'phone', 'correction'] as $word) {
+    foreach (['punch', 'note', 'reason', 'name', 'email', 'phone', 'correction', 'leave_type', 'leave_code', 'half_day_period'] as $word) {
         expect($joined)->not->toContain($word);
     }
 });

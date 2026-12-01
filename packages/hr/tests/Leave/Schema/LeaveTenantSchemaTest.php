@@ -243,8 +243,8 @@ it('builds none of the deferred columns, and no tenant_id anywhere (AC-2 source 
     // Control: the check bites on a name that is present.
     expect(array_values(array_intersect(['entitlement_marker'], $all)))->toBe(['entitlement_marker']);
 
-    // `leave_request_id` is the day table's own key column and is absent from every attendance table.
-    foreach (['shifts', 'shift_assignments', 'attendance_records', 'attendance_record_voids', 'attendance_corrections', 'attendance_days', 'overtime_records'] as $table) {
+    // `leave_request_id` is absent from every attendance table but the day table, which T-045 gave the link.
+    foreach (['shifts', 'shift_assignments', 'attendance_records', 'attendance_record_voids', 'attendance_corrections', 'overtime_records'] as $table) {
         expect(array_values(array_intersect(['leave_request_id'], leaveSchemaColumns($table))))->toBe([]);
     }
 
@@ -272,7 +272,8 @@ it('leaves the tables that existed with their own columns (AC-1)', function () {
         'updated_at', 'updated_by', 'user_id',
     ])->and(leaveSchemaColumns('attendance_days'))->toBe([
         'break_minutes', 'business_date', 'early_leave_minutes', 'employee_id', 'first_in', 'id', 'is_locked',
-        'last_out', 'late_minutes', 'locked_at', 'locked_ref', 'needs_review', 'overtime_minutes',
+        'last_out', 'late_minutes', 'leave_paid_quantity', 'leave_request_id', 'leave_unpaid_quantity', 'locked_at',
+        'locked_ref', 'needs_review', 'overtime_minutes',
         'recalculated_at', 'review_reason', 'shift_id', 'status', 'worked_minutes',
     ])->and(leaveSchemaColumns('branches'))->not->toContain('leave_type_id')
         ->and(leaveSchemaColumns('employee_profiles'))->not->toContain('leave_type_id')
@@ -548,7 +549,7 @@ it('leaves the rows and columns of the tables that existed untouched across the 
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $before = array_values(array_filter(
         (array) glob($directory.'/*.php'),
-        static fn (string $file): bool => ! str_contains($file, '2026_11_30_0044')
+        static fn (string $file): bool => ! str_contains($file, '2026_11_30_0044') && ! str_contains($file, '2026_11_30_0045')
     ));
 
     // The prior tree, in a scratch directory, so the five leave files really are the only difference.
@@ -595,8 +596,16 @@ it('leaves the rows and columns of the tables that existed untouched across the 
             '--database' => leaveSchemaConnection(), '--path' => $directory, '--realpath' => true, '--force' => true,
         ]))->toBe(0);
 
+        // T-045 gave the day table three columns, in the files the prior tree leaves out: they are the one
+        // difference there, and the rows (none) are unchanged.
+        $dayColumns = ['leave_paid_quantity', 'leave_request_id', 'leave_unpaid_quantity'];
+
         foreach ($tables as $table) {
-            expect([$table => leaveSchemaColumns($table)])->toBe([$table => $columnsBefore[$table]])
+            $after = $table === 'attendance_days'
+                ? array_values(array_diff(leaveSchemaColumns($table), $dayColumns))
+                : leaveSchemaColumns($table);
+
+            expect([$table => $after])->toBe([$table => $columnsBefore[$table]])
                 ->and([$table => $hash($table)])->toBe([$table => $hashBefore[$table]]);
         }
 

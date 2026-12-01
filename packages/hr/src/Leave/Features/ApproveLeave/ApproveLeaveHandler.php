@@ -18,6 +18,7 @@ use Flexipos\Hr\Leave\Balances\LeaveLedger;
 use Flexipos\Hr\Leave\Registry\LeaveAuditActions;
 use Flexipos\Hr\Leave\Registry\LeavePermissions;
 use Flexipos\Hr\Leave\Rows\LedgerRows;
+use Flexipos\Hr\Leave\Rows\RequestDayRows;
 use Flexipos\Hr\Leave\Rows\RequestRows;
 use Flexipos\Hr\Leave\Rows\TypeRows;
 use Flexipos\Hr\Leave\Rules\Overlap;
@@ -52,6 +53,11 @@ use LogicException;
  * `available` does not move, and **the balance is not re-checked** (D-20). The type
  * is read whatever its state, so a request made under a type since deactivated can
  * still be approved.
+ *
+ * **The days** (T-045 AC-25, AC-30): after the request's status update and before
+ * the audit row, the request's counted dates are refreshed through the one
+ * attendance door, in the same transaction, so the days show the leave at once and
+ * a failure of any step rolls the decision back whole.
  */
 final class ApproveLeaveHandler
 {
@@ -72,6 +78,7 @@ final class ApproveLeaveHandler
         private readonly RequestRows $requests,
         private readonly LedgerRows $entries,
         private readonly TypeRows $types,
+        private readonly RequestDayRows $dayRows,
         private readonly AttendanceForLeave $attendance,
         private readonly LeaveLedger $ledger,
         private readonly RunnerClock $clock,
@@ -161,6 +168,8 @@ final class ApproveLeaveHandler
                 'updated_at' => $now,
             ]);
 
+            $this->refreshDays($row, $actorId, $nowMs);
+
             $after = $this->requests->byIdForUpdate($id);
 
             $this->audit->record(
@@ -173,6 +182,33 @@ final class ApproveLeaveHandler
                 $after === null ? null : $this->requests->auditShape($after),
             );
         }, LeaveLimits::TRANSACTION_ATTEMPTS);
+    }
+
+    /**
+     * Refresh the day rows of the request's counted dates (T-045 plan Ruling 6, AC-25 to AC-30, D-9, D-20, D-32).
+     *
+     * Called once, inside the decision's transaction, **after the request's status has changed and before the audit row**:
+     * the leave read the refresh makes sees the request as it now is, and a failure of the audit row is a failure after the
+     * day rows were written, so all of it rolls back together. It takes the dates from the request's own counted days (a
+     * plain read after the employee's lock), and goes through the one door, which locks nothing of its own and has no
+     * permission check: this decision authorized. A locked date cannot be reached (`day_locked` was judged over the whole
+     * range under the same employee lock), so one that is reported is a defect, not a refusal.
+     *
+     * @throws LogicException a counted date is locked, or the day cannot be computed (fail closed, no fallback zone)
+     */
+    private function refreshDays(object $row, string $actorId, int $nowMs): void
+    {
+        $dates = array_column($this->dayRows->ofRequestUnlocked((string) $row->id), 'date');
+
+        if ($dates === []) {
+            return;
+        }
+
+        $refresh = $this->attendance->refreshDays((string) $row->employee_id, $dates, $nowMs, $actorId);
+
+        if ($refresh->locked !== []) {
+            throw new LogicException('A leave decision reached a day that payroll has locked.');
+        }
     }
 
     /**

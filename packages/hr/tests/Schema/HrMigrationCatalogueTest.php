@@ -66,9 +66,10 @@ it('keeps the HR rows on top, with versions increasing by one from one (AC-5)', 
 
     // T-041 step 1: its seven attendance tables sit on top of the four HR rows now,
     // and its review added an index file after them. T-044 step 1 puts its five
-    // leave tables on top of those.
+    // leave tables on top of those. T-045 step 1 adds its expand file and its
+    // one contract file on top of the leave tables.
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_30_004405_create_leave_balances_table');
+        ->and(end($rows)['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key');
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-5)', function () {

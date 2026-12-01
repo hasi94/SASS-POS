@@ -122,9 +122,11 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // file, an index on attendance_records (87 becomes 88).
     // T-044 step 1 republished it with its five leave tables on top (88
     // becomes 93), all expand.
+    // T-045 step 1 republished it with an expand file (94) and, on top, its one
+    // contract file (95): the attendance day's leave request key.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(93)
-        ->and($top['migration'])->toBe('2026_11_30_004405_create_leave_balances_table')
-        ->and($top['phase'])->toBe('expand');
+    expect($top['version'])->toBe(95)
+        ->and($top['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key')
+        ->and($top['phase'])->toBe('contract');
 });

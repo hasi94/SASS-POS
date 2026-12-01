@@ -29,13 +29,14 @@ it('has no days to return', function () {
     expect((new NoPayrollAttendance)->days(ATT_NO_PAYROLL_ID, '2026-03-01', '2026-03-31'))->toBe([]);
 });
 
-it('totals nothing, and still names all four statuses', function () {
+it('totals nothing, and still names all five statuses and both leave sums', function () {
     $totals = (new NoPayrollAttendance)->totals(ATT_NO_PAYROLL_ID, '2026-03-01', '2026-03-31');
 
     expect($totals)->toBeInstanceOf(AttendanceTotals::class)
-        ->and($totals->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0])
+        ->and($totals->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0])
         ->and([$totals->workedMinutes, $totals->breakMinutes, $totals->lateMinutes, $totals->earlyLeaveMinutes, $totals->unsettledDays])
         ->toBe([0, 0, 0, 0, 0])
+        ->and([$totals->leavePaidQuantity, $totals->leaveUnpaidQuantity])->toBe(['0.0000', '0.0000'])
         ->and($totals->approvedOvertimeMinutesByMultiplier)->toBe([]);
 });
 
@@ -78,5 +79,5 @@ it('answers exactly the five questions of the contract and no others', function 
     expect($own)->toBe($methods);
 
     // A day built by hand is not what this default ever returns.
-    expect(AttendanceDay::STATUSES)->toBe(['present', 'late', 'half_day', 'absent']);
+    expect(AttendanceDay::STATUSES)->toBe(['present', 'late', 'half_day', 'absent', 'on_leave']);
 });

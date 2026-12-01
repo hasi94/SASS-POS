@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Hr\Attendance\Days;
 
+use Flexipos\Hr\Attendance\Rules\LeaveQuantity;
 use Flexipos\Hr\Attendance\Rules\WallClock;
 use Flexipos\Hr\Attendance\Settings\AttendancePolicyReader;
 
@@ -80,6 +81,9 @@ final class DayReadSession
             'locked_ref' => $day->locked_ref === null ? null : (string) $day->locked_ref,
             'recalculated_at' => (string) $day->recalculated_at,
             'final' => $this->isFinal($day),
+            'leave_request_id' => $day->leave_request_id === null ? null : (string) $day->leave_request_id,
+            'leave_paid_quantity' => LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($day->leave_paid_quantity)),
+            'leave_unpaid_quantity' => LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($day->leave_unpaid_quantity)),
         ];
     }
 
