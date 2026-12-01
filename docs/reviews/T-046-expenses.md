@@ -15,7 +15,7 @@ Done well (reviewer): amounts as exact decimal strings throughout, the pay reque
 
 ## QA - docs/qa/T-046-expenses.md
 
-See the QA report (round 1 runs after the review fixes).
+QA round 1: PASS, 0 defects, 8 notes; the whole gate ran on the final tree with only the 10 failures expected without a `.env`.
 
 ## NOT VERIFIED
 
