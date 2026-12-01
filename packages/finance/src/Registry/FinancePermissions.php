@@ -57,6 +57,22 @@ final class FinancePermissions
 
     public const CASH_ADJUST = 'finance.cash.adjust';
 
+    // Expenses (T-046 AC-59): none branch-scoped, none seeded into a role, none implying another.
+
+    public const EXPENSES_VIEW = 'finance.expenses.view';
+
+    public const EXPENSES_CATEGORIES = 'finance.expenses.categories';
+
+    public const EXPENSES_RECORD = 'finance.expenses.record';
+
+    public const EXPENSES_APPROVE = 'finance.expenses.approve';
+
+    public const EXPENSES_CANCEL = 'finance.expenses.cancel';
+
+    public const EXPENSES_PAY = 'finance.expenses.pay';
+
+    public const EXPENSES_REVERSE = 'finance.expenses.reverse';
+
     /** The module name every declaration here carries. */
     public const MODULE = 'finance';
 
@@ -82,6 +98,13 @@ final class FinancePermissions
         self::CASH_REVERSE,
         self::CASH_TRANSACT,
         self::CASH_ADJUST,
+        self::EXPENSES_VIEW,
+        self::EXPENSES_CATEGORIES,
+        self::EXPENSES_RECORD,
+        self::EXPENSES_APPROVE,
+        self::EXPENSES_CANCEL,
+        self::EXPENSES_PAY,
+        self::EXPENSES_REVERSE,
     ];
 
     /**
@@ -106,6 +129,13 @@ final class FinancePermissions
             new PermissionDeclaration(self::CASH_REVERSE, self::MODULE, 'cash', 'Reverse a posted transfer.', false),
             new PermissionDeclaration(self::CASH_TRANSACT, self::MODULE, 'cash', 'Post a deposit, withdrawal, bank charge, interest, cash in or cash out against a financial account.', false),
             new PermissionDeclaration(self::CASH_ADJUST, self::MODULE, 'cash', 'Post an adjustment against a financial account (also needs finance.cash.transact).', false),
+            new PermissionDeclaration(self::EXPENSES_VIEW, self::MODULE, 'expenses', 'List and read expense categories and expenses.', false),
+            new PermissionDeclaration(self::EXPENSES_CATEGORIES, self::MODULE, 'expenses', 'Create, update, deactivate, reactivate and delete expense categories.', false),
+            new PermissionDeclaration(self::EXPENSES_RECORD, self::MODULE, 'expenses', 'Record an expense.', false),
+            new PermissionDeclaration(self::EXPENSES_APPROVE, self::MODULE, 'expenses', 'Approve or reject an expense recorded by someone else.', false),
+            new PermissionDeclaration(self::EXPENSES_CANCEL, self::MODULE, 'expenses', 'Cancel an expense that has not been paid.', false),
+            new PermissionDeclaration(self::EXPENSES_PAY, self::MODULE, 'expenses', 'Pay an approved expense from a financial account.', false),
+            new PermissionDeclaration(self::EXPENSES_REVERSE, self::MODULE, 'expenses', 'Reverse the payment of an expense.', false),
         ];
     }
 

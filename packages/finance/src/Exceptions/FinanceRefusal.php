@@ -209,4 +209,39 @@ enum FinanceRefusal: string
 
     /** The movement has been reconciled, so it cannot be reversed (T-043 AC-46). */
     case TransactionReconciled = 'transaction_reconciled';
+
+    // Expenses (T-046 AC-68).
+
+    /** An expense id is absent, null or not a 26-character ULID (T-046 AC-12). */
+    case InvalidExpenseId = 'invalid_expense_id';
+
+    /** No expense has the id asked for (T-046 AC-12). */
+    case ExpenseNotFound = 'expense_not_found';
+
+    /** An expense payment id is absent, null or not a 26-character ULID (T-046 AC-32, AC-48). */
+    case InvalidExpensePaymentId = 'invalid_expense_payment_id';
+
+    /** No expense payment has the id asked for (T-046 AC-50). */
+    case ExpensePaymentNotFound = 'expense_payment_not_found';
+
+    /** The expense's status does not allow the operation; `context` is `{status, allowed}` (T-046 AC-25, AC-27, AC-34). */
+    case InvalidExpenseStatus = 'invalid_expense_status';
+
+    /** The actor of an approval or a rejection is the employee who recorded the expense (T-046 AC-24). */
+    case SelfApprovalNotAllowed = 'self_approval_not_allowed';
+
+    /** No expense category has the id asked for (T-046 AC-6, AC-13). */
+    case ExpenseCategoryNotFound = 'expense_category_not_found';
+
+    /** The expense category is soft-deleted (T-046 AC-6, AC-13). */
+    case ExpenseCategoryNotLive = 'expense_category_not_live';
+
+    /** The expense category is deactivated and takes no new expense (T-046 AC-13). */
+    case ExpenseCategoryInactive = 'expense_category_inactive';
+
+    /** The ledger account is not an expense account of the operating or other subtype with no control type (T-046 AC-4). */
+    case ExpenseAccountMismatch = 'expense_account_mismatch';
+
+    /** An expense of any status names the category, so it cannot be deleted or its account changed (T-046 AC-6, AC-8). */
+    case CategoryHasExpenses = 'category_has_expenses';
 }

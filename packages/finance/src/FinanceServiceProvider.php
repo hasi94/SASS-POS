@@ -19,6 +19,7 @@ use Flexipos\Contracts\Finance\PostingService;
 use Flexipos\Finance\Accounts\DatabaseChartOfAccounts;
 use Flexipos\Finance\Cash\DatabaseFinancialAccounts;
 use Flexipos\Finance\Cash\FinancialAccountReferrers;
+use Flexipos\Finance\Expenses\ExpenseCategoryReferrers;
 use Flexipos\Finance\Journal\DatabasePostingService;
 use Flexipos\Finance\Journal\Ports\JournalAccountUsage;
 use Flexipos\Finance\Journal\Ports\JournalFiscalYearUsage;
@@ -65,13 +66,14 @@ final class FinanceServiceProvider extends ServiceProvider implements DeclaresAc
 
     /**
      * The referrers this package provides to its own chart of accounts (T-042
-     * AC-30): a financial account names the ledger account it maps.
+     * AC-30, T-046 AC-9): a financial account names the ledger account it maps,
+     * and so does an expense category.
      *
      * @return list<class-string<AccountReferrers>>
      */
     public function accountReferrers(): array
     {
-        return [FinancialAccountReferrers::class];
+        return [FinancialAccountReferrers::class, ExpenseCategoryReferrers::class];
     }
 
     /**

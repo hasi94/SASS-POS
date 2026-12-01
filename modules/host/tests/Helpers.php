@@ -607,6 +607,11 @@ function tenantTreeTables(): array
         // section 6.10).
         'financial_accounts',
         'bank_transactions',
+        // T-046 step A1: the three expense tables (docs/database.md section
+        // 6.11).
+        'expense_categories',
+        'expenses',
+        'expense_payments',
     ]);
 
     sort($tables);

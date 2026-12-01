@@ -158,7 +158,11 @@ function closeOutNewTables(): array
     // exercise never registers a financial account or posts a transfer.
     $t042 = ['financial_accounts', 'bank_transactions'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042));
+    // T-046's three expense tables are excluded the same way: this sweep's
+    // exercise never records an expense.
+    $t046 = ['expense_categories', 'expenses', 'expense_payments'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t046));
 }
 
 /**

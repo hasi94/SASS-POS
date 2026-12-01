@@ -11,6 +11,7 @@ use Flexipos\Contracts\Finance\DeclaresAccountReferrers;
 use Flexipos\Finance\Accounts\ReferrerCensus;
 use Flexipos\Finance\Cash\FinancialAccountReferrers;
 use Flexipos\Finance\Exceptions\FinanceRefusal;
+use Flexipos\Finance\Expenses\ExpenseCategoryReferrers;
 use Flexipos\Finance\Features\DeactivateAccount\DeactivateAccount;
 use Flexipos\Finance\Features\DeactivateAccount\DeactivateAccountHandler;
 use Flexipos\Finance\Features\DeleteAccount\DeleteAccount;
@@ -97,7 +98,7 @@ it('declares the referrer through the provider, in the DeclaresAccountReferrers 
     $provider = app()->getProvider(FinanceServiceProvider::class);
 
     expect($provider)->toBeInstanceOf(DeclaresAccountReferrers::class)
-        ->and($provider instanceof DeclaresAccountReferrers ? $provider->accountReferrers() : [])->toBe([FinancialAccountReferrers::class])
+        ->and($provider instanceof DeclaresAccountReferrers ? $provider->accountReferrers() : [])->toBe([FinancialAccountReferrers::class, ExpenseCategoryReferrers::class])
         ->and(app(FinancialAccountReferrers::class))->toBeInstanceOf(AccountReferrers::class)
         ->and(array_keys(app(ReferrerCensus::class)->kinds(FinanceSeed::account('1010'), false)))->toBe([]);
 });

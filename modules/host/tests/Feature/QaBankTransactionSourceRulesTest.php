@@ -49,6 +49,9 @@ const QA_BTX_TABLE = 'bank_transactions';
 /** The migration that creates it (T-042); the only file outside Finance that may name it. */
 const QA_BTX_MIGRATION = 'modules/host/database/migrations-tenant/2026_11_17_004202_create_bank_transactions_table.php';
 
+/** T-046: the payments migration's foreign key names the table; the one other file allowed to (D-38). */
+const QA_BTX_EXPENSE_PAYMENTS_MIGRATION = 'modules/host/database/migrations-tenant/2026_11_30_004603_create_expense_payments_table.php';
+
 /** The four slice directories this task adds, under `packages/finance/src/Features/`. */
 const QA_BTX_SLICES = ['PostBankTransaction', 'ReverseBankTransaction', 'GetBankTransaction', 'ListBankTransactions'];
 
@@ -517,10 +520,12 @@ it('(b) control: each planted token is reported, a message that says float and a
 
 // ------------------------------------------------------------------ (c) no other package names the table
 
-it('(c): outside packages/finance/src and the T-042 migration, no production file names bank_transactions', function () {
+it('(c): outside packages/finance/src, the T-042 migration and the T-046 payments migration, no production file names bank_transactions', function () {
     $outside = array_filter(
         qaBtxScannedFiles(),
-        static fn (string $code, string $path): bool => ! str_starts_with($path, 'packages/finance/src/') && $path !== QA_BTX_MIGRATION,
+        static fn (string $code, string $path): bool => ! str_starts_with($path, 'packages/finance/src/')
+            && $path !== QA_BTX_MIGRATION
+            && $path !== QA_BTX_EXPENSE_PAYMENTS_MIGRATION,
         ARRAY_FILTER_USE_BOTH,
     );
 
@@ -529,6 +534,7 @@ it('(c): outside packages/finance/src and the T-042 migration, no production fil
 
     expect(count($outside))->toBeGreaterThan(400)
         ->and($inside)->toContain(QA_BTX_MIGRATION)
+        ->and($inside)->toContain(QA_BTX_EXPENSE_PAYMENTS_MIGRATION)
         ->and($inside)->toContain('packages/finance/src/Cash/BankTransactionWriter.php')
         ->and($inside)->toContain('packages/finance/src/Cash/BankTransactionRows.php')
         ->and(qaBtxTableNamers($outside, [QA_BTX_TABLE]))->toBe([]);
