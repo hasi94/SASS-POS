@@ -28,3 +28,8 @@ export * from './lib/auth/permission.service';
 export * from './lib/auth/permission.guard';
 export { MOCK_CATALOG_SENTINEL, resetMockCatalog } from './lib/mock/catalog/mock-catalog.store';
 export { mockCatalogInterceptor } from './lib/mock/catalog/mock-catalog.interceptor';
+
+// T-037 sales and till
+export * from './lib/sales/index';
+export * from './lib/sales-mock/index';
+export * from './lib/ids/ulid';
