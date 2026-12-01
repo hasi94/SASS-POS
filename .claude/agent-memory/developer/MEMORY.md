@@ -13,6 +13,7 @@
 - [Defer in a comment, or file a row](feedback_defer_in_a_comment_or_file_a_row.md) — which residuals earn a row, declared-beats-silent deviation, and when "gate: green" hits another role's files.
 - [Gate timing spread](project_gate_timing_spread.md) — no gap under ~35 s is evidence; list php processes; use an unchanged test as a contamination yardstick.
 - [Correct a claim in every copy](feedback_correct_a_claim_in_every_copy.md) — one false sentence, four files; sweep whitespace-collapsed, cite symbols not lines.
+- [print-agent .NET gotchas](project_print_agent_dotnet_gotchas.md) — big socket writes never block on Windows, SQLite CommandTimeout 0 = forever, stale --no-build after a failed build.
 - [A mutation must move the observable](feedback_mutation_must_move_the_observable.md) — a floor absorbed my mutation and the green run nearly read as a hole in the test.
 - [A red-first stub must be inert](feedback_red_first_stub_must_be_inert.md) — the permissive stub that destroyed 16 of the owner's databases, and the red phase that cannot act.
 - [The shared MariaDB is production](project_shared_mariadb_engine_is_production.md) — other projects' unbacked-up data on 127.0.0.1:3306; ENGINE_HOLD is on.
