@@ -181,6 +181,23 @@ it('refuses a caller without finance.expenses.view not_permitted before the id i
     }
 });
 
+it('reads the expense once: one select on the expenses table for an expense that exists, and the not-found refusal reads it once too (AC-54)', function () {
+    ['w' => $w, 'category' => $category] = gexWorld();
+    $id = ExpenseSeed::expense($category, $w['branch'], $w['recorder'], ['status' => ExpenseStatus::Submitted->value]);
+
+    [$statements, $thrown] = cashStatements(fn () => gexGet($w['viewer'], $id));
+    $reads = cashStatementsOn($statements, 'expenses');
+
+    expect($thrown)->toBeNull()
+        ->and($reads)->toHaveCount(1)
+        ->and(stripos($reads[0], 'select'))->toBe(0);
+
+    [$statements, $thrown] = cashStatements(fn () => gexGet($w['viewer'], '01HZ0000000000000000000ZZ9'));
+
+    expect($thrown instanceof FinanceRefused ? $thrown->reason : null)->toBe(FinanceRefusal::ExpenseNotFound)
+        ->and(cashStatementsOn($statements, 'expenses'))->toHaveCount(1);
+});
+
 it('takes no lock, opens no transaction and writes no audit row (AC-56)', function () {
     ['w' => $w, 'category' => $category] = gexWorld();
     $id = ExpenseSeed::expense($category, $w['branch'], $w['recorder'], ['status' => ExpenseStatus::Submitted->value]);

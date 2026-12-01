@@ -23,9 +23,10 @@ use RuntimeException;
  * plan 9a item 7), so it adds no plain read before the first one the lock order
  * allows.
  *
- * A read that finds no expense is a {@see RuntimeException}: every caller has
- * already found the row it names, and expenses are never deleted, so a miss here
- * is corrupt data.
+ * `viewUnlocked` finding no expense is a {@see RuntimeException}: every caller
+ * has already found the row it names, and expenses are never deleted, so a miss
+ * there is corrupt data. The get has found nothing yet, so it asks
+ * `viewOrNullUnlocked`, which answers null for an unknown id.
  */
 final class ExpenseReads
 {
@@ -44,8 +45,24 @@ final class ExpenseReads
      */
     public function viewUnlocked(string $expenseId, bool $replayed): ExpenseView
     {
-        $expense = $this->expenses->withCodeUnlocked($expenseId)
+        return $this->viewOrNullUnlocked($expenseId, $replayed)
             ?? throw new RuntimeException('Expense ['.$expenseId.'] does not exist, and no expense is ever deleted.');
+    }
+
+    /**
+     * The expense as a view, or null when no expense has the id: the one read of the
+     * expense row, for the get, which has not yet found the row it names and so
+     * answers `expense_not_found` from this same read instead of reading twice.
+     *
+     * @throws RuntimeException when the payment's movement or entry is corrupt
+     */
+    public function viewOrNullUnlocked(string $expenseId, bool $replayed): ?ExpenseView
+    {
+        $expense = $this->expenses->withCodeUnlocked($expenseId);
+
+        if ($expense === null) {
+            return null;
+        }
 
         $payment = $this->payments->ofExpenseUnlocked($expenseId);
 

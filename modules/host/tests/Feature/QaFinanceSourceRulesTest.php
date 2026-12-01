@@ -134,7 +134,7 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     'Features/ListBankTransactions/ListBankTransactionsHandler.php' => ['byIdUnlocked', 'movementsPageUnlocked'],
     // T-046 step C3 (plan section 8 row 16): the one read of an expense for a view, with no lock and no transaction. It is
     // called by the get, by every replay answer and after every write, after the last lock (Ruling 14).
-    'Expenses/ExpenseReads.php' => ['withCodeUnlocked', 'ofExpenseUnlocked', 'byIdUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked'],
+    'Expenses/ExpenseReads.php' => ['viewOrNullUnlocked', 'withCodeUnlocked', 'ofExpenseUnlocked', 'byIdUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked'],
     // T-046 step D1 (plan section 8 row 16): the code look-up is plain by design (a locking read of a code that may not exist
     // takes a gap lock and two first writers deadlock; the unique key is the backstop), and it is re-read to name the holder
     // after the key fired.
@@ -162,7 +162,8 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     'Features/RejectExpense/RejectExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
     'Features/CancelExpense/CancelExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
     // T-046 step E4 (plan section 8 row 16): the expense's two reads answer from plain reads, with no lock and no transaction (AC-56).
-    'Features/GetExpense/GetExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
+    // The get reads the expense once, through the view read that answers null for an unknown id.
+    'Features/GetExpense/GetExpenseHandler.php' => ['viewOrNullUnlocked'],
     'Features/ListExpenses/ListExpensesHandler.php' => ['pageUnlocked'],
     // T-046 step G1 (plan section 8 row 16): the payment look-up and the two peeks (the financial account's ledger account and
     // the expense with its category) are plain by design and made before the transaction opens; the second look at the payment

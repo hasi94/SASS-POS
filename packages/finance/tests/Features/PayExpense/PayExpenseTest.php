@@ -127,6 +127,10 @@ function pexWorld(array $options = []): array
         'bank' => CashSeed::financialAccount($w['bank'], ['code' => 'BANK', 'type' => 'bank']),
         'till' => CashSeed::financialAccount($w['cash'], ['code' => 'TILL', 'branch_id' => $w['branch']]),
         'petty' => CashSeed::financialAccount($w['till'], ['code' => 'PETTY', 'type' => 'petty_cash']),
+        // The ledger account each of the three financial accounts maps, named for the account that maps it.
+        'bankLedger' => $w['bank'],
+        'tillLedger' => $w['cash'],
+        'pettyLedger' => $w['till'],
         'actor' => $w['payer'],
         'periodAdjuster' => strtoupper(FinanceSeed::actor('pex-period', FinancePermissions::EXPENSES_PAY, FinancePermissions::PERIODS_POST_ADJUSTMENT)),
     ];
@@ -212,7 +216,7 @@ it('pays from a bank account, a till and a petty cash box, writing the entry, it
     $x = pexWorld();
     $w = $x['w'];
     $account = $x[$source];
-    $ledger = $w[$ledgerKey];
+    $ledger = $x[$ledgerKey];
     $branch = $branchKey === null ? null : $w[$branchKey];
     $before = pexBalance($account);
 
@@ -264,9 +268,9 @@ it('pays from a bank account, a till and a petty cash box, writing the entry, it
     ])->and([$view->status, $view->amount, $view->expensePaymentId, $view->financialAccountId, $view->paymentDate, $view->paymentReference, $view->paymentStatus, $view->bankTransactionId, $view->journalEntryId, $view->journalEntryNumber, $view->paidBy, $view->replayed])
         ->toBe(['paid', '25.0000', PEX_PAYMENT, $account, '2026-03-15', 'BILL-77', 'paid', $movement['id'], $entry['id'], 'JE-000001', $x['actor'], false]);
 })->with([
-    'a bank account, company-wide' => ['bank', 'bank', null],
-    'a till, in a branch' => ['till', 'cash', 'branch'],
-    'a petty cash box' => ['petty', 'till', null],
+    'a bank account, company-wide' => ['bank', 'bankLedger', null],
+    'a till, in a branch' => ['till', 'tillLedger', 'branch'],
+    'a petty cash box' => ['petty', 'pettyLedger', null],
 ]);
 
 it('writes exactly two audit rows, the journal\'s and the expense\'s, the second with the exact after and no description (AC-62)', function () {

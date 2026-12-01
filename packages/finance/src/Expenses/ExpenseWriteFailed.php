@@ -17,10 +17,11 @@ use PDOException;
  * sibling because that one is final and pinned by type in its tests).
  *
  * The framework's message carries the whole statement with its bindings
- * substituted, and these writers bind names, descriptions, references and
- * reasons, free text that a person may use for anything and that is deliberately
- * not audited. So that message must not reach the exception handler and the
- * log. This one carries the table, the operation, the SQLSTATE and the driver
+ * substituted, and these writers bind free text that a person may use for
+ * anything: the category name (which the create and update handlers do audit,
+ * AC-62) and the descriptions, references and reasons the expense and payment
+ * writers bind. So that message must not reach the exception handler and the log;
+ * the failure carries none of that text. This one carries the table, the operation, the SQLSTATE and the driver
  * code and nothing else: no SQL, no bindings, no driver text, and **no previous
  * exception**, because the previous one holds the same message.
  *

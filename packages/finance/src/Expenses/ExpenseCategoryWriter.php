@@ -25,8 +25,9 @@ use LogicException;
  * row was not in the state the caller read it in).
  *
  * **Every statement wraps a failure** ({@see ExpenseWriteFailed}): they bind the
- * name, free text that is deliberately not audited, and the framework's own error
- * would carry it.
+ * name, free text that a person may use for anything (the create and update
+ * handlers do audit it, AC-62), and the framework's own error would carry it
+ * into the exception handler and the log.
  *
  * Not final, on purpose: a test replaces an operation to fail it, or to lose the
  * compare-and-set, because the stand-in has no second connection to race with.
