@@ -240,10 +240,11 @@ it('creates exactly the seven attendance tables with exactly the documented colu
 
     expect(attSchemaColumns('attendance_days'))->toBe([
         'break_minutes', 'business_date', 'early_leave_minutes', 'employee_id', 'first_in', 'id', 'is_locked',
-        'last_out', 'late_minutes', 'locked_at', 'locked_ref', 'needs_review', 'overtime_minutes',
+        'last_out', 'late_minutes', 'leave_paid_quantity', 'leave_request_id', 'leave_unpaid_quantity', 'locked_at',
+        'locked_ref', 'needs_review', 'overtime_minutes',
         'recalculated_at', 'review_reason', 'shift_id', 'status', 'worked_minutes',
     ])->and(attSchemaNullable('attendance_days'))->toBe([
-        'first_in', 'last_out', 'locked_at', 'locked_ref', 'review_reason', 'shift_id',
+        'first_in', 'last_out', 'leave_request_id', 'locked_at', 'locked_ref', 'review_reason', 'shift_id',
     ]);
 
     expect(attSchemaColumns('overtime_records'))->toBe([
@@ -274,7 +275,7 @@ it('builds none of the deferred columns, and no tenant_id anywhere (AC-2 source 
     attSchemaApplyTenantTree();
 
     $absent = [
-        'geo', 'photo_path', 'device_ref', 'leave_request_id', 'holiday_id', 'workflow_instance_id', 'payslip_id',
+        'geo', 'photo_path', 'device_ref', 'holiday_id', 'workflow_instance_id', 'payslip_id',
         'tenant_id',
     ];
     $all = [];
@@ -316,7 +317,7 @@ it('leaves employees, employee_profiles, branches, terminals and settings with t
         ->and(attSchemaColumns('settings'))->not->toContain('shift_id');
 });
 
-it('holds exactly the twenty-two documented foreign keys, all RESTRICT (AC-4)', function () {
+it('holds exactly the twenty-three documented foreign keys, all RESTRICT (AC-4)', function () {
     attSchemaApplyTenantTree();
 
     $keys = [];
@@ -330,12 +331,14 @@ it('holds exactly the twenty-two documented foreign keys, all RESTRICT (AC-4)', 
 
     sort($keys);
 
-    expect($keys)->toHaveCount(22)->toBe([
+    // T-045 step 1 added the twenty-third: the day's leave request key (contract file, version 119 on main, 95 on its own branch).
+    expect($keys)->toHaveCount(23)->toBe([
         'attendance_corrections.branch_id -> branches.id [NO ACTION]',
         'attendance_corrections.decided_by -> employees.id [NO ACTION]',
         'attendance_corrections.employee_id -> employees.id [NO ACTION]',
         'attendance_corrections.requested_by -> employees.id [NO ACTION]',
         'attendance_days.employee_id -> employees.id [NO ACTION]',
+        'attendance_days.leave_request_id -> leave_requests.id [NO ACTION]',
         'attendance_days.shift_id -> shifts.id [NO ACTION]',
         'attendance_record_voids.correction_id -> attendance_corrections.id [NO ACTION]',
         'attendance_record_voids.record_id -> attendance_records.id [NO ACTION]',
@@ -565,7 +568,7 @@ it('indexes the documented lookup columns (AC-1)', function () {
         ])
         ->and($indexes('attendance_corrections'))->toBe(['employee_id,business_date', 'id unique', 'status'])
         ->and($indexes('attendance_days'))->toBe([
-            'business_date,status', 'employee_id,business_date unique', 'id unique', 'locked_ref',
+            'business_date,status', 'employee_id,business_date unique', 'id unique', 'leave_request_id', 'locked_ref',
         ])
         ->and($indexes('overtime_records'))->toBe(['employee_id,business_date,type unique', 'id unique']);
 });
@@ -584,7 +587,7 @@ it('leaves the rows and columns of the tables that existed untouched across the 
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $before = array_values(array_filter(
         (array) glob($directory.'/*.php'),
-        static fn (string $file): bool => ! str_contains($file, '2026_11_29_0041')
+        static fn (string $file): bool => ! str_contains($file, '2026_11_29_0041') && ! str_contains($file, '2026_11_30_0045')
     ));
 
     // The prior tree, in a scratch directory, so the seven attendance files really are the only difference.

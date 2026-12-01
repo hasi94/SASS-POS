@@ -77,6 +77,7 @@ it('lists the stored days by date then employee, each with every field and the t
         'worked_minutes' => 480, 'break_minutes' => 30, 'late_minutes' => 3, 'early_leave_minutes' => 4, 'overtime_minutes' => 5,
         'status' => 'late', 'needs_review' => false, 'review_reason' => null, 'is_locked' => false, 'locked_at' => null, 'locked_ref' => null,
         'recalculated_at' => AttendanceSeed::NOW, 'final' => true,
+        'leave_request_id' => null, 'leave_paid_quantity' => '0.0000', 'leave_unpaid_quantity' => '0.0000',
     ]);
 });
 
@@ -178,7 +179,7 @@ it('refuses a bad filter, a page size outside 1 to 200, a window over 366 days, 
     $list = fn (array $filters = [], mixed $size = null, mixed $cursor = null) => fn () => attListDays($w['viewer'], $filters, $size, $cursor);
 
     HrRefusals::expect(HrRefusal::Validation, $list(['nope' => 1]));
-    HrRefusals::expect(HrRefusal::Validation, $list(['status' => 'on_leave']));
+    HrRefusals::expect(HrRefusal::Validation, $list(['status' => 'holiday']));
     HrRefusals::expect(HrRefusal::Validation, $list(['needs_review' => 'yes']));
     HrRefusals::expect(HrRefusal::Validation, $list(['employee_id' => 'x']));
     HrRefusals::expect(HrRefusal::PageSizeInvalid, $list([], 0));

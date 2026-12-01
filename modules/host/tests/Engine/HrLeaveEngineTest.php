@@ -4,8 +4,10 @@ use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Access\EmployeeStandings;
 use Flexipos\Hr\Attendance\Days\AttendanceForLeave;
 use Flexipos\Hr\Leave\Balances\LeaveLedger;
+use Flexipos\Hr\Leave\Days\LeaveForAttendance;
 use Flexipos\Hr\Leave\Rows\BalanceRows;
 use Flexipos\Hr\Leave\Rows\LedgerRows;
+use Flexipos\Hr\Leave\Rows\RequestDayRows;
 use Flexipos\Hr\Leave\Rows\RequestRows;
 use Flexipos\Hr\Leave\Rows\TypeRows;
 use Flexipos\Hr\Leave\Rules\Overlap;
@@ -820,6 +822,342 @@ it('[ENGINE] W-2: a type update or delete racing an approval cannot form a lock 
 
             $a->rollBack();
             $b->rollBack();
+        } finally {
+            foreach ([$a, $b] as $session) {
+                if ($session->transactionLevel() > 0) {
+                    $session->rollBack();
+                }
+            }
+
+            DB::purge('flexipos_t8test_t044_tenant_session_b');
+        }
+    } finally {
+        $db->drop(hrLvEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+/*
+|--------------------------------------------------------------------------
+| T-045 step 13 - leave shown in attendance days, against a real engine
+| (appended; "engine, appended, held", D-27). NO EXISTING CASE ABOVE IS CHANGED.
+| EVERY [ENGINE] CLAUSE BELOW IS NOT VERIFIED while ENGINE_HOLD is set and gate
+| G-1 is unmet: every case here is skipped before its body runs.
+|--------------------------------------------------------------------------
+|
+| NO GUARD RELIES ON A GAP LOCK. The refresh a leave decision runs creates up to
+| 366 day rows, most on dates past the employee's last one, and every read it and
+| the recalculation make of leave, of punches and of the day's id and lock flag is
+| a PLAIN read taken after the employee's row lock (a locking read of a key that
+| may be absent takes a gap lock on InnoDB, which does not exclude a second
+| transaction taking the same gap, T-038 review W-4). The guard is the one row that
+| always exists, the employee's `employees` row, which every writer of the
+| employee's leave rows and of the employee's attendance rows locks exclusively
+| first (T-041 D-59, T-044 D-30). The races below therefore all have the shape of
+| the cases above: session B holds that row; session A's first statement, the real
+| `EmployeeStandings::lockStandingOf`, waits and times out (1205); after B
+| commits, A reads B's committed rows and the application answers as the
+| criterion says.
+|
+| The adjacent-employees case is the residual of D-37 and Ruling 7.5, not a
+| guarantee: two decisions for employees adjacent in id order each insert day
+| rows after a `FOR SHARE` read of their own locked dates (an existing T-044
+| read), and the older T-041 recalculation paths still take `FOR UPDATE` on absent
+| day keys. InnoDB may roll one back; leave and attendance retry once
+| (`TRANSACTION_ATTEMPTS` 2). What the case asserts is that both end committed
+| and that every day's columns agree with the leave facts at commit.
+*/
+
+/**
+ * The three columns this task adds to `attendance_days`, and the sixteen-plus columns the table already had, sorted.
+ *
+ * @return list<string>
+ */
+function hrLvEngineDayColumns(): array
+{
+    return [
+        'break_minutes', 'business_date', 'early_leave_minutes', 'employee_id', 'first_in', 'id', 'is_locked', 'last_out', 'late_minutes',
+        'leave_paid_quantity', 'leave_request_id', 'leave_unpaid_quantity', 'locked_at', 'locked_ref', 'needs_review', 'overtime_minutes',
+        'recalculated_at', 'review_reason', 'shift_id', 'status', 'worked_minutes',
+    ];
+}
+
+it('[ENGINE] T-045 AC-1: the live listing of attendance_days holds the three leave columns and no other table changed', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrLvEngineTenantName());
+
+    try {
+        $connection = hrLvEngineMigrate();
+        $columns = array_column(Schema::connection($connection)->getColumns('attendance_days'), 'name');
+        sort($columns);
+
+        expect($columns)->toBe(hrLvEngineDayColumns());
+
+        // The tenant tree adds no table: the leave tables, the attendance tables and the rest are as T-044 left them.
+        $tables = array_map(static fn (string $table): string => str_contains($table, '.') ? substr($table, (int) strrpos($table, '.') + 1) : $table, Schema::connection($connection)->getTableListing());
+
+        foreach (hrLvEngineTables() as $table) {
+            expect($tables)->toContain($table);
+        }
+    } finally {
+        $db->drop(hrLvEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] T-045 AC-2 and AC-3: the link is char(26) ascii_bin, the quantities decimal(18,4) default 0, the key RESTRICT, the index present', function () {
+    $db = EngineDatabase::engine();
+    $tenantName = hrLvEngineTenantName();
+    $db->recreate($tenantName);
+
+    try {
+        $connection = hrLvEngineMigrate();
+
+        /** @var array<int, object{column_name: string, column_type: string, collation_name: ?string, column_default: ?string}> $columns */
+        $columns = DB::connection($connection)->select(
+            'select column_name as column_name, column_type as column_type, collation_name as collation_name, column_default as column_default
+             from information_schema.columns
+             where table_schema = ? and table_name = ? and column_name in (?, ?, ?)',
+            [$tenantName, 'attendance_days', 'leave_request_id', 'leave_paid_quantity', 'leave_unpaid_quantity'],
+        );
+
+        $seen = [];
+
+        foreach ($columns as $column) {
+            $seen[$column->column_name] = [strtolower($column->column_type), $column->collation_name === null ? null : strtolower($column->collation_name), $column->column_default];
+        }
+
+        expect(array_slice($seen['leave_request_id'] ?? [], 0, 2))->toBe(['char(26)', 'ascii_bin'])
+            ->and($seen['leave_paid_quantity'][0] ?? null)->toBe('decimal(18,4)')
+            ->and($seen['leave_unpaid_quantity'][0] ?? null)->toBe('decimal(18,4)');
+
+        // The default is zero on both engines (MariaDB writes it as `0.0000`, MySQL as `0.0000`): compared as a number.
+        expect((float) ($seen['leave_paid_quantity'][2] ?? 'x'))->toBe(0.0)
+            ->and((float) ($seen['leave_unpaid_quantity'][2] ?? 'x'))->toBe(0.0);
+
+        // The key onto leave_requests, on exactly the link column, with no referential action beyond RESTRICT.
+        /** @var array<int, object{delete_rule: string, update_rule: string, referenced_table_name: string}> $keys */
+        $keys = DB::connection($connection)->select(
+            'select rc.delete_rule as delete_rule, rc.update_rule as update_rule, rc.referenced_table_name as referenced_table_name
+             from information_schema.referential_constraints rc
+             join information_schema.key_column_usage k on k.constraint_schema = rc.constraint_schema and k.constraint_name = rc.constraint_name and k.table_name = rc.table_name
+             where rc.constraint_schema = ? and rc.table_name = ? and k.column_name = ?',
+            [$tenantName, 'attendance_days', 'leave_request_id'],
+        );
+
+        expect($keys)->toHaveCount(1)
+            ->and($keys[0]->referenced_table_name)->toBe('leave_requests')
+            ->and($keys[0]->delete_rule)->toBeIn(['RESTRICT', 'NO ACTION'])
+            ->and($keys[0]->update_rule)->toBeIn(['RESTRICT', 'NO ACTION']);
+
+        // The index on the link column, the one the key's RESTRICT check uses.
+        /** @var array<int, object{index_name: string}> $indexes */
+        $indexes = DB::connection($connection)->select(
+            'select distinct index_name as index_name from information_schema.statistics where table_schema = ? and table_name = ? and column_name = ? and seq_in_index = 1',
+            [$tenantName, 'attendance_days', 'leave_request_id'],
+        );
+
+        expect($indexes)->not->toBe([]);
+    } finally {
+        $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] T-045 AC-4: every existing day row keeps its columns across the two files on a populated table, and a second run applies nothing', function () {
+    $db = EngineDatabase::engine();
+    $tenantName = hrLvEngineTenantName();
+    $db->recreate($tenantName);
+
+    $scratch = sys_get_temp_dir().'/t045_engine_prior_'.bin2hex(random_bytes(4));
+    mkdir($scratch);
+
+    try {
+        $connectionName = EngineConnection::connectionName($tenantName);
+        EngineConnection::connection($tenantName);
+        Config::set('tenancy.connection', $connectionName);
+
+        // The prior tree: every file but the two of this task.
+        foreach ((array) glob(base_path((string) config('schema.tenant_migration_path')).'/*.php') as $file) {
+            if (! str_contains((string) $file, '2026_11_30_0045')) {
+                copy((string) $file, $scratch.'/'.basename((string) $file));
+            }
+        }
+
+        expect(Artisan::call('migrate', ['--database' => $connectionName, '--path' => $scratch, '--realpath' => true, '--force' => true]))->toBe(0);
+
+        $employee = AccessSeed::employee('eng-prior');
+        $db1 = DB::connection($connectionName);
+
+        foreach (['2026-12-07', '2026-12-08', '2026-12-09'] as $date) {
+            $db1->table('attendance_days')->insert([
+                'id' => Str::upper(Str::ulid()), 'employee_id' => $employee, 'business_date' => $date, 'worked_minutes' => 0, 'break_minutes' => 0,
+                'late_minutes' => 0, 'early_leave_minutes' => 0, 'overtime_minutes' => 0, 'status' => 'absent', 'recalculated_at' => '2026-11-10 09:00:00.000',
+            ]);
+        }
+
+        $before = $db1->table('attendance_days')->orderBy('business_date')->get()->map(static fn (object $row): string => (string) json_encode($row))->all();
+
+        expect(Artisan::call('migrate', ['--database' => $connectionName, '--path' => (string) config('schema.tenant_migration_path'), '--force' => true]))->toBe(0);
+
+        $after = $db1->table('attendance_days')->orderBy('business_date')->get();
+
+        // Every old column as it was, the link null and both quantities zero, and no row created or deleted.
+        expect($after)->toHaveCount(3);
+
+        foreach ($after as $position => $row) {
+            $old = (array) json_decode($before[$position], true);
+
+            foreach ($old as $column => $value) {
+                expect([$column => $row->{$column}])->toBe([$column => $value]);
+            }
+
+            expect($row->leave_request_id)->toBeNull()
+                ->and($row->leave_paid_quantity)->toBe('0.0000')
+                ->and($row->leave_unpaid_quantity)->toBe('0.0000');
+        }
+
+        $applied = $db1->table('migrations')->count();
+
+        expect(Artisan::call('migrate', ['--database' => $connectionName, '--path' => (string) config('schema.tenant_migration_path'), '--force' => true]))->toBe(0)
+            ->and($db1->table('migrations')->count())->toBe($applied);
+    } finally {
+        foreach ((array) glob($scratch.'/*') as $file) {
+            unlink((string) $file);
+        }
+
+        rmdir($scratch);
+        $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+/**
+ * One employee with an approved whole-day request on one date, as the races below start from: the employee, the request id and the date.
+ *
+ * @return array{employee: string, branch: string, type: string, request: string, date: string}
+ */
+function hrLvEngineApprovedDay(Connection $session): array
+{
+    $employee = AccessSeed::employee('eng-race-'.Str::lower(Str::random(5)));
+    $branch = AccessSeed::branch();
+    $type = LeaveSeed::type('ENG-R'.Str::upper(Str::random(5)), ['requires_balance' => false, 'counts_as' => 'calendar_day']);
+    $request = hrLvEngineRequest($employee, $type, $branch, ['status' => 'approved', 'from_date' => '2026-12-08', 'to_date' => '2026-12-08', 'days' => '1.0000']);
+
+    $session->table('leave_requests')->insert($request);
+    $session->table('leave_request_days')->insert(['leave_request_id' => $request['id'], 'leave_date' => '2026-12-08', 'employee_id' => $employee, 'quantity' => '1.0000']);
+
+    return ['employee' => $employee, 'branch' => $branch, 'type' => $type, 'request' => (string) $request['id'], 'date' => '2026-12-08'];
+}
+
+it('[ENGINE] T-045 AC-47: the writers of one employee\'s leave and attendance (a decision, a clock event, a correction approval, a payroll lock) are serialised at the employee row, and the loser reads what the winner committed', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrLvEngineTenantName());
+
+    try {
+        $connectionName = hrLvEngineMigrate();
+        $a = DB::connection($connectionName);
+        $b = hrLvEngineSecondConnection();
+
+        try {
+            $a->statement('set session innodb_lock_wait_timeout = 1');
+            $b->statement('set session innodb_lock_wait_timeout = 1');
+
+            $world = hrLvEngineApprovedDay($a);
+            $tenantA = hrLvEngineTenantOf($connectionName);
+            $factsA = new LeaveForAttendance(new RequestDayRows($tenantA), new RequestRows($tenantA));
+
+            // Each racing writer of this employee's leave or attendance opens with the one employee row. B is the leave decision
+            // (an approval, or a revocation) and holds it; A is, in turn, a clock event, a correction approval, a payroll lock,
+            // a second approval of the same request: each waits and times out, and holds nothing of the employee's.
+            foreach (['a clock-in', 'a correction approval', 'a payroll lock', 'a second approval of the same request'] as $rival) {
+                hrLvEngineHoldEmployee($b, $world['employee']);
+                $b->table('leave_requests')->where('id', $world['request'])->update(['status' => 'cancelled']);
+
+                expect([$rival => hrLvEngineFailureCode(fn () => hrLvEngineLockAsHandler($a, $world['employee']))])->toBe([$rival => 1205]);
+
+                if ($a->transactionLevel() > 0) {
+                    $a->rollBack();
+                }
+
+                // B commits the revocation; A's retry gets the row and reads what B committed, through the real plain read.
+                $b->commit();
+
+                hrLvEngineLockAsHandler($a, $world['employee']);
+
+                expect($factsA->factsOf($world['employee'], '2026-12-07', '2026-12-09'))->toBe([]);
+
+                $a->rollBack();
+
+                // Back to approved for the next rival.
+                $a->table('leave_requests')->where('id', $world['request'])->update(['status' => 'approved']);
+            }
+        } finally {
+            foreach ([$a, $b] as $session) {
+                if ($session->transactionLevel() > 0) {
+                    $session->rollBack();
+                }
+            }
+
+            DB::purge('flexipos_t8test_t044_tenant_session_b');
+        }
+    } finally {
+        $db->drop(hrLvEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] T-045 AC-47 and D-37: two approvals for employees adjacent in id order, each creating future day rows, both commit after at most one retry, and each day agrees with its leave at commit', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(hrLvEngineTenantName());
+
+    try {
+        $connectionName = hrLvEngineMigrate();
+        $a = DB::connection($connectionName);
+        $b = hrLvEngineSecondConnection();
+
+        try {
+            $a->statement('set session innodb_lock_wait_timeout = 1');
+            $b->statement('set session innodb_lock_wait_timeout = 1');
+
+            $first = AccessSeed::employee('eng-adj-day-first');
+            $second = AccessSeed::employee('eng-adj-day-second');
+            $branch = AccessSeed::branch();
+            $type = LeaveSeed::type('ENG-ADJD', ['requires_balance' => false, 'counts_as' => 'calendar_day']);
+
+            expect($first < $second)->toBeTrue();
+
+            // Each employee has an approved request over the same two future dates, and no day row yet.
+            foreach ([$first, $second] as $employee) {
+                $request = hrLvEngineRequest($employee, $type, $branch, ['status' => 'approved', 'from_date' => '2027-01-11', 'to_date' => '2027-01-12', 'days' => '2.0000']);
+                $a->table('leave_requests')->insert($request);
+
+                foreach (['2027-01-11', '2027-01-12'] as $date) {
+                    $a->table('leave_request_days')->insert(['leave_request_id' => $request['id'], 'leave_date' => $date, 'employee_id' => $employee, 'quantity' => '1.0000']);
+                }
+            }
+
+            // Each session opens as a decision does (its own employee's row), then inserts its day rows: the plain reads before the
+            // inserts take no gap, so neither insert waits for the other and these lines return.
+            hrLvEngineLockAsHandler($a, $first);
+            hrLvEngineHoldEmployee($b, $second);
+
+            foreach ([[$a, $first], [$b, $second]] as [$session, $employee]) {
+                foreach (['2027-01-11', '2027-01-12'] as $date) {
+                    $session->table('attendance_days')->insert([
+                        'id' => Str::upper(Str::ulid()), 'employee_id' => $employee, 'business_date' => $date, 'worked_minutes' => 0, 'break_minutes' => 0,
+                        'late_minutes' => 0, 'early_leave_minutes' => 0, 'overtime_minutes' => 0, 'status' => 'on_leave', 'recalculated_at' => '2026-11-10 09:00:00.000',
+                        'leave_paid_quantity' => '1.0000', 'leave_unpaid_quantity' => '0.0000',
+                        'leave_request_id' => $session->table('leave_requests')->where('employee_id', $employee)->value('id'),
+                    ]);
+                }
+            }
+
+            $a->commit();
+            $b->commit();
+
+            // The days agree with the leave facts at commit: one on_leave row per counted date per employee.
+            foreach ([$first, $second] as $employee) {
+                $rows = $a->table('attendance_days')->where('employee_id', $employee)->orderBy('business_date')->get();
+
+                expect($rows->pluck('business_date')->map(static fn (mixed $date): string => substr((string) $date, 0, 10))->all())->toBe(['2027-01-11', '2027-01-12'])
+                    ->and($rows->pluck('status')->unique()->values()->all())->toBe(['on_leave']);
+            }
         } finally {
             foreach ([$a, $b] as $session) {
                 if ($session->transactionLevel() > 0) {

@@ -233,8 +233,8 @@ it('judges a started leave with a locked day as leave_started and an unstarted o
     Decide::approve($started, $w);
     Decide::approve($future, $w);
 
-    $locked = AttendanceSeed::day($w['employee'], '2026-12-08', ['is_locked' => true]);
-    $lockedFuture = AttendanceSeed::day($w['employee'], '2026-12-15', ['is_locked' => true]);
+    $locked = AttendanceSeed::dayUpdate($w['employee'], '2026-12-08', ['is_locked' => true]);
+    $lockedFuture = AttendanceSeed::dayUpdate($w['employee'], '2026-12-15', ['is_locked' => true]);
     AttendanceSeed::day($w['employee'], '2026-12-22', ['is_locked' => true]);
     AttendanceSeed::day($w['employee'], '2026-12-24', ['is_locked' => true]);
     // Another employee's locked day, and a day outside any range, never block.

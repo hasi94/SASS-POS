@@ -9,7 +9,6 @@ use Flexipos\Hr\Attendance\Support\BreakPolicy;
 use Flexipos\Hr\Attendance\Support\DayStatus;
 use Flexipos\Hr\Attendance\Support\PunchSource;
 use Flexipos\Hr\Attendance\Support\PunchType;
-use Flexipos\Hr\Attendance\Support\ReviewReason;
 use LogicException;
 
 /**
@@ -48,6 +47,14 @@ use LogicException;
  *    threshold is null (D-19, D-37).
  * 9. `needs_review` is true exactly when the day holds an open session that is
  *    stale at `$now` or a system clock-out (AC-60).
+ *
+ * **Approved leave** (T-045, D-3 to D-6, `$input->leave`): it zeroes the late
+ * minutes on a morning half or a whole day and the early-leave minutes on an
+ * afternoon half or a whole day, before step 7 reads them; {@see LeaveDayRules}
+ * then turns the status into `on_leave` where leave rules and adds the review
+ * reason `worked_on_leave` for a whole day with an effective clock-in. Worked,
+ * break and overtime minutes and every threshold are untouched, so overtime
+ * keeps its T-041 meaning (D-6).
  */
 final class DaySummary
 {
@@ -141,17 +148,26 @@ final class DaySummary
 
         [$late, $early] = self::lateAndEarly($input, $firstIn, $lastOut);
 
+        // Leave excuses its own side of the day (T-045 D-4): the minutes it excuses are zero, the other side is as before.
+        $late = $input->leave->excusesLate() ? 0 : $late;
+        $early = $input->leave->excusesEarly() ? 0 : $early;
+
         $thresholds = $input->shift === null ? Thresholds::forDefaults($input->policy) : Thresholds::forShift($input->shift);
 
-        $status = match (true) {
+        $fromPunches = match (true) {
             $worked < $thresholds->halfDayMinutes => DayStatus::Absent,
             $worked < $thresholds->fullDayMinutes => DayStatus::HalfDay,
             $late > 0 => DayStatus::Late,
             default => DayStatus::Present,
         };
 
-        $needsReview = $systemClose
+        // The input punches are the effective ones, so any clock-in among them is an effective clock-in.
+        $hasClockIn = $firstIn !== null;
+
+        $missedClockOut = $systemClose
             || ($open !== null && PunchSequence::isStale($open, $input->now, $input->policy->maxSessionHours));
+
+        $reason = LeaveDayRules::reviewReason($missedClockOut, $input->leave, $hasClockIn);
 
         return new DayFigures(
             $firstIn,
@@ -161,9 +177,9 @@ final class DaySummary
             $late,
             $early,
             $thresholds->overtimeOf($worked),
-            $status,
-            $needsReview,
-            $needsReview ? ReviewReason::MissedClockOut : null,
+            LeaveDayRules::status($fromPunches, $input->leave, $hasClockIn),
+            $reason !== null,
+            $reason,
         );
     }
 

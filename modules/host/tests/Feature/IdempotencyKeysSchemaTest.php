@@ -135,11 +135,13 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // file, an index on attendance_records (87 becomes 88).
     // T-044 step 1 republished it with its five leave tables on top (88
     // becomes 93), all expand. On main the HR line (T-038, T-041, T-044: 17
-    // files) follows T-040's, so the top is 117 (93 on its own branch,
+    // files) follows T-040's, so the top was 117 (93 on its own branch,
     // renumbered at merge).
+    // T-045 step 1 republished it with an expand file (118) and, on top, its one
+    // contract file (119): the attendance day's leave request key.
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(117)
-        ->and($top['migration'])->toBe('2026_11_30_004405_create_leave_balances_table')
-        ->and($top['phase'])->toBe('expand');
+    expect($top['version'])->toBe(119)
+        ->and($top['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key')
+        ->and($top['phase'])->toBe('contract');
 });

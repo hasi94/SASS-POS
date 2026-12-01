@@ -10,11 +10,13 @@ use InvalidArgumentException;
  * The totals of one employee's attendance days over a range (T-041 plan
  * Ruling 9, AC-67).
  *
- * `daysByStatus` always carries all four statuses as keys, zero when none, so
- * a consumer never tests for a missing key. Overtime is summed per rate
+ * `daysByStatus` always carries all five statuses as keys (`on_leave` included,
+ * T-045 AC-40), zero when none, so a consumer never tests for a missing key. Overtime is summed per rate
  * multiplier (the string as stored) and only from **approved** records: a
  * pending or rejected one is not payable. `unsettledDays` counts the days that
- * need review or are not final.
+ * need review or are not final. `leavePaidQuantity` and `leaveUnpaidQuantity` are
+ * the sums of the days' two leave quantities, four-decimal strings that default
+ * to `"0.0000"` (D-12, D-31).
  *
  * The constructor accepts anything array-shaped and **checks** it: a contract
  * value crosses a package boundary, and a native hint alone is not enforced at
@@ -29,7 +31,7 @@ final readonly class AttendanceTotals
     public array $approvedOvertimeMinutesByMultiplier;
 
     /**
-     * @param  array<mixed>  $daysByStatus  all four statuses as keys, integer counts
+     * @param  array<mixed>  $daysByStatus  all five statuses as keys, integer counts
      * @param  array<mixed>  $approvedOvertimeMinutesByMultiplier  multiplier string => minutes
      */
     public function __construct(
@@ -40,6 +42,8 @@ final readonly class AttendanceTotals
         public int $earlyLeaveMinutes,
         array $approvedOvertimeMinutesByMultiplier,
         public int $unsettledDays,
+        public string $leavePaidQuantity = '0.0000',
+        public string $leaveUnpaidQuantity = '0.0000',
     ) {
         $keys = array_map('strval', array_keys($daysByStatus));
         $expected = AttendanceDay::STATUSES;
@@ -47,7 +51,7 @@ final readonly class AttendanceTotals
         sort($expected);
 
         if ($keys !== $expected) {
-            throw new InvalidArgumentException('[daysByStatus] must carry exactly the four day statuses as keys.');
+            throw new InvalidArgumentException('[daysByStatus] must carry exactly the five day statuses as keys.');
         }
 
         $days = [];
@@ -76,13 +80,19 @@ final readonly class AttendanceTotals
             }
         }
 
+        foreach (['leavePaidQuantity' => $leavePaidQuantity, 'leaveUnpaidQuantity' => $leaveUnpaidQuantity] as $name => $quantity) {
+            if (preg_match(AttendanceDay::QUANTITY_PATTERN, $quantity) !== 1) {
+                throw new InvalidArgumentException("[{$name}] must be a decimal string with exactly four decimals.");
+            }
+        }
+
         $this->daysByStatus = $days;
         $this->approvedOvertimeMinutesByMultiplier = $overtime;
     }
 
-    /** The totals of nothing: zero days of each status, zero minutes. */
+    /** The totals of nothing: zero days of each status, zero minutes, zero leave. */
     public static function none(): self
     {
-        return new self(array_fill_keys(AttendanceDay::STATUSES, 0), 0, 0, 0, 0, [], 0);
+        return new self(array_fill_keys(AttendanceDay::STATUSES, 0), 0, 0, 0, 0, [], 0, '0.0000', '0.0000');
     }
 }

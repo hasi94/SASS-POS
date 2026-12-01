@@ -188,6 +188,32 @@ class RequestRows
             ->count();
     }
 
+    /**
+     * The employees with an **approved** request that intersects an inclusive
+     * range, no lock, in id order (T-045 plan Ruling 8, AC-34, Q-12): the
+     * discovery read of an attendance rebuild that names no employee. A superset
+     * of the employees with a counted date in the range, and harmless. Nothing
+     * here joins `employees`, so a soft-deleted employee's leave is found.
+     * Served by the index on (`status`, `from_date`).
+     *
+     * @return list<string>
+     */
+    public function employeesWithApprovedInRangeUnlocked(string $from, string $to): array
+    {
+        return array_values(array_map(
+            static fn (object $row): string => (string) $row->employee_id,
+            $this->query()
+                ->select('employee_id')
+                ->distinct()
+                ->where('status', RequestStatus::Approved->value)
+                ->where('from_date', '<=', $to)
+                ->where('to_date', '>=', $from)
+                ->orderBy('employee_id')
+                ->get()
+                ->all(),
+        ));
+    }
+
     // -- Row to value ------------------------------------------------------
 
     /**

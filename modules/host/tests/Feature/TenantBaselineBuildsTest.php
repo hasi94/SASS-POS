@@ -345,6 +345,8 @@ it('holds exactly the declared foreign keys, and the branch keys of T-014 (AC-3,
         'attendance_corrections.employee_id -> employees.id',
         'attendance_corrections.requested_by -> employees.id',
         'attendance_days.employee_id -> employees.id',
+        // T-045 step 1: the one key of its contract file (version 119 on main, 95 on its own branch).
+        'attendance_days.leave_request_id -> leave_requests.id',
         'attendance_days.shift_id -> shifts.id',
         'attendance_record_voids.correction_id -> attendance_corrections.id',
         'attendance_record_voids.record_id -> attendance_records.id',

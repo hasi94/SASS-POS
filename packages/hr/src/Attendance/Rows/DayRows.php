@@ -6,6 +6,7 @@ namespace Flexipos\Hr\Attendance\Rows;
 
 use Flexipos\Hr\Support\TenantConnection;
 use Illuminate\Database\Query\Builder;
+use LogicException;
 
 /**
  * Every read and write of the `attendance_days` table (T-041 plan Ruling 4, the
@@ -251,6 +252,25 @@ class DayRows
     }
 
     /**
+     * Delete one day row that payroll has not locked (T-045 plan Ruling 4, AC-33,
+     * D-10): the **only** deletion of a day row in HR, called by the refresh of a
+     * leave decision under its five conditions and by nothing else. The lock flag
+     * is part of the statement, so a day locked since it was read is never
+     * removed; a statement that removes no row means the caller's picture of the
+     * day was wrong, which is a defect, not a case to skip.
+     *
+     * @throws LogicException no unlocked row with this id was deleted
+     */
+    public function removeIfUnlocked(string $id): void
+    {
+        $deleted = $this->query()->where('id', $id)->where('is_locked', false)->delete();
+
+        if ($deleted !== 1) {
+            throw new LogicException('A day row to remove was not there, or is locked.');
+        }
+    }
+
+    /**
      * Stamp day rows as locked under a reference (AC-69): `is_locked`, `locked_at`
      * and `locked_ref`, nothing else. The list is cut into pieces so a long range
      * never builds one oversized statement.
@@ -317,6 +337,25 @@ class DayRows
     public function forDateUnlocked(string $employeeId, string $businessDate): ?object
     {
         return $this->query()
+            ->where('employee_id', $employeeId)
+            ->where('business_date', $businessDate)
+            ->first();
+    }
+
+    /**
+     * Only the id and the payroll-lock flag of one employee's day, no lock: what
+     * the refresh of a leave decision reads before it writes (T-045 plan Ruling
+     * 5, AC-37). It selects **nothing else** of the earlier row, so a day cannot
+     * be derived from its own earlier figures, the link or the quantities.
+     *
+     * Sound only inside a transaction that already holds the employee's row
+     * exclusively; a locking read of a key that may be absent would take a gap
+     * lock on InnoDB (`[ENGINE]`, NOT VERIFIED on the stand-in).
+     */
+    public function lockStateOfDateUnlocked(string $employeeId, string $businessDate): ?object
+    {
+        return $this->query()
+            ->select(['id', 'is_locked'])
             ->where('employee_id', $employeeId)
             ->where('business_date', $businessDate)
             ->first();

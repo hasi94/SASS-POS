@@ -96,6 +96,32 @@ class PunchRows
     }
 
     /**
+     * The same rows as {@see self::forDateShared()}, with **no lock**: what the
+     * refresh of a leave decision reads (T-045 plan Ruling 5, AC-48).
+     *
+     * Sound only inside a transaction that already holds the employee's row
+     * exclusively: every writer of the employee's punches holds it first, so a
+     * plain read sees all of their committed work. A locking read of a date
+     * that holds no punch would take a gap lock on InnoDB, and the refresh
+     * reads up to 366 dates, most of them with no punch (`[ENGINE]`, NOT
+     * VERIFIED on the stand-in).
+     *
+     * @return list<object>
+     */
+    public function forDateUnlocked(string $employeeId, string $businessDate): array
+    {
+        return array_values(
+            $this->withVoids()
+                ->where('r.employee_id', $employeeId)
+                ->where('r.business_date', $businessDate)
+                ->orderBy('r.punched_at')
+                ->orderBy('r.id')
+                ->get()
+                ->all(),
+        );
+    }
+
+    /**
      * One employee's business date as a correction judges it: every punch row
      * (voided and system ones included, for the unique key and the 50-row
      * limit), the effective ones, and the effective punches of **other** business

@@ -171,14 +171,14 @@ it('totals the days by status with all four keys, the minutes, the approved over
 
     $totals = attPayroll()->totals($employee, '2026-03-02', '2026-03-10');
 
-    expect($totals->daysByStatus)->toBe(['present' => 5, 'late' => 1, 'half_day' => 0, 'absent' => 0])
+    expect($totals->daysByStatus)->toBe(['present' => 5, 'late' => 1, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0])
         ->and($totals->workedMinutes)->toBe(480 * 4 + 600 + 7)
         ->and($totals->breakMinutes)->toBe(0)
         ->and($totals->lateMinutes)->toBe(3)
         ->and($totals->approvedOvertimeMinutesByMultiplier)->toBe(['1.5000' => 120])
         ->and($totals->unsettledDays)->toBe(1);
 
-    expect(attPayroll()->totals(AttendanceSeed::employee('nobody-works'), '2026-03-02', '2026-03-06')->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0]);
+    expect(attPayroll()->totals(AttendanceSeed::employee('nobody-works'), '2026-03-02', '2026-03-06')->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0]);
 });
 
 it('counts what blocks a lock, and is ready only when nothing does and the range is over (AC-69, D-51)', function () {

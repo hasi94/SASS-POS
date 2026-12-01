@@ -934,5 +934,21 @@
         "checksum": "1ec9b35fe5e96db593ed748b1f34f53f818b257949713c1c1c3b335bd117bc32",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 118,
+        "migration": "2026_11_30_004501_add_leave_columns_to_attendance_days_table",
+        "phase": "expand",
+        "checksum": "b1f05c230654c0d2352110c848b6c11952e9a4f1798e9bcc8c07e495f04c798f",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 119,
+        "migration": "2026_11_30_004502_add_attendance_day_leave_request_foreign_key",
+        "phase": "contract",
+        "checksum": "a368463f36a5ad34fe8e2f104949474c79073df813445e767a8b56d10200b32b",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

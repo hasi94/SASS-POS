@@ -17,4 +17,11 @@ enum DayOutcome: string
 
     /** No punch row, no day row and no reason to make one: nothing to do. */
     case Absent = 'absent';
+
+    /**
+     * The row was deleted: only {@see DayRecalculator::refreshForLeave()} ever
+     * answers this, when a leave decision left an unlocked date with no punch row,
+     * no approved leave, no absent row owed and no overtime record (T-045 AC-33).
+     */
+    case Removed = 'removed';
 }

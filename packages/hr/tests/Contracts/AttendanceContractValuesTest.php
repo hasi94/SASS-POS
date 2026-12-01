@@ -44,7 +44,8 @@ it('builds an attendance day and refuses each malformed field', function () {
         ['employeeId' => ''],
         ['businessDate' => '2026-3-2'],
         ['businessDate' => '2026-03-02T00:00:00Z'],
-        ['status' => 'on_leave'],
+        // A status the schema lists and nothing builds: refused because it is not one of the five (T-045 AC-39).
+        ['status' => 'holiday'],
         ['shiftId' => ''],
         ['firstIn' => '2026-03-02T03:30:00Z'],
         ['lastOut' => '2026-03-02 11:30:00.000'],
@@ -56,30 +57,39 @@ it('builds an attendance day and refuses each malformed field', function () {
     }
 });
 
-it('names the four day statuses once', function () {
-    expect(AttendanceDay::STATUSES)->toBe(['present', 'late', 'half_day', 'absent']);
+it('refuses an on-leave day that names no leave request, and takes it once it does (T-045 AC-39: a day with status on_leave has a link)', function () {
+    expect(fn () => attContractDay(['status' => 'on_leave']))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => attContractDay(['status' => 'on_leave', 'leavePaidQuantity' => '1.0000']))->toThrow(InvalidArgumentException::class)
+        ->and(attContractDay(['status' => 'on_leave', 'leaveRequestId' => '01JABCDEFGHJKMNPQRSTVWXYZ2', 'leavePaidQuantity' => '1.0000'])->status)->toBe('on_leave');
+});
+
+it('names the five day statuses once', function () {
+    expect(AttendanceDay::STATUSES)->toBe(['present', 'late', 'half_day', 'absent', 'on_leave']);
 
     foreach (AttendanceDay::STATUSES as $status) {
-        expect(attContractDay(['status' => $status])->status)->toBe($status);
+        // An on_leave day carries a request and its quantity (T-045 AC-39); the others carry none.
+        $leave = $status === 'on_leave' ? ['leaveRequestId' => '01JABCDEFGHJKMNPQRSTVWXYZ2', 'leavePaidQuantity' => '1.0000'] : [];
+
+        expect(attContractDay(['status' => $status] + $leave)->status)->toBe($status);
     }
 });
 
-it('builds totals with the four status keys and refuses a missing, extra or negative one', function () {
-    $good = new AttendanceTotals(['present' => 2, 'late' => 0, 'half_day' => 1, 'absent' => 0], 1200, 60, 10, 0, ['1.5000' => 30], 1);
+it('builds totals with the five status keys and refuses a missing, extra or negative one', function () {
+    $good = new AttendanceTotals(['present' => 2, 'late' => 0, 'half_day' => 1, 'absent' => 0, 'on_leave' => 0], 1200, 60, 10, 0, ['1.5000' => 30], 1);
 
     expect($good->daysByStatus['half_day'])->toBe(1)
         ->and($good->approvedOvertimeMinutesByMultiplier)->toBe(['1.5000' => 30])
-        ->and(AttendanceTotals::none()->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0]);
+        ->and(AttendanceTotals::none()->daysByStatus)->toBe(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0]);
 
-    expect(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0], 0, 0, 0, 0, [], 0))
+    expect(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0], 0, 0, 0, 0, [], 0))
         ->toThrow(InvalidArgumentException::class)
-        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'holiday' => 0], 0, 0, 0, 0, [], 0))
+        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0, 'holiday' => 0], 0, 0, 0, 0, [], 0))
         ->toThrow(InvalidArgumentException::class)
-        ->and(fn () => new AttendanceTotals(['present' => -1, 'late' => 0, 'half_day' => 0, 'absent' => 0], 0, 0, 0, 0, [], 0))
+        ->and(fn () => new AttendanceTotals(['present' => -1, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0], 0, 0, 0, 0, [], 0))
         ->toThrow(InvalidArgumentException::class)
-        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0], 0, 0, 0, 0, ['x' => 5], 0))
+        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0], 0, 0, 0, 0, ['x' => 5], 0))
         ->toThrow(InvalidArgumentException::class)
-        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0], 0, 0, 0, 0, [], -1))
+        ->and(fn () => new AttendanceTotals(['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0], 0, 0, 0, 0, [], -1))
         ->toThrow(InvalidArgumentException::class);
 });
 

@@ -9,9 +9,11 @@ use Flexipos\Hr\Attendance\Rows\DayRows;
 use Flexipos\Hr\Attendance\Rows\PunchRows;
 use Flexipos\Hr\Attendance\Rules\AssignmentRules;
 use Flexipos\Hr\Attendance\Rules\AssignmentSpan;
+use Flexipos\Hr\Attendance\Rules\DayLeave;
 use Flexipos\Hr\Attendance\Rules\WallClock;
 use Flexipos\Hr\Attendance\Support\AttendanceLimits;
 use Flexipos\Hr\Attendance\Support\EmployeeLocks;
+use Flexipos\Hr\Leave\Days\LeaveForAttendance;
 use Flexipos\Hr\Support\TenantConnection;
 use LogicException;
 
@@ -34,8 +36,14 @@ use LogicException;
  * (a date that is over in every timezone) gets an `absent` row, and only here:
  * nothing else writes an absent row (AC-58). A rest day writes nothing.
  *
- * Without an employee named, the set is the employees with a punch or an
- * assignment in the range.
+ * **Approved leave** (T-045 AC-34, AC-35, D-14, D-19): a date with approved leave
+ * is recomputed whether or not it is rostered, punched or in the past, and gets
+ * a row (the owed absent cutoff applies to absent rows only), so the rebuild is
+ * also how a day row written before leave existed is corrected. The leave facts
+ * are read plainly, once per employee, after the employee's row is locked.
+ *
+ * Without an employee named, the set is the employees with a punch, an
+ * assignment or an approved leave request overlapping the range.
  */
 final class DayRebuilder
 {
@@ -46,11 +54,14 @@ final class DayRebuilder
         private readonly DayRows $days,
         private readonly AssignmentRows $assignments,
         private readonly DayRecalculator $recalculator,
+        private readonly LeaveForAttendance $leave,
     ) {}
 
     /**
      * The employees a rebuild with no employee named walks: those with a punch
-     * row or an assignment in the range, in id order.
+     * row, an assignment or an approved leave request overlapping the range, in id
+     * order. The leave part is a superset of the employees with a counted leave
+     * date in the range, and harmless (T-045 Q-12).
      *
      * @return list<string>
      */
@@ -59,6 +70,7 @@ final class DayRebuilder
         $ids = array_values(array_unique([
             ...$this->punches->employeesInRangeUnlocked($from, $to),
             ...$this->assignments->employeesInRangeUnlocked($from, $to),
+            ...$this->leave->employeesWithLeave($from, $to),
         ]));
 
         sort($ids, SORT_STRING);
@@ -85,12 +97,14 @@ final class DayRebuilder
                 );
                 $punched = $this->punches->businessDatesInRangeShared($employeeId, $from, $to);
                 $rostered = $this->rosteredDates($employeeId, $from, $to, $nowMs);
+                // One read of the approved leave for the whole range; each date takes its own part.
+                $leaves = $this->recalculator->leaveByDate($employeeId, $from, $to);
 
-                $dates = array_values(array_unique([...$existing, ...$punched, ...$rostered]));
+                $dates = array_values(array_unique([...$existing, ...$punched, ...$rostered, ...array_keys($leaves)]));
                 sort($dates, SORT_STRING);
 
                 foreach ($dates as $date) {
-                    $outcome = $this->recalculator->recalculate($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $rostered, true));
+                    $outcome = $this->recalculator->recalculate($context, $employeeId, $date, $nowMs, $actorId, in_array($date, $rostered, true), null, $leaves[$date] ?? DayLeave::none());
 
                     if ($outcome === DayOutcome::Written) {
                         $written++;

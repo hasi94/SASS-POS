@@ -51,12 +51,15 @@ final class OvertimeReactor
     /**
      * @param  string  $multiplierNow  the setting as effective now, the four-decimal string a record stores
      * @param  string|null  $branchId  the branch of the day's first punch: a new record carries it
+     * @param  bool  $plainRead  read the record with no lock instead of `FOR UPDATE`: the refresh of a leave decision (T-045 plan Ruling 5), which reads every date plainly after the employee's lock and writes only a record that exists or is created
      *
      * @throws LogicException a record is to be created and the day has no branch
      */
-    public function react(string $employeeId, string $businessDate, string $dayId, int $overtimeMinutes, string $multiplierNow, ?string $branchId, ?string $actorId, int $nowMs): Reaction
+    public function react(string $employeeId, string $businessDate, string $dayId, int $overtimeMinutes, string $multiplierNow, ?string $branchId, ?string $actorId, int $nowMs, bool $plainRead = false): Reaction
     {
-        $row = $this->rows->forDayForUpdate($employeeId, $businessDate);
+        $row = $plainRead
+            ? $this->rows->forDayUnlocked($employeeId, $businessDate)
+            : $this->rows->forDayForUpdate($employeeId, $businessDate);
 
         $reaction = OvertimeReaction::decide(
             $row === null ? null : new OvertimeState(OvertimeStatus::from((string) $row->status), (int) $row->minutes),

@@ -81,11 +81,13 @@ it('keeps the attendance rows below the leave rows, with versions increasing by 
     $rows = attCatalogueRows();
     $versions = array_column($rows, 'version');
 
-    // T-044 step 1 put its five leave tables on top (88 becomes 93). On main the HR line follows
-    // T-040's versions, so every number here is 24 higher than on its own branch (93 becomes 117).
+    // T-044 step 1 put its five leave tables on top (88 becomes 93). T-045 step 1
+    // put its expand file and its one contract file on top of those (93 becomes 95).
+    // On main the HR line follows T-040's versions, so every number here is 24
+    // higher than on its own branch (95 becomes 119).
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_30_004405_create_leave_balances_table')
-        ->and(end($rows)['version'])->toBe(117);
+        ->and(end($rows)['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key')
+        ->and(end($rows)['version'])->toBe(119);
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-3)', function () {
@@ -96,7 +98,7 @@ it('records every migration, the earlier ones included, with the checksum of its
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $rows = attCatalogueRows();
 
-    expect($rows)->toHaveCount(117);
+    expect($rows)->toHaveCount(119);
 
     foreach ($rows as $row) {
         $source = (string) file_get_contents($directory.'/'.$row['migration'].'.php');
@@ -113,5 +115,5 @@ it('ships an example environment file whose required schema version equals the c
 
     $rows = attCatalogueRows();
 
-    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(117);
+    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(119);
 });

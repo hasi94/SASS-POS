@@ -21,10 +21,12 @@ use Flexipos\Hr\Attendance\Registry\AttendanceAuditActions;
 use Flexipos\Hr\Attendance\Rows\CorrectionRows;
 use Flexipos\Hr\Attendance\Rows\DayRows;
 use Flexipos\Hr\Attendance\Rows\OvertimeRows;
+use Flexipos\Hr\Attendance\Rules\LeaveQuantity;
 use Flexipos\Hr\Attendance\Rules\WallClock;
 use Flexipos\Hr\Attendance\Support\AttendanceClock;
 use Flexipos\Hr\Attendance\Support\AttendanceLimits;
 use Flexipos\Hr\Attendance\Support\EmployeeLocks;
+use Flexipos\Hr\Leave\Days\LeaveForAttendance;
 use Flexipos\Hr\Support\TenantConnection;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
 use Illuminate\Support\Str;
@@ -61,6 +63,15 @@ use LogicException;
  * The actor of a lock or unlock must name an employee (`validation` otherwise),
  * checked before any lock is taken.
  *
+ * **Leave on the day** (T-045 plan Rulings 8 and 9, AC-39 to AC-41, AC-45, AC-46,
+ * D-12, D-13): a day carries the request it shows and its paid and unpaid leave
+ * as four-decimal strings, exactly as stored; the totals count `on_leave` days
+ * and sum the two quantities in exact ten-thousandths; a day flagged
+ * `worked_on_leave` counts in the review count, so it blocks readiness and the
+ * lock until the leave is revoked or the punches are corrected; and a date of
+ * approved leave that has no day row counts as missing, beside the rostered
+ * dates. Pending leave is never read here: payroll asks the leave contract.
+ *
  * The contract has no permission check of its own: the calling module
  * authorizes. Every refusal is a {@see PayrollAttendanceRefused}.
  */
@@ -79,6 +90,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
         private readonly CorrectionRows $corrections,
         private readonly DayRebuilder $rebuilder,
         private readonly DayReads $reads,
+        private readonly LeaveForAttendance $leave,
         private readonly RunnerClock $clock,
         private readonly AuditTrail $audit,
     ) {}
@@ -113,6 +125,9 @@ final class DatabasePayrollAttendance implements PayrollAttendance
                 $session->needsReview($row),
                 (bool) $row->is_locked,
                 $session->isFinal($row),
+                $row->leave_request_id === null ? null : (string) $row->leave_request_id,
+                LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($row->leave_paid_quantity)),
+                LeaveQuantity::ofUnits(LeaveQuantity::unitsOf($row->leave_unpaid_quantity)),
             );
         }
 
@@ -123,6 +138,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
     {
         $byStatus = array_fill_keys(AttendanceDay::STATUSES, 0);
         $worked = $break = $late = $early = $unsettled = 0;
+        $paidUnits = $unpaidUnits = 0;
         $overtime = [];
 
         foreach ($this->days($employeeId, $from, $to) as $day) {
@@ -131,6 +147,8 @@ final class DatabasePayrollAttendance implements PayrollAttendance
             $break += $day->breakMinutes;
             $late += $day->lateMinutes;
             $early += $day->earlyLeaveMinutes;
+            $paidUnits += LeaveQuantity::unitsOf($day->leavePaidQuantity);
+            $unpaidUnits += LeaveQuantity::unitsOf($day->leaveUnpaidQuantity);
 
             if ($day->needsReview || ! $day->final) {
                 $unsettled++;
@@ -141,7 +159,7 @@ final class DatabasePayrollAttendance implements PayrollAttendance
             }
         }
 
-        return new AttendanceTotals($byStatus, $worked, $break, $late, $early, $overtime, $unsettled);
+        return new AttendanceTotals($byStatus, $worked, $break, $late, $early, $overtime, $unsettled, LeaveQuantity::ofUnits($paidUnits), LeaveQuantity::ofUnits($unpaidUnits));
     }
 
     public function readiness(array $employeeIds, string $from, string $to): AttendanceReadiness
@@ -255,7 +273,9 @@ final class DatabasePayrollAttendance implements PayrollAttendance
      * - `needs_review`: the stored flag, or a live open session on that date that is stale now;
      * - `not_final`: days after the UTC date minus two, or a live open session that is not stale on that date;
      * - pending corrections and pending overtime of the employees on dates in range;
-     * - `missing`: rostered dates over in every timezone that have no day row (the rebuild has not produced them).
+     * - `missing`: rostered dates over in every timezone, and dates of approved leave of any date, that have no day row (the
+     *   rebuild has not produced them; for leave it is a safety net, because the lock's own rebuild writes them first).
+     *   A `worked_on_leave` day is counted by `needs_review`, the stored flag.
      *
      * @param  list<string>  $ids
      */
@@ -282,7 +302,13 @@ final class DatabasePayrollAttendance implements PayrollAttendance
                 }
             }
 
-            $missing += count(array_diff($this->rebuilder->rosteredDates($id, $from, $to, $nowMs), $dates));
+            // The leave read is plain and sits after the employee's lock when the lock's second phase asks (T-045 AC-48).
+            $owed = array_values(array_unique([
+                ...$this->rebuilder->rosteredDates($id, $from, $to, $nowMs),
+                ...array_keys($this->leave->factsOf($id, $from, $to)),
+            ]));
+
+            $missing += count(array_diff($owed, $dates));
         }
 
         $pendingCorrections = $this->corrections->countPendingInRangeShared($ids, $from, $to);
