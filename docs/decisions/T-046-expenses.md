@@ -84,6 +84,10 @@ D-40 | Residual: a direct contract reversal with other text leaves the payment p
 
 D-41 | Residual: the no-overdraft rule holds only among writers that lock the financial account. | Restates D-12 as a limit. The rule holds among transfer post and reversal, bank transaction post and reversal, expense payment and reversal, deactivation and the flag change, because they all take the financial account's row lock. It does not hold against a manual journal entry or a posting by a module that does not take that lock (sales, receipts, payroll): FP-517 stays open for them. | The same honest statement as D-12, kept beside the other residual limits. | Reversible: yes.
 
+D-42 | Code review S-5: may a payment be dated before the expense's own date? | Yes, accepted as built. No rule ties the payment date to the expense date. | Prepayments and backdated bookkeeping are common, and the period-lock rules (D-17) already guard closed periods at the payment date. | Reversible: yes (a validation rule can be added later).
+
+D-43 | Code review W-2, extending D-40: if an expense payment's journal entry is reversed directly through the posting contract, what then? | The ledger shows the entry reversed while the expense still reads paid. No operation in the product makes such a call today and nothing double-counts. Not guarded in T-046: the contract-level guard belongs to backlog row FP-516, which now also covers expense payment entries. | The contract itself is outside this task (D-40); recording the limit keeps it from being read as a guarantee. | Reversible: yes (FP-516 would close it).
+
 ## Questions the owner should confirm
 
 Each has a built default above and none blocks work.
@@ -99,6 +103,7 @@ Each has a built default above and none blocks work.
 9. Expense and payment dates (D-17): the cost lands in the ledger on the payment date, not the expense date. Is that right for your month-end?
 10. Reversal (D-15): a wrongly reversed payment is corrected by recording a new expense; there is no un-reverse. Confirm.
 11. Notifications (D-25): who should be told when an expense is submitted, approved or rejected, and how (the notification rules exist in the design, nothing is wired)?
+12. QA note N-1 (open question, not a decision): an approved expense whose branch was soft-deleted cannot be paid, only cancelled. This is filed as FP-574 for the owner to rule on.
 
 ## Proposed follow-up backlog rows
 
