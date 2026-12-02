@@ -3,6 +3,9 @@
 use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Finance\PostedEntry;
 use Flexipos\Finance\Exceptions\FinanceRefused;
+use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedger;
+use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerHandler;
+use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerResult;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalance;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceHandler;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceResult;
@@ -254,4 +257,12 @@ function stmStatements(callable $work): array
 function stmTrialBalance(array $body, ?string $actor): GetTrialBalanceResult
 {
     return app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance($body, $actor));
+}
+
+/**
+ * @param  array<array-key, mixed>  $body
+ */
+function stmLedger(array $body, ?string $actor): GetGeneralLedgerResult
+{
+    return app(GetGeneralLedgerHandler::class)->handle(new GetGeneralLedger($body, $actor));
 }

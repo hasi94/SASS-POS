@@ -66,7 +66,7 @@ const QA_FINANCE_READ_SLICES = [
     // T-046 (plan section 8 row 15): the expense reads, each added in the step that creates it.
     'GetExpenseCategory', 'ListExpenseCategories', 'GetExpense', 'ListExpenses',
     // T-049 (plan section 8 row 4): the four statements, each added in the step that creates it.
-    'GetTrialBalance',
+    'GetTrialBalance', 'GetGeneralLedger',
 ];
 
 /**
@@ -170,6 +170,7 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // T-049 (plan section 8 row 5): the four statements' reads, plain by design, no lock and no transaction (AC-53). The
     // journal read comes before the chart read (SP-1). Each is added in the step that creates the handler.
     'Features/GetTrialBalance/GetTrialBalanceHandler.php' => ['positionSumsUnlocked', 'everyAccountUnlocked', 'periodsTouchingUnlocked'],
+    'Features/GetGeneralLedger/GetGeneralLedgerHandler.php' => ['byIdUnlocked', 'ledgerPageUnlocked', 'periodsTouchingUnlocked'],
     // T-046 step G1 (plan section 8 row 16): the payment look-up and the two peeks (the financial account's ledger account and
     // the expense with its category) are plain by design and made before the transaction opens; the second look at the payment
     // is the first plain read inside it, after the three locks, and the balance follows it in the same view (the snapshot
