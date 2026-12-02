@@ -459,3 +459,27 @@ it('[ENGINE] AC-24, AC-59: the pages read through unique (code), and the census 
         $db->drop($tenantName);
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] W-2: touching a structure with the timestamp it already holds reports no changed row on this engine, and the writer accepts it', function () {
+    $db = EngineDatabase::engine();
+    $tenantName = payEngineTenantName();
+
+    $db->recreate($tenantName);
+
+    try {
+        $sessions = payEngineTwoSessions();
+        ['first' => $first] = $sessions;
+        $structure = payEngineStructure(['updated_at' => '2031-01-15 00:00:00.000']);
+        $first->table('salary_structures')->insert($structure);
+
+        // MySQL and MariaDB count changed rows: the same value reports 0, and the writer must not read that as a failure.
+        expect($first->table('salary_structures')->where('id', $structure['id'])->update(['updated_at' => '2031-01-15 00:00:00.000']))->toBe(0);
+
+        payEngineAs($sessions['firstName'], static fn () => app(SalaryStructureWriter::class)->touch($structure['id'], '2031-01-15 00:00:00.000'));
+
+        expect($first->table('salary_structures')->where('id', $structure['id'])->count())->toBe(1);
+    } finally {
+        DB::purge('t048_second');
+        $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');

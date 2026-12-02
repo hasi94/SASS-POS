@@ -341,6 +341,8 @@ it('treats every input that breaks the core\'s rules as a programming error with
     'an earning on a gross-based method' => [scInput('1', 2, [scLine('A', 'earning', 'percent_of_gross', false, null, '5')]), 'An earning cannot use a gross-based method.'],
     'a taxable deduction' => [scInput('1', 2, [scLine('A', 'deduction', 'fixed', true, '5')]), 'A deduction cannot be marked taxable.'],
     'an amount outside the grammar' => [scInput('1', 2, [scLine('A', 'earning', 'fixed', false, '-5')]), 'An amount is not a money string.'],
+    'a percent above 100 (S-1)' => [scInput('1', 2, [scLine('A', 'earning', 'percent_of_basic', false, null, '100.0001')]), 'A percent is above 100.'],
+    'a percent of 999.9999 (S-1)' => [scInput('1', 2, [scLine('A', 'deduction', 'percent_of_gross', false, null, '999.9999')]), 'A percent is above 100.'],
     'a percent outside the grammar' => [scInput('1', 2, [scLine('A', 'earning', 'percent_of_basic', false, null, '1000')]), 'A percent is not a percentage string.'],
 ]);
 

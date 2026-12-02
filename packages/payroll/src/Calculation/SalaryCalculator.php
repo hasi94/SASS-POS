@@ -180,6 +180,10 @@ final class SalaryCalculator
                 throw new InvalidArgumentException('A percent is not a percentage string.');
             }
 
+            if (BigDecimal::of($line->percent)->isGreaterThan(100)) {
+                throw new InvalidArgumentException('A percent is above 100.');
+            }
+
             return;
         }
 

@@ -224,10 +224,17 @@ it('reports a scratch operation with no key check and one checking the wrong key
     expect(popsViolations($none, ['a holder of nothing' => PayrollWorld::nobody(), 'a null actor' => null]))
         ->toBe(['ScratchNoKey: a holder of nothing', 'ScratchNoKey: a null actor']);
 
+    // A scratch write that checks the structure view key instead of the manage key, driven through the sweep's own
+    // violation function with the actors the sweep gives a manage operation: only the view-key holder gets through,
+    // and that holder is the one offender reported.
     $wrong = ['ScratchWrongKey' => fn (?string $actor) => PayrollOps::getComponent(PayrollOps::ulid(), $actor)];
 
-    // One checking the structure view key for a write is caught by the exact-key rule: view alone must not open a write.
-    expect(PayrollOps::refusal(fn () => $wrong['ScratchWrongKey'](PayrollWorld::definer())))->toBe(['not_permitted', null, []]);
+    expect(popsViolations($wrong, [
+        'a null actor' => null,
+        'a holder of nothing' => PayrollWorld::nobody(),
+        'a holder of '.PayrollPermissions::SALARIES_MANAGE.' alone' => PayrollWorld::actor('only-sm', [PayrollPermissions::SALARIES_MANAGE]),
+        'a holder of '.PayrollPermissions::STRUCTURES_VIEW.' alone' => PayrollWorld::actor('only-sv', [PayrollPermissions::STRUCTURES_VIEW]),
+    ]))->toBe(['ScratchWrongKey: a holder of '.PayrollPermissions::STRUCTURES_VIEW.' alone']);
 
     // A scratch directory holding an unmapped slice is not equal to the map.
     $directory = sys_get_temp_dir().'/payroll-scratch-'.uniqid();

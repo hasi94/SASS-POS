@@ -25,7 +25,8 @@ use Throwable;
 | Structure lines carry the amount `55555.5555` and the percentage `77.7777`, and a
 | structure the description `sentinel-structure-description`. Every operation, a
 | set of refusals that carry them in their own bodies and a forced database
-| failure on every writer statement run; the test then looks in every audit row,
+| failure on the structure and line inserts run (all 11 writer statements are
+| forced to fail in `PayrollWriteFailureTest`); the test then looks in every audit row,
 | every captured log record, every thrown exception (message, string form, trace,
 | previous chain, error info), every refusal (message, field, context) and every
 | table that is not allowed to hold them. It looks for each sentinel as the
@@ -83,8 +84,8 @@ function psentException(Throwable $failure): string
     for ($e = $failure; $e !== null; $e = $e->getPrevious()) {
         $text .= $e->getMessage()."\n".$e->__toString()."\n".$e->getTraceAsString()."\n".json_encode($e instanceof PDOException ? $e->errorInfo : null)."\n";
 
-        if ($failure instanceof PayrollRefused) {
-            $text .= (string) $failure->field."\n".json_encode($failure->context)."\n";
+        if ($e instanceof PayrollRefused) {
+            $text .= (string) $e->field."\n".json_encode($e->context)."\n";
         }
     }
 
@@ -146,7 +147,7 @@ function psentRun(): array
     $record(fn () => PayrollOps::createStructure(PayrollOps::structureBody(['description' => PSENT_DESCRIPTION]), $reader));
     $record(fn () => PayrollOps::deleteStructure($structure, $actor));
 
-    // A forced database failure on every writer statement: the bound values are the sentinels.
+    // A forced database failure on the structure and line inserts: the bound values are the sentinels.
     PayrollSeed::connection()->unprepared("create trigger psent_lines before insert on salary_structure_components begin select raise(abort, 'DRIVER ".PSENT_AMOUNT."'); end");
     PayrollSeed::connection()->unprepared("create trigger psent_structures before insert on salary_structures begin select raise(abort, 'DRIVER ".PSENT_DESCRIPTION."'); end");
 
@@ -264,4 +265,11 @@ it('shows why the sweep runs under the production exception setting: with frame 
 
     expect($trace)->not->toBe('')
         ->and(psentFindings($trace))->toBe([]);
+});
+
+it('reads the field and the context of every refusal in an exception chain, not only the outermost one (S-2)', function () {
+    $inner = PayrollRefused::because(PayrollRefusal::UnknownField, 'x', PSENT_DESCRIPTION);
+    $outer = new \RuntimeException('wrapped', 0, $inner);
+
+    expect(psentFindings(psentException($outer)))->toContain(PSENT_DESCRIPTION);
 });

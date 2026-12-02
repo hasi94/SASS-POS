@@ -58,7 +58,7 @@ class SalaryStructureWriter
     }
 
     /**
-     * Stamp `updated_at` of a live row (a line replacement changed its lines).
+     * Stamp `updated_at` of a live row (a line replacement changed its lines). Accepts a report of 0 or 1 changed rows.
      */
     public function touch(string $id, string $now): void
     {
@@ -68,7 +68,10 @@ class SalaryStructureWriter
             throw PayrollWriteFailed::from($failure, 'salary_structures', 'touch');
         }
 
-        $this->exactlyOne($changed);
+        // MySQL reports changed rows, so a timestamp equal to the stored one reports 0; the row is still the right one.
+        if ($changed > 1) {
+            throw new RuntimeException('A structure write changed an unexpected number of rows.');
+        }
     }
 
     public function setActive(string $id, bool $active, string $now): void

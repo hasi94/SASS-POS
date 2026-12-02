@@ -273,3 +273,28 @@ it('writes a line with exactly one of amount and percent, deletes exactly the na
 
     expect(PayrollSeed::count('salary_structure_components'))->toBe(1);
 });
+
+it('accepts a touch that changes no row, as MySQL reports an equal timestamp, and still refuses the other writers\' zero (W-2)', function () {
+    $id = PayrollSeed::structure('OFFICE');
+    $writer = app(SalaryStructureWriter::class);
+
+    // MySQL counts changed rows, so setting updated_at to the value it already holds reports 0. The stand-in counts matched
+    // rows, so a trigger that ignores the update stands in for that report.
+    PayrollSeed::connection()->unprepared('create trigger pw2_ignore before update on salary_structures begin select raise(ignore); end');
+
+    $writer->touch($id, PayrollSeed::NOW);
+
+    expect(PayrollSeed::row('salary_structures', $id)['updated_at'])->toBe(PayrollSeed::NOW)
+        ->and(fn () => $writer->softDelete($id, PayrollSeed::NOW))->toThrow(RuntimeException::class)
+        ->and(fn () => $writer->setActive($id, false, PayrollSeed::NOW))->toThrow(RuntimeException::class);
+});
+
+it('touches the same structure twice with one timestamp (W-2)', function () {
+    $id = PayrollSeed::structure('OFFICE');
+    $writer = app(SalaryStructureWriter::class);
+
+    $writer->touch($id, '2026-11-11 10:00:00.000');
+    $writer->touch($id, '2026-11-11 10:00:00.000');
+
+    expect(PayrollSeed::row('salary_structures', $id)['updated_at'])->toBe('2026-11-11 10:00:00.000');
+});
