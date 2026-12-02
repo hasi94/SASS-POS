@@ -113,7 +113,7 @@ it('leaves every earlier checksum as the file was shipped, and records the two n
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $rows = alCatalogueRows();
 
-    expect($rows)->toHaveCount(119);
+    expect($rows)->toHaveCount(122);
 
     foreach ($rows as $row) {
         $source = (string) file_get_contents($directory.'/'.$row['migration'].'.php');
@@ -123,12 +123,12 @@ it('leaves every earlier checksum as the file was shipped, and records the two n
     }
 });
 
-it('ships an example environment file whose required schema version is the catalogue top, 119 (AC-3)', function () {
+it('ships an example environment file whose required schema version is the catalogue top, 122 (AC-3)', function () {
     $example = (string) file_get_contents(base_path('.env.example'));
 
     expect(preg_match('/^APP_REQUIRED_SCHEMA_VERSION=(\d+)\s*$/m', $example, $match))->toBe(1);
 
     $rows = alCatalogueRows();
 
-    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(119);
+    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(122);
 });

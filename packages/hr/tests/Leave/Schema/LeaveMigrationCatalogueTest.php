@@ -78,8 +78,8 @@ it('keeps the leave rows on top, with versions increasing by one from one (AC-3)
     $versions = array_column($rows, 'version');
 
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key')
-        ->and(end($rows)['version'])->toBe(119);
+        ->and(end($rows)['migration'])->toBe('2026_11_30_004603_create_expense_payments_table')
+        ->and(end($rows)['version'])->toBe(122);
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-3)', function () {
@@ -90,7 +90,7 @@ it('leaves every earlier checksum as the file was shipped, and records every row
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $rows = leaveCatalogueRows();
 
-    expect($rows)->toHaveCount(119);
+    expect($rows)->toHaveCount(122);
 
     foreach ($rows as $row) {
         $source = (string) file_get_contents($directory.'/'.$row['migration'].'.php');
@@ -107,5 +107,5 @@ it('ships an example environment file whose required schema version equals the c
 
     $rows = leaveCatalogueRows();
 
-    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(119);
+    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(122);
 });
