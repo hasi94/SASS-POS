@@ -186,7 +186,11 @@ function closeOutNewTables(): array
     // exercise never records an expense.
     $t046 = ['expense_categories', 'expenses', 'expense_payments'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044, $t046));
+    // T-048's five payroll tables are excluded the same way: this sweep's
+    // exercise never writes a component, a structure, a line, an assignment or an override.
+    $t048 = ['pay_components', 'salary_structures', 'salary_structure_components', 'employee_salary_assignments', 'employee_salary_components'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044, $t046, $t048));
 }
 
 /**

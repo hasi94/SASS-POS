@@ -15,6 +15,7 @@ use Flexipos\Kernel\Schema\SchemaServiceProvider;
 use Flexipos\Kernel\Tenancy\TenancyServiceProvider;
 use Flexipos\Notifications\NotificationsServiceProvider;
 use Flexipos\Organization\OrganizationServiceProvider;
+use Flexipos\Payroll\PayrollServiceProvider;
 use Flexipos\Platform\PlatformServiceProvider;
 use Flexipos\PluginSdk\PluginSdkServiceProvider;
 use Flexipos\Pricing\PricingServiceProvider;
@@ -40,6 +41,7 @@ return [
     CustomersServiceProvider::class,
     FinanceServiceProvider::class,
     HrServiceProvider::class,
+    PayrollServiceProvider::class,
     PricingServiceProvider::class,
     SalesServiceProvider::class,
     PurchasingServiceProvider::class,

@@ -178,6 +178,10 @@ it('matches T-027s own exact column map: quantities/money (18,4), factor columns
         // T-046 step A1: the one decimal of the expense and of its payment.
         '2026_11_30_004602_create_expenses_table.php' => [['amount', 18, 4]],
         '2026_11_30_004603_create_expense_payments_table.php' => [['amount', 18, 4]],
+        // T-048 step A2: the payroll money and percentage columns.
+        '2026_12_03_004803_create_salary_structure_components_table.php' => [['amount', 18, 4], ['percent', 9, 4]],
+        '2026_12_03_004804_create_employee_salary_assignments_table.php' => [['basic_salary', 18, 4]],
+        '2026_12_03_004805_create_employee_salary_components_table.php' => [['amount', 18, 4], ['percent', 9, 4]],
     ];
 
     foreach ($expected as $file => $columns) {

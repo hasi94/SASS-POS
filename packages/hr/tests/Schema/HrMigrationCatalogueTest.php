@@ -68,9 +68,9 @@ it('keeps the HR rows on top, with versions increasing by one from one (AC-5)', 
     // and its review added an index file after them. T-044 step 1 puts its five
     // leave tables on top of those. T-045 step 1 adds its expand file and its
     // one contract file on top of the leave tables. T-046 then put its three
-    // expense tables on top of those, so the last row is its payment table.
+    // expense tables on top of those, and T-048 its five payroll tables on top of them, so the last row is its override table.
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_30_004603_create_expense_payments_table');
+        ->and(end($rows)['migration'])->toBe('2026_12_03_004805_create_employee_salary_components_table');
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-5)', function () {
