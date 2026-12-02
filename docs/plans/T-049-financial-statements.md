@@ -391,7 +391,7 @@ Commands, from `modules/host` (Git Bash):
 
 ### Chunk E: cross-checks, permissions and tenancy (ends green; about 3 h)
 
-- [ ] **Step E1: `StatementInvariantsTest`.** *(AC-48 to AC-52, AC-46 equation, AC-32.)*
+- [x] **Step E1: `StatementInvariantsTest`.** *(AC-48 to AC-52, AC-46 equation, AC-32.)*
   - AC-48: the unfiltered trial balance balanced as at every month end of 2026 and at 2026-01-14; period mode for January, February and the year.
   - AC-49: the balance sheet balanced at the same dates and 2026-12-31; each account's natural figure equals the trial balance net; `total_assets` = Σ asset nets.
   - AC-50: the two worked pairs, and the identity on (2026-02-15, 2026-12-31) with and without the `year_close` fixture; the equity movement is computed in the test from the general ledger of each equity account over the range, excluding `year_close` entries and their reversals by their `source_type` and `reversal_of_id` as returned.
