@@ -4,6 +4,19 @@ declare(strict_types=1);
 
 namespace Flexipos\Payroll\Registry;
 
+use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructureHandler;
+use Flexipos\Payroll\Features\CreatePayComponent\CreatePayComponentHandler;
+use Flexipos\Payroll\Features\CreateSalaryStructure\CreateSalaryStructureHandler;
+use Flexipos\Payroll\Features\DeactivatePayComponent\DeactivatePayComponentHandler;
+use Flexipos\Payroll\Features\DeactivateSalaryStructure\DeactivateSalaryStructureHandler;
+use Flexipos\Payroll\Features\DeletePayComponent\DeletePayComponentHandler;
+use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructureHandler;
+use Flexipos\Payroll\Features\ReactivatePayComponent\ReactivatePayComponentHandler;
+use Flexipos\Payroll\Features\ReactivateSalaryStructure\ReactivateSalaryStructureHandler;
+use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLinesHandler;
+use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponentHandler;
+use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructureHandler;
+
 /**
  * The audit actions payroll declares (T-048 AC-66, D-21), under module
  * `payroll`.
@@ -26,7 +39,20 @@ final class PayrollAuditActions
     public const SUBJECT_OVERRIDE = 'salary_override';
 
     /** @var list<string> */
-    public const ALL = [];
+    public const ALL = [
+        CreatePayComponentHandler::ACTION,
+        UpdatePayComponentHandler::ACTION,
+        DeactivatePayComponentHandler::ACTION,
+        ReactivatePayComponentHandler::ACTION,
+        DeletePayComponentHandler::ACTION,
+        CreateSalaryStructureHandler::ACTION,
+        UpdateSalaryStructureHandler::ACTION,
+        DeactivateSalaryStructureHandler::ACTION,
+        ReactivateSalaryStructureHandler::ACTION,
+        DeleteSalaryStructureHandler::ACTION,
+        ReplaceStructureLinesHandler::ACTION,
+        CloneSalaryStructureHandler::ACTION,
+    ];
 
     private function __construct() {}
 }
