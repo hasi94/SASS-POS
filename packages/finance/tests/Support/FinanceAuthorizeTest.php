@@ -45,7 +45,7 @@ afterAll(function () {
     AccessTenantFixture::deleteRoot();
 });
 
-it('declares exactly the twenty-three keys, none branch-scoped, all in the finance module', function () {
+it('declares exactly the twenty-four keys, none branch-scoped, all in the finance module', function () {
     $declarations = FinancePermissions::declarations();
 
     expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations))->toBe([
@@ -72,6 +72,7 @@ it('declares exactly the twenty-three keys, none branch-scoped, all in the finan
         'finance.expenses.cancel',
         'finance.expenses.pay',
         'finance.expenses.reverse',
+        'finance.reports.view',
     ])->and(FinancePermissions::KEYS)->toBe(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations));
 
     foreach ($declarations as $declaration) {
@@ -109,6 +110,7 @@ it('is found by the registry sweep through the booted provider', function () {
             'finance.periods.post_adjustment',
             'finance.periods.reopen',
             'finance.periods.view',
+            'finance.reports.view',
         ]);
 });
 
@@ -184,6 +186,26 @@ it('declares the seven expense keys under the expenses group and seeds them into
     }
 
     expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.expenses.%')->count())->toBe(0);
+});
+
+it('declares the reports key under the reports group, not branch-scoped, and seeds it into no role (T-049 AC-54)', function () {
+    $reports = array_values(array_filter(
+        FinancePermissions::declarations(),
+        static fn (PermissionDeclaration $d): bool => str_starts_with($d->key, 'finance.reports.'),
+    ));
+
+    expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $reports))->toBe([FinancePermissions::REPORTS_VIEW])
+        ->and(FinancePermissions::REPORTS_VIEW)->toBe('finance.reports.view')
+        ->and(array_map(static fn (PermissionDeclaration $d): string => $d->description, $reports))->toBe([
+            'Read the trial balance, general ledger, profit and loss and balance sheet.',
+        ])
+        ->and(FinancePermissions::KEYS[array_key_last(FinancePermissions::KEYS)])->toBe(FinancePermissions::REPORTS_VIEW);
+
+    foreach ($reports as $declaration) {
+        expect($declaration->group)->toBe('reports')->and($declaration->module)->toBe('finance')->and($declaration->isBranchScoped)->toBeFalse();
+    }
+
+    expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.reports.%')->count())->toBe(0);
 });
 
 it('answers allows() true for a holder and false for anyone else without refusing (T-042 AC-32)', function () {
