@@ -234,6 +234,41 @@ class PeriodRows
         return $this->coveringOrNull($row, $date);
     }
 
+    /**
+     * Every fiscal period that touches at least one of the date ranges, by
+     * `start_date`, in one statement (T-049 R2.4, AC-3). A range is
+     * `[from, to]`, both inclusive; a period touches it when it starts on or
+     * before `to` and ends on or after `from`. An as-at report passes
+     * `[[d, d]]`, which finds the one period containing `d`. Informational only:
+     * it feeds a statement's `provisional` flag and never a figure.
+     *
+     * @param  list<array{0: string, 1: string}>  $ranges
+     * @return list<object>
+     */
+    public function periodsTouchingUnlocked(array $ranges): array
+    {
+        $query = $this->periods();
+
+        $query->where(static function (Builder $touching) use ($ranges): void {
+            foreach ($ranges as [$from, $to]) {
+                $touching->orWhere(static function (Builder $one) use ($from, $to): void {
+                    $one->where('start_date', '<=', $to)->where('end_date', '>=', $from);
+                });
+            }
+        });
+
+        return array_values($query->orderBy('start_date')->get()->all());
+    }
+
+    /**
+     * The fiscal year whose dates contain `$date`, whatever its status, or
+     * null (T-049 R2.4, AC-44): the year that splits a balance sheet's result.
+     */
+    public function yearCoveringUnlocked(string $date): ?object
+    {
+        return $this->years()->where('start_date', '<=', $date)->where('end_date', '>=', $date)->orderBy('start_date')->first();
+    }
+
     private function coveringOrNull(?object $row, string $date): ?object
     {
         return $row !== null && (string) $row->end_date >= $date ? $row : null;
