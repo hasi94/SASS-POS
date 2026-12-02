@@ -3,6 +3,9 @@
 use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Finance\PostedEntry;
 use Flexipos\Finance\Exceptions\FinanceRefused;
+use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalance;
+use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceHandler;
+use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceResult;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriod;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriodHandler;
 use Flexipos\Finance\Registry\FinancePermissions;
@@ -243,4 +246,12 @@ function stmStatements(callable $work): array
     }
 
     return ['finance' => $recorder->finance, 'other' => $recorder->other, 'thrown' => $thrown, 'begun' => $recorder->begun];
+}
+
+/**
+ * @param  array<array-key, mixed>  $body
+ */
+function stmTrialBalance(array $body, ?string $actor): GetTrialBalanceResult
+{
+    return app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance($body, $actor));
 }
