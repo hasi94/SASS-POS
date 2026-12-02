@@ -15,6 +15,14 @@ use Flexipos\Finance\Features\CreateFiscalYear\CreateFiscalYear;
 use Flexipos\Finance\Features\CreateFiscalYear\CreateFiscalYearHandler;
 use Flexipos\Finance\Features\DeleteAccount\DeleteAccount;
 use Flexipos\Finance\Features\DeleteAccount\DeleteAccountHandler;
+use Flexipos\Finance\Features\GetBalanceSheet\GetBalanceSheet;
+use Flexipos\Finance\Features\GetBalanceSheet\GetBalanceSheetHandler;
+use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedger;
+use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerHandler;
+use Flexipos\Finance\Features\GetProfitAndLoss\GetProfitAndLoss;
+use Flexipos\Finance\Features\GetProfitAndLoss\GetProfitAndLossHandler;
+use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalance;
+use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceHandler;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriod;
 use Flexipos\Finance\Features\TransitionFiscalPeriod\TransitionFiscalPeriodHandler;
 use Flexipos\Kernel\Schema\Support\SourceRules;
@@ -613,5 +621,369 @@ it('AC-57: a delete waits on the shared lock an assignment holds, then is refuse
     } finally {
         DB::purge('t032_second');
         $db->drop($tenantName);
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+/*
+|--------------------------------------------------------------------------
+| T-049 step F2 - the financial statements' engine clauses (AC-63, E-1 to E-6).
+| NOT VERIFIED while ENGINE_HOLD is set.
+|--------------------------------------------------------------------------
+|
+| The six cases below are written for gate G-1 and have NEVER BEEN RUN against
+| an engine: nothing in them is claimed to pass, and no result of them appears in
+| any report. Under the hold **nothing connects**: every case ends in the same
+| skip as the cases above, and only the first case of this file, the one that
+| refuses to reach the engine at all, runs.
+|
+| Each case is `[ENGINE] T-049 ...`, uses the one database this file already owns
+| (`flexipos_t8test_t032_tenant`, created and dropped by its exact name through
+| `EngineDatabase`, never by a sweep and never by LIKE), and reaches the four
+| reports through their real handlers on the first or the second session, with
+| the permission resolver the file binds (allow everything).
+|
+| - E-1 and E-2 read the plan: `EXPLAIN` of each statement the reports send, as
+|   the statement log recorded it, with its bindings written in.
+| - E-3 is the isolation clause: an uncommitted two-line posting on one session
+|   is wholly out of every figure on the other, wholly in after its commit, and
+|   a ledger page and the sums beside it agree with a posting committed between
+|   two pages only on the next page.
+| - E-4 is the wide-number clause the SQLite stand-in cannot hold (about 15
+|   significant digits): `99999999999999.9999` and `0.0001`.
+| - E-5 is a **timing harness**, not an assertion: it records four timings
+|   against five seconds and one second. A miss opens the projection task
+|   (FP-502 or a statements projection, patterns section 5); it does not fail.
+| - E-6 is the number-order assumption of AC-28 on the engine's own collation.
+*/
+
+/**
+ * One chart, one fiscal year and the two accounts the statements' engine cases read, on the first session; the year through
+ * the real handler, the accounts raw.
+ *
+ * @param  array{first: Connection, second: Connection, firstName: string, secondName: string}  $sessions
+ * @return array{cash: string, sales: string, period: string, year: string}
+ */
+function financeEngineStatementsWorld(array $sessions): array
+{
+    $first = $sessions['first'];
+    $year = financeEngineCreateYear($first, $sessions['firstName'], 'FY2026', '2026-01-01');
+
+    $cash = financeEngineId();
+    $sales = financeEngineId();
+
+    $first->table('accounts')->insert([
+        financeEngineAccountRow('1100', ['id' => $cash, 'name' => 'Cash', 'subtype' => 'cash']),
+        financeEngineAccountRow('4100', ['id' => $sales, 'name' => 'Sales', 'type' => 'revenue', 'subtype' => 'sales', 'normal_balance' => 'credit']),
+    ]);
+
+    return ['cash' => $cash, 'sales' => $sales, 'period' => $year['periods'][0], 'year' => $year['year']];
+}
+
+/**
+ * One balanced two-line entry written raw on a session: `$amount` debited to `$debit` and credited to `$credit`.
+ */
+function financeEngineStatementsEntry(Connection $connection, string $period, string $number, string $date, string $debit, string $credit, string $amount): string
+{
+    $id = financeEngineId();
+
+    $connection->table('journal_entries')->insert([
+        'id' => $id, 'number' => $number, 'entry_date' => $date, 'period_id' => $period, 'branch_id' => null, 'source_type' => 'manual',
+        'source_id' => null, 'source_purpose' => null, 'status' => 'posted', 'total_debit' => $amount, 'total_credit' => $amount,
+        'description' => null, 'reversal_of_id' => null, 'reversed_by_id' => null, 'payload_fingerprint' => str_repeat('0', 64),
+        'posted_at' => now(), 'posted_by' => null, 'is_auto' => true, 'created_by' => null, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $connection->table('journal_lines')->insert([
+        ['id' => financeEngineId(), 'entry_id' => $id, 'line_no' => 1, 'account_id' => $debit, 'debit' => $amount, 'credit' => '0.0000', 'created_at' => now()],
+        ['id' => financeEngineId(), 'entry_id' => $id, 'line_no' => 2, 'account_id' => $credit, 'debit' => '0.0000', 'credit' => $amount, 'created_at' => now()],
+    ]);
+
+    return $id;
+}
+
+/**
+ * The statements a call sends on one session, with their bindings.
+ *
+ * @return array{0: list<array{query: string, bindings: list<mixed>}>, 1: mixed}
+ */
+function financeEngineStatementsLog(Connection $connection, callable $work): array
+{
+    $recorder = new class
+    {
+        public bool $active = true;
+
+        /** @var list<array{query: string, bindings: list<mixed>}> */
+        public array $log = [];
+    };
+
+    $connection->listen(static function ($query) use ($recorder): void {
+        if ($recorder->active) {
+            $recorder->log[] = ['query' => (string) $query->sql, 'bindings' => array_values($query->bindings)];
+        }
+    });
+
+    try {
+        $result = $work();
+    } finally {
+        $recorder->active = false;
+    }
+
+    return [$recorder->log, $result];
+}
+
+/**
+ * The `EXPLAIN` rows of one recorded statement, its bindings written in as quoted values.
+ *
+ * @param  array{query: string, bindings: list<mixed>}  $statement
+ * @return list<array<string, mixed>>
+ */
+function financeEngineStatementsExplain(Connection $connection, array $statement): array
+{
+    $bindings = $statement['bindings'];
+    $sql = (string) preg_replace_callback('/\?/', static fn (): string => $connection->getPdo()->quote((string) array_shift($bindings)), $statement['query']);
+
+    return array_map(static fn (object $row): array => (array) $row, $connection->select('explain '.$sql));
+}
+
+it('[ENGINE] T-049 E-1: each of the three reports is one grouped journal statement that reads the entry date index for a bounded range and sorts no line table', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+        $actor = financeEngineId();
+
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000001', '2026-01-10', $world['cash'], $world['sales'], '10.0000');
+
+        $reports = [
+            'trial balance as at' => fn () => app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance(['as_at' => '2026-01-31'], $actor)),
+            'profit and loss for the year' => fn () => app(GetProfitAndLossHandler::class)->handle(new GetProfitAndLoss(['from' => '2026-01-01', 'to' => '2026-12-31'], $actor)),
+            'balance sheet' => fn () => app(GetBalanceSheetHandler::class)->handle(new GetBalanceSheet(['as_at' => '2026-01-31'], $actor)),
+        ];
+
+        foreach ($reports as $name => $report) {
+            [$log] = financeEngineStatementsLog($sessions['first'], static fn () => financeEngineAs($sessions['firstName'], $report));
+            $journal = array_values(array_filter($log, static fn (array $statement): bool => str_contains($statement['query'], 'journal_lines')));
+
+            // One statement reads the journal, grouped by account, and no statement runs per account.
+            expect($journal)->toHaveCount(1, $name)
+                ->and(strtolower($journal[0]['query']))->toContain('group by');
+
+            foreach (financeEngineStatementsExplain($sessions['first'], $journal[0]) as $row) {
+                // The line table is never sorted; the entry table is reached by a key for a bounded date range.
+                expect((string) ($row['Extra'] ?? ''))->not->toContain('filesort');
+
+                if (($row['table'] ?? null) === 'e') {
+                    expect($row['key'] ?? null)->not->toBeNull();
+                }
+            }
+        }
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('[ENGINE] T-049 E-2: the general ledger reads the account\'s lines through (account_id, entry_id), the page bounded by its limit', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000001', '2026-01-10', $world['cash'], $world['sales'], '10.0000');
+
+        [$log] = financeEngineStatementsLog($sessions['first'], static fn () => financeEngineAs($sessions['firstName'], static fn () => app(GetGeneralLedgerHandler::class)->handle(
+            new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31', 'page_size' => 2], financeEngineId())
+        )));
+        $journal = array_values(array_filter($log, static fn (array $statement): bool => str_contains($statement['query'], 'journal_lines')));
+
+        expect($journal)->toHaveCount(1)
+            ->and(strtolower($journal[0]['query']))->toContain('limit 3');
+
+        $keys = [];
+
+        foreach (financeEngineStatementsExplain($sessions['first'], $journal[0]) as $row) {
+            if (($row['table'] ?? null) === 'l') {
+                $keys[] = (string) ($row['key'] ?? '');
+            }
+        }
+
+        expect($keys)->not->toBe([])
+            ->and(array_unique($keys))->toBe(['journal_lines_account_id_entry_id_index']);
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('[ENGINE] T-049 E-3: an uncommitted posting is wholly out of every report on the other session and wholly in after its commit; a page and its balance are one statement', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+        $first = $sessions['first'];
+        $actor = financeEngineId();
+
+        financeEngineStatementsEntry($first, $world['period'], 'JE-000001', '2026-01-05', $world['cash'], $world['sales'], '10.0000');
+
+        $balance = static fn (): array => financeEngineAs($sessions['secondName'], static fn (): array => [
+            app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance(['as_at' => '2026-01-31'], $actor))->toArray()['total_debit'],
+            app(GetBalanceSheetHandler::class)->handle(new GetBalanceSheet(['as_at' => '2026-01-31'], $actor))->toArray()['total_assets'],
+            app(GetProfitAndLossHandler::class)->handle(new GetProfitAndLoss(['from' => '2026-01-01', 'to' => '2026-01-31'], $actor))->toArray()['total_revenue']['current'],
+            app(GetGeneralLedgerHandler::class)->handle(new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31'], $actor))->toArray()['closing_balance'],
+        ]);
+
+        $first->beginTransaction();
+
+        try {
+            financeEngineStatementsEntry($first, $world['period'], 'JE-000002', '2026-01-20', $world['cash'], $world['sales'], '25.0000');
+
+            // Held open: no figure of any report on the second session includes either line.
+            expect($balance())->toBe(['10.0000', '10.0000', '10.0000', '10.0000']);
+
+            $first->commit();
+        } finally {
+            if ($first->transactionLevel() > 0) {
+                $first->rollBack();
+            }
+        }
+
+        // Committed: both lines are in every figure.
+        expect($balance())->toBe(['35.0000', '35.0000', '35.0000', '35.0000']);
+
+        // A page and its balance are one statement: a posting committed between two pages changes the next page only.
+        $page = static fn (array $cursor): array => financeEngineAs($sessions['secondName'], static fn (): array => app(GetGeneralLedgerHandler::class)->handle(
+            new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31', 'page_size' => 1] + $cursor, $actor)
+        )->toArray());
+
+        $one = $page([]);
+
+        financeEngineStatementsEntry($first, $world['period'], 'JE-000003', '2026-01-06', $world['cash'], $world['sales'], '100.0000');
+
+        $two = $page(['after_entry_date' => $one['next_after_entry_date'], 'after_number' => $one['next_after_number'], 'after_line_no' => $one['next_after_line_no']]);
+
+        expect($one['closing_balance'])->toBe('35.0000')
+            ->and($two['closing_balance'])->toBe('135.0000')
+            ->and($two['rows'][0]['running_balance'])->toBe('135.0000');
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('[ENGINE] T-049 E-4: a sum above 15 significant digits comes back exact and in full through each report', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+        $actor = financeEngineId();
+
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000001', '2026-01-10', $world['cash'], $world['sales'], '99999999999999.9999');
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000002', '2026-01-11', $world['cash'], $world['sales'], '0.0001');
+
+        $read = static fn (callable $report): mixed => financeEngineAs($sessions['firstName'], $report);
+
+        $trial = $read(static fn (): array => app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance(['as_at' => '2026-01-31'], $actor))->toArray());
+        $profit = $read(static fn (): array => app(GetProfitAndLossHandler::class)->handle(new GetProfitAndLoss(['from' => '2026-01-01', 'to' => '2026-01-31'], $actor))->toArray());
+        $sheet = $read(static fn (): array => app(GetBalanceSheetHandler::class)->handle(new GetBalanceSheet(['as_at' => '2026-01-31'], $actor))->toArray());
+        $ledger = $read(static fn (): array => app(GetGeneralLedgerHandler::class)->handle(new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31'], $actor))->toArray());
+
+        expect($trial['total_debit'])->toBe('100000000000000.0000')
+            ->and($trial['total_credit'])->toBe('100000000000000.0000')
+            ->and($trial['is_balanced'])->toBeTrue()
+            ->and($profit['total_revenue'])->toBe(['current' => '100000000000000.0000'])
+            ->and($sheet['total_assets'])->toBe('100000000000000.0000')
+            ->and($sheet['is_balanced'])->toBeTrue()
+            ->and($ledger['total_debit'])->toBe('100000000000000.0000')
+            ->and($ledger['closing_balance'])->toBe('100000000000000.0000');
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('[ENGINE] T-049 E-5: the timing harness for three million lines records the four timings against five seconds and one second; a miss opens the projection task and fails nothing', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+        $first = $sessions['first'];
+        $actor = financeEngineId();
+
+        // Foreign keys are off on both sessions. A set-based insert: a table of 0 to 999, crossed with itself, makes
+        // 1,000,000 numbers; 1,500,000 entries of two lines each are 3,000,000 lines.
+        $first->statement('create temporary table t049_n (n int not null primary key)');
+        $first->statement('insert into t049_n select a.d + 10 * b.d + 100 * c.d from (select 0 d union all select 1 union all select 2 union all select 3 union all select 4 union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) a cross join (select 0 d union all select 1 union all select 2 union all select 3 union all select 4 union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) b cross join (select 0 d union all select 1 union all select 2 union all select 3 union all select 4 union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) c');
+
+        $first->statement(
+            "insert into journal_entries (id, number, entry_date, period_id, branch_id, source_type, source_id, source_purpose, status, total_debit, total_credit, description, reversal_of_id, reversed_by_id, payload_fingerprint, posted_at, posted_by, is_auto, created_by, created_at, updated_at)
+             select concat('E', lpad(x.k, 25, '0')), concat('JE-', lpad(x.k, 7, '0')), date_add('2026-01-01', interval (x.k mod 360) day), ?, null, 'manual', null, null, 'posted', 1, 1, null, null, null, repeat('0', 64), now(), null, 1, null, now(), now()
+             from (select a.n * 1000 + b.n as k from t049_n a cross join t049_n b where a.n < 1500) x",
+            [$world['period']],
+        );
+        $first->statement(
+            "insert into journal_lines (id, entry_id, line_no, account_id, debit, credit, created_at)
+             select concat('L', lpad(x.k * 2 + s.line_no, 25, '0')), concat('E', lpad(x.k, 25, '0')), s.line_no, if(s.line_no = 1, ?, ?), if(s.line_no = 1, 1, 0), if(s.line_no = 1, 0, 1), now()
+             from (select a.n * 1000 + b.n as k from t049_n a cross join t049_n b where a.n < 1500) x cross join (select 1 as line_no union all select 2) s",
+            [$world['cash'], $world['sales']],
+        );
+
+        $time = static function (callable $report): float {
+            $start = microtime(true);
+            $report();
+
+            return microtime(true) - $start;
+        };
+
+        $timings = [
+            'trial balance as at (limit 5 s)' => $time(static fn () => financeEngineAs($sessions['firstName'], static fn () => app(GetTrialBalanceHandler::class)->handle(new GetTrialBalance(['as_at' => '2026-12-31'], $actor)))),
+            'balance sheet (limit 5 s)' => $time(static fn () => financeEngineAs($sessions['firstName'], static fn () => app(GetBalanceSheetHandler::class)->handle(new GetBalanceSheet(['as_at' => '2026-12-31'], $actor)))),
+            'profit and loss for a year (limit 5 s)' => $time(static fn () => financeEngineAs($sessions['firstName'], static fn () => app(GetProfitAndLossHandler::class)->handle(new GetProfitAndLoss(['from' => '2026-01-01', 'to' => '2026-12-31'], $actor)))),
+            'general ledger page (limit 1 s)' => $time(static fn () => financeEngineAs($sessions['firstName'], static fn () => app(GetGeneralLedgerHandler::class)->handle(new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-12-31', 'page_size' => 50], $actor)))),
+        ];
+
+        // Recorded, never asserted: a measured miss opens FP-502 or a statements projection, it does not fail this task.
+        fwrite(STDERR, "\n[T-049 E-5] ".json_encode($timings)."\n");
+
+        expect(count($timings))->toBe(4);
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
+    }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
+
+it('[ENGINE] T-049 E-6: JE-000009 comes before JE-000010 on the engine\'s collation, and a lower-case cursor number is folded to the stored one', function () {
+    $db = EngineDatabase::engine();
+    $db->recreate(financeEngineTenantName());
+
+    try {
+        $sessions = financeEngineTwoSessions();
+        $world = financeEngineStatementsWorld($sessions);
+        $actor = financeEngineId();
+
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000010', '2026-01-10', $world['cash'], $world['sales'], '2.0000');
+        financeEngineStatementsEntry($sessions['first'], $world['period'], 'JE-000009', '2026-01-10', $world['cash'], $world['sales'], '1.0000');
+
+        $ledger = static fn (array $extra): array => financeEngineAs($sessions['firstName'], static fn (): array => app(GetGeneralLedgerHandler::class)->handle(
+            new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31'] + $extra, $actor)
+        )->toArray());
+
+        $all = $ledger([]);
+        $after = $ledger(['after_entry_date' => '2026-01-10', 'after_number' => 'je-000009', 'after_line_no' => 1]);
+
+        expect(array_map(static fn (array $row): string => (string) $row['entry_number'], $all['rows']))->toBe(['JE-000009', 'JE-000010'])
+            ->and(array_map(static fn (array $row): string => (string) $row['entry_number'], $after['rows']))->toBe(['JE-000010']);
+    } finally {
+        DB::purge('t032_second');
+        $db->drop(financeEngineTenantName());
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
