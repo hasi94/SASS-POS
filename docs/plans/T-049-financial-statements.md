@@ -332,7 +332,7 @@ Commands, from `modules/host` (Git Bash):
 
 ### Chunk B: the pure core (ends green; about 3 h)
 
-- [ ] **Step B1: `StatementInput`.** *(Shape halves of AC-8, AC-9, AC-10, AC-15, AC-17, AC-24, AC-29, AC-33, AC-41; AC-55 refusal half.)* `$F/Statements/StatementInputTest.php`, pure datasets:
+- [x] **Step B1: `StatementInput`.** *(Shape halves of AC-8, AC-9, AC-10, AC-15, AC-17, AC-24, AC-29, AC-33, AC-41; AC-55 refusal half.)* `$F/Statements/StatementInputTest.php`, pure datasets:
   - keys: every AC-8 example (`status`, `source_type`, `account_id` where undefined, `currency`, `period_id`, `year`, `format`, `page`) named together in one `unknown_field`, field = the first, `context.fields` = all;
   - dates: `2026-02-30`, `2026-1-1`, a date-time, null, an integer, an array, a trailing space, a trailing newline, `1999-12-31`, `2100-01-01` refused `invalid_date` naming the field; `2000-01-01` and `2099-12-31` accepted;
   - ranges: `from` after `to` `invalid_range` naming `from`; a one-day range valid; 3660 days valid; 3661 `range_too_large` naming `to` with context exactly `{days: 3661, max: 3660}`; a leap-year span counted right (`2024-01-01` to `2033-12-31` is 3653 days);
@@ -343,7 +343,7 @@ Commands, from `modules/host` (Git Bash):
   - no message or context carries an input value that is free text (AC-55): every refusal's message and context are matched against a sentinel string sent in each field.
   - **M2:** `<=` for `<` in the range length check: the 3660-day row goes red. **M3:** `$` for `\z` in the number pattern: the trailing-newline row goes red.
   - Targeted: that file, `$F/Support/FinanceInputTest.php`.
-- [ ] **Step B2: the assembly.** *(AC-4 PHP half, AC-11, AC-12, AC-13, AC-15, AC-18 to AC-21, AC-34 to AC-36, AC-38, AC-42 to AC-45 arithmetic, AC-3.)* `NaturalSign`, `Figures`, `ChartTree`, `Provisional`, the four row classes. `$F/Statements/StatementAssemblyTest.php` (pure; account rows and sums are hand-built arrays of strings):
+- [x] **Step B2: the assembly.** *(AC-4 PHP half, AC-11, AC-12, AC-13, AC-15, AC-18 to AC-21, AC-34 to AC-36, AC-38, AC-42 to AC-45 arithmetic, AC-3.)* `NaturalSign`, `Figures`, `ChartTree`, `Provisional`, the four row classes. `$F/Statements/StatementAssemblyTest.php` (pure; account rows and sums are hand-built arrays of strings):
   - natural sign for all five types, both sides, opposite-side balances negative and never reclassified; a contra account; the subtype never consulted (a revenue account with an expense subtype name is still revenue);
   - trial balance placement: positive, negative, zero; totals; `difference`; `is_balanced` true, false and null under a filter; period closing = opening + movement debit − movement credit for every row;
   - tree order: depth-first, siblings by `code` then `id` (two siblings with one code differ by id), `sort_order` ignored, an orphan as root; a re-parented account appears under its new parent;
