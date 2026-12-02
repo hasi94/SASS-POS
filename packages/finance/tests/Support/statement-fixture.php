@@ -1,11 +1,15 @@
 <?php
 
+use Brick\Math\BigDecimal;
 use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Finance\PostedEntry;
 use Flexipos\Finance\Exceptions\FinanceRefused;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedger;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerHandler;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerResult;
+use Flexipos\Finance\Features\GetProfitAndLoss\GetProfitAndLoss;
+use Flexipos\Finance\Features\GetProfitAndLoss\GetProfitAndLossHandler;
+use Flexipos\Finance\Features\GetProfitAndLoss\GetProfitAndLossResult;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalance;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceHandler;
 use Flexipos\Finance\Features\GetTrialBalance\GetTrialBalanceResult;
@@ -16,6 +20,7 @@ use Flexipos\Finance\Tests\Support\CashSeed;
 use Flexipos\Finance\Tests\Support\FinanceRefusals;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -265,4 +270,56 @@ function stmTrialBalance(array $body, ?string $actor): GetTrialBalanceResult
 function stmLedger(array $body, ?string $actor): GetGeneralLedgerResult
 {
     return app(GetGeneralLedgerHandler::class)->handle(new GetGeneralLedger($body, $actor));
+}
+
+/**
+ * @param  array<array-key, mixed>  $body
+ */
+function stmProfit(array $body, ?string $actor): GetProfitAndLossResult
+{
+    return app(GetProfitAndLossHandler::class)->handle(new GetProfitAndLoss($body, $actor));
+}
+
+/**
+ * The year-end closing entry (AC-37, AC-46), posted through the posting service with source type `year_close`: every revenue
+ * account debited and every expense account credited by its natural figure for 2026-01-01 to `$date`, and the retained earnings
+ * account (3200) taking the difference. The amounts are read from the profit and loss before the entry exists, then posted as strings.
+ *
+ * @param  array{accounts: array<string, string>, admin: string, viewer: string}  $s
+ */
+function stmYearClose(array $s, string $date): PostedEntry
+{
+    $report = stmProfit(['from' => '2026-01-01', 'to' => $date], $s['viewer'])->toArray();
+    $lines = [];
+    $result = BigDecimal::zero();
+
+    foreach (['revenue', 'cost_of_sales', 'operating_expenses'] as $section) {
+        foreach ($report[$section] as $row) {
+            $amount = BigDecimal::of($row['current']);
+
+            if (! $row['is_postable'] || $amount->isZero()) {
+                continue;
+            }
+
+            if ($section === 'revenue') {
+                $lines[] = ['account_id' => $row['account_id'], 'debit' => (string) $amount];
+                $result = $result->plus($amount);
+            } else {
+                $lines[] = ['account_id' => $row['account_id'], 'credit' => (string) $amount];
+                $result = $result->minus($amount);
+            }
+        }
+    }
+
+    $lines[] = $result->isNegative()
+        ? ['account_id' => $s['accounts']['3200'], 'debit' => (string) $result->negated()]
+        : ['account_id' => $s['accounts']['3200'], 'credit' => (string) $result];
+
+    return jrnPost([
+        'source_type' => 'year_close',
+        'source_id' => strtoupper((string) Str::ulid()),
+        'entry_date' => $date,
+        'description' => 'Year-end closing entry',
+        'lines' => $lines,
+    ], $s['admin']);
 }
