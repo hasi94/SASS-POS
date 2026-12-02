@@ -48,8 +48,8 @@ return new class extends Migration
             IdentifierColumn::required($table, 'created_by');
             $table->dateTime('created_at', 3);
 
-            $table->unique(['employee_id', 'component_id', 'effective_from', 'revision']);
-            $table->index(['employee_id', 'component_id', 'effective_from']);
+            $table->unique(['employee_id', 'component_id', 'effective_from', 'revision'], 'esc_employee_component_date_revision_unique');
+            $table->index(['employee_id', 'component_id', 'effective_from'], 'esc_employee_component_date_index');
             $table->index('component_id');
 
             $table->foreign('employee_id')->references('id')->on('employees');

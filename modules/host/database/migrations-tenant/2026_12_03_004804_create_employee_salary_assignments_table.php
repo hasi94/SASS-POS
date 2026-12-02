@@ -51,7 +51,7 @@ return new class extends Migration
             IdentifierColumn::required($table, 'created_by');
             $table->dateTime('created_at', 3);
 
-            $table->unique(['employee_id', 'effective_from', 'revision']);
+            $table->unique(['employee_id', 'effective_from', 'revision'], 'esa_employee_date_revision_unique');
             $table->index(['employee_id', 'effective_from']);
             $table->index('salary_structure_id');
 

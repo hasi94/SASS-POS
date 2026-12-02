@@ -705,3 +705,52 @@ it('checks the five migrations only create tables (AC-2)', function () {
 
     expect(count(glob(qaPayRoot().'/modules/host/database/migrations-tenant/2026_12_03_0048*.php') ?: []))->toBe(5);
 });
+
+/**
+ * Every index and foreign-key name a migration source gives, default or explicit, as `name`.
+ * A default name is Laravel's `<table>_<columns joined by _>_<type>` (`Blueprint::createIndexName`, unshortened).
+ *
+ * @return list<string>
+ */
+function qaPayIndexNames(string $code): array
+{
+    if (preg_match('/Schema::create\(\s*\'(\w+)\'/', $code, $created) !== 1) {
+        return [];
+    }
+
+    preg_match_all('/->\s*(unique|index|foreign)\(\s*(\[[^\]]*\]|\'[^\']*\')\s*(?:,\s*\'([^\']*)\')?\s*\)/', $code, $matches, PREG_SET_ORDER);
+
+    $names = [];
+
+    foreach ($matches as $match) {
+        preg_match_all('/\'([^\']*)\'/', $match[2], $columns);
+        $explicit = $match[3] ?? '';
+
+        $names[] = $explicit !== '' ? $explicit : strtolower($created[1].'_'.implode('_', $columns[1]).'_'.$match[1]);
+    }
+
+    return $names;
+}
+
+it('keeps every index and foreign-key name of the five payroll migrations within the 64-character identifier limit of MySQL and MariaDB (AC-2)', function () {
+    $examined = 0;
+
+    foreach (glob(qaPayRoot().'/modules/host/database/migrations-tenant/2026_12_03_0048*.php') ?: [] as $path) {
+        foreach (qaPayIndexNames(SourceRules::codeOnly((string) file_get_contents($path))) as $name) {
+            expect(strlen($name))->toBeLessThanOrEqual(64, basename($path).' '.$name.' is '.strlen($name).' characters');
+            $examined++;
+        }
+    }
+
+    fwrite(STDOUT, "\nindex and foreign-key names examined: {$examined}\n");
+
+    expect($examined)->toBeGreaterThanOrEqual(20);
+
+    // Controls: the original column lists give names that really are too long, and a short explicit name is read as given.
+    $original = "<?php Schema::create('employee_salary_components', function (\$table) { \$table->unique(['employee_id', 'component_id', 'effective_from', 'revision']); \$table->index(['employee_id', 'component_id', 'effective_from']); });";
+    $names = qaPayIndexNames($original);
+
+    expect(array_map('strlen', $names))->toBe([82, 72])
+        ->and(qaPayIndexNames("<?php Schema::create('employee_salary_assignments', function (\$table) { \$table->unique(['employee_id', 'effective_from', 'revision']); });"))->toBe(['employee_salary_assignments_employee_id_effective_from_revision_unique'])
+        ->and(qaPayIndexNames("<?php Schema::create('t', function (\$table) { \$table->unique(['a', 'b'], 'short_name'); });"))->toBe(['short_name']);
+});
