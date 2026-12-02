@@ -158,5 +158,5 @@ it('reports an action the audit writer was never told about, as the control for 
     }
 
     expect($message)->toContain('is not declared for module [payroll]')
-        ->and(in_array('payroll_xyz', PayrollAuditActions::ALL, true))->toBeFalse();
+        ->and(PayrollAuditActions::ALL)->not->toContain('payroll_xyz');
 });

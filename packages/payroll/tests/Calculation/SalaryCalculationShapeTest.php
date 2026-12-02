@@ -102,7 +102,7 @@ it('gives every money field exactly four decimals whatever the places are (AC-52
                 ->and(preg_match($pattern, (string) $line['base_amount']))->toBe(1);
         }
     }
-})->with([0, 2, 4]);
+})->with([[0], [2], [4]]);
 
 it('types rounding_places as an int, net_negative as a bool and nothing as a float (AC-52)', function () {
     $result = shapeResult(2);

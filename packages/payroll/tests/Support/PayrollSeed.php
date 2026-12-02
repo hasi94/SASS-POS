@@ -231,13 +231,19 @@ final class PayrollSeed
     }
 
     /**
-     * @return array<string, mixed>|null
+     * One row by id as a plain array; a missing row is a test error.
+     *
+     * @return array<string, mixed>
      */
-    public static function row(string $table, string $id): ?array
+    public static function row(string $table, string $id): array
     {
         $row = self::connection()->table($table)->where('id', $id)->first();
 
-        return $row === null ? null : (array) $row;
+        if ($row === null) {
+            throw new \RuntimeException('No row '.$id.' in '.$table.'.');
+        }
+
+        return (array) $row;
     }
 
     /**

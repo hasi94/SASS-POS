@@ -33,6 +33,7 @@ afterAll(function () {
 });
 
 /**
+ * @param  Page<PayComponentView>  $page
  * @return list<string> the codes of a page
  */
 function lpcCodes(Page $page): array

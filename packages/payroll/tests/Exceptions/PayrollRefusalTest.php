@@ -31,6 +31,16 @@ const PAYROLL_REFUSAL_CODES = [
     'cursor_invalid',
 ];
 
+/**
+ * What a refusal shows, as plain values (or an empty list when nothing was refused).
+ *
+ * @return array{reason?: string, field?: ?string, context?: array<string, mixed>}
+ */
+function payrollShape(?PayrollRefused $refusal): array
+{
+    return $refusal === null ? [] : ['reason' => $refusal->reason->value, 'field' => $refusal->field, 'context' => $refusal->context];
+}
+
 it('has exactly the thirty-three codes of AC-9, in its order (AC-9)', function () {
     expect(array_map(static fn (PayrollRefusal $case): string => $case->value, PayrollRefusal::cases()))
         ->toBe(PAYROLL_REFUSAL_CODES)
@@ -95,29 +105,26 @@ it('builds a validation refusal with its field and no context', function () {
 /**
  * A resolver that counts its calls and answers a fixed decision.
  */
-function payrollCountingResolver(bool $allow): object
+final class PayrollCountingResolver implements PermissionResolver
 {
-    return new class($allow) implements PermissionResolver
+    public int $calls = 0;
+
+    /** @var list<string> */
+    public array $asked = [];
+
+    public function __construct(private readonly bool $allow) {}
+
+    public function decide(string $employeeId, string $permissionKey, ?string $branchId): AccessDecision
     {
-        public int $calls = 0;
+        $this->calls++;
+        $this->asked[] = $employeeId.'|'.$permissionKey;
 
-        /** @var list<string> */
-        public array $asked = [];
-
-        public function __construct(private readonly bool $allow) {}
-
-        public function decide(string $employeeId, string $permissionKey, ?string $branchId): AccessDecision
-        {
-            $this->calls++;
-            $this->asked[] = $employeeId.'|'.$permissionKey;
-
-            return $this->allow ? AccessDecision::allow() : AccessDecision::refuse(RefusalReason::NotPermitted);
-        }
-    };
+        return $this->allow ? AccessDecision::allow() : AccessDecision::refuse(RefusalReason::NotPermitted);
+    }
 }
 
 it('refuses a null or malformed actor without reaching the resolver (AC-64.a)', function (?string $actor) {
-    $resolver = payrollCountingResolver(true);
+    $resolver = new PayrollCountingResolver(true);
 
     try {
         (new Authorize($resolver))->require($actor, 'payroll.structures.manage');
@@ -126,7 +133,7 @@ it('refuses a null or malformed actor without reaching the resolver (AC-64.a)', 
         $refusal = $e;
     }
 
-    expect($refusal === null ? null : [$refusal->reason, $refusal->field, $refusal->context])->toBe([PayrollRefusal::NotPermitted, null, []]);
+    expect(payrollShape($refusal))->toBe(['reason' => 'not_permitted', 'field' => null, 'context' => []]);
     expect($resolver->calls)->toBe(0);
 })->with([
     'null' => [null],
@@ -138,17 +145,17 @@ it('refuses a null or malformed actor without reaching the resolver (AC-64.a)', 
 ]);
 
 it('folds a lower-case ULID before asking the resolver and returns the upper-case actor', function () {
-    $resolver = payrollCountingResolver(true);
+    $resolver = new PayrollCountingResolver(true);
     $actor = strtoupper('01arz3ndektsv4rrffq69g5fav');
 
     $returned = (new Authorize($resolver))->require(strtolower($actor), 'payroll.structures.view');
 
-    expect($returned)->toBe($actor)
-        ->and($resolver->asked)->toBe([$actor.'|payroll.structures.view']);
+    expect($returned)->toBe($actor);
+    expect($resolver->asked)->toBe([$actor.'|payroll.structures.view']);
 });
 
 it('refuses what the resolver refuses with no field and an empty context (AC-70)', function () {
-    $resolver = payrollCountingResolver(false);
+    $resolver = new PayrollCountingResolver(false);
 
     try {
         (new Authorize($resolver))->require('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'payroll.salaries.view');
@@ -157,7 +164,8 @@ it('refuses what the resolver refuses with no field and an empty context (AC-70)
         $refusal = $e;
     }
 
-    expect($refusal === null ? null : [$refusal->reason, $refusal->field, $refusal->context])->toBe([PayrollRefusal::NotPermitted, null, []]);
-    expect($refusal === null ? '' : $refusal->getMessage())->not->toContain('payroll.');
+    expect(payrollShape($refusal))->toBe(['reason' => 'not_permitted', 'field' => null, 'context' => []]);
+    $message = $refusal?->getMessage() ?? '';
+    expect($message)->not->toContain('payroll.');
     expect($resolver->calls)->toBe(1);
 });

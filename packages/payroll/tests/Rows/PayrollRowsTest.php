@@ -47,9 +47,13 @@ it('finds a component by id and by code, soft-deleted rows included, as plain re
     $gone = PayrollSeed::component('GONE', ['deleted_at' => PayrollSeed::NOW]);
     $rows = app(PayComponentRows::class);
 
-    expect($rows->byIdUnlocked($live)?->code)->toBe('LIVE')
-        ->and($rows->byIdUnlocked($gone)?->deleted_at)->not->toBeNull()
-        ->and($rows->byCodeUnlocked('GONE')?->id)->toBe($gone)
+    $liveRow = $rows->byIdUnlocked($live);
+    $goneRow = $rows->byIdUnlocked($gone);
+    $byCode = $rows->byCodeUnlocked('GONE');
+
+    expect($liveRow === null ? null : (string) $liveRow->code)->toBe('LIVE')
+        ->and($goneRow === null ? null : (string) $goneRow->deleted_at)->not->toBeNull()
+        ->and($byCode === null ? null : (string) $byCode->id)->toBe($gone)
         ->and($rows->byIdUnlocked(str_repeat('0', 26)))->toBeNull()
         ->and(array_keys($rows->manyUnlocked([$live, $gone, $live])))->toEqualCanonicalizing([$live, $gone])
         ->and($rows->manyUnlocked([]))->toBe([]);
@@ -159,8 +163,8 @@ it('reads a structure with its assignment count in one statement and its lines j
     expect($head['statements'])->toHaveCount(1)
         ->and((int) $head['result']->assignment_count)->toBe(1)
         ->and($body['statements'])->toHaveCount(1)
-        ->and($body['result'])->toHaveCount(1)
-        ->and($body['result'][0]->code)->toBe('MEAL');
+        ->and(count($body['result']))->toBe(1)
+        ->and((string) $body['result'][0]->code)->toBe('MEAL');
 });
 
 it('plans the census and the pages through an index and not a table scan, on the stand-in only', function () {

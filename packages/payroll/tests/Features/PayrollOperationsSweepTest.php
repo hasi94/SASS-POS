@@ -101,6 +101,7 @@ function popsCalls(): array
  * The operations that did not refuse an actor `not_permitted`, with no field, no context and no payroll statement.
  *
  * @param  array<string, callable(?string): mixed>  $calls
+ * @param  array<string, ?string>  $actors
  * @return list<string> `operation: actor` of each violation
  */
 function popsViolations(array $calls, array $actors): array

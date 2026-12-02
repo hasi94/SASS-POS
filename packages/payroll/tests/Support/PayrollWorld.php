@@ -95,7 +95,10 @@ final class PayrollWorld
     /**
      * Run work and report every statement of the tenant connection and every transaction opened.
      *
-     * @return array{result: mixed, statements: list<string>, bindings: list<array<int, mixed>>, begins: int}
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return array{result: T, statements: list<string>, bindings: list<array<int, mixed>>, begins: int}
      */
     public static function capture(callable $work): array
     {
