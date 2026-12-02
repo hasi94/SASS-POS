@@ -6,6 +6,7 @@ namespace Flexipos\Finance\Tests\Statements;
 
 use Flexipos\Access\Tests\Support\AccessTenantFixture;
 use Flexipos\Finance\Accounts\AccountRows;
+use Flexipos\Finance\Journal\Amounts;
 use Flexipos\Finance\Journal\StatementReads;
 use Flexipos\Finance\Periods\PeriodRows;
 use Flexipos\Finance\Tests\Support\CashSeed;
@@ -53,6 +54,11 @@ function stmRdPeriods(): PeriodRows
     return app(PeriodRows::class);
 }
 
+function stmRdIdOf(?object $row): ?string
+{
+    return $row === null ? null : (string) $row->id;
+}
+
 // ---- C1: the chart and the calendar ---------------------------------------
 
 it('reads every account, live, inactive and soft-deleted, by code, in one statement (R2.4)', function () {
@@ -69,7 +75,7 @@ it('reads every account, live, inactive and soft-deleted, by code, in one statem
         ->and($statements)->toHaveCount(1)
         ->and(array_map(static fn (object $row): string => (string) $row->code, $rows))->toBe(['1000', '1500', '2000', '3000', '4000'])
         ->and((bool) $rows[2]->is_active)->toBeFalse()
-        ->and($rows[4]->deleted_at)->not->toBeNull();
+        ->and($rows[4]->deleted_at !== null)->toBeTrue();
 });
 
 it('reads no account from an empty chart (R2.4)', function () {
@@ -83,7 +89,7 @@ it('finds the one period that contains a day, and none for a day in a gap (R2.4)
 
     expect(array_map(static fn (object $row): string => (string) $row->id, $rows))->toBe([$year['periods'][2]])
         ->and(stmRdPeriods()->periodsTouchingUnlocked([['2026-02-28', '2026-02-28']]))->toHaveCount(1)
-        ->and(stmRdPeriods()->periodsTouchingUnlocked([['2026-03-01', '2026-03-01']])[0]->id)->toBe($year['periods'][3])
+        ->and((string) stmRdPeriods()->periodsTouchingUnlocked([['2026-03-01', '2026-03-01']])[0]->id)->toBe($year['periods'][3])
         ->and(stmRdPeriods()->periodsTouchingUnlocked([['2027-01-15', '2027-01-15']]))->toBe([])
         ->and(stmRdPeriods()->periodsTouchingUnlocked([['2025-12-31', '2025-12-31']]))->toBe([]);
 });
@@ -116,10 +122,10 @@ it('reads the fiscal year that contains a date, whatever its status, and none pa
     [$statements] = cashStatements(fn () => stmRdPeriods()->yearCoveringUnlocked('2026-02-28'));
 
     expect($statements)->toHaveCount(1)
-        ->and(stmRdPeriods()->yearCoveringUnlocked('2026-02-28')?->id)->toBe($open['id'])
-        ->and(stmRdPeriods()->yearCoveringUnlocked('2025-06-30')?->id)->toBe($closed['id'])
-        ->and(stmRdPeriods()->yearCoveringUnlocked('2025-01-01')?->id)->toBe($closed['id'])
-        ->and(stmRdPeriods()->yearCoveringUnlocked('2026-12-31')?->id)->toBe($open['id'])
+        ->and(stmRdIdOf(stmRdPeriods()->yearCoveringUnlocked('2026-02-28')))->toBe($open['id'])
+        ->and(stmRdIdOf(stmRdPeriods()->yearCoveringUnlocked('2025-06-30')))->toBe($closed['id'])
+        ->and(stmRdIdOf(stmRdPeriods()->yearCoveringUnlocked('2025-01-01')))->toBe($closed['id'])
+        ->and(stmRdIdOf(stmRdPeriods()->yearCoveringUnlocked('2026-12-31')))->toBe($open['id'])
         ->and(stmRdPeriods()->yearCoveringUnlocked('2027-01-01'))->toBeNull()
         ->and(stmRdPeriods()->yearCoveringUnlocked('2024-12-31'))->toBeNull();
 });
@@ -459,4 +465,275 @@ it('reads the profit sums through an index of the journal, never a bare scan of 
 
     expect($plan)->toMatch('/USING (COVERING )?INDEX/')
         ->and(preg_match('/\bSCAN (l|journal_lines)\b(?! USING)/', $plan))->toBe(0);
+});
+
+// ---- C3: the general ledger's one statement (R2.3) ------------------------
+
+/**
+ * Cash lines around the range 2026-03-01 to 2026-03-31: one before it, two entries on one date, one entry with two cash
+ * lines, a credit, and one after the range. Numbers JE-000001 to JE-000006 in this order.
+ *
+ * @return array<string, mixed>
+ */
+function stmRdLedgerWorld(): array
+{
+    $w = stmRdWorld();
+
+    stmPost('2026-02-05', $w['cash'], $w['sales'], '100.0000');
+    stmPost('2026-03-05', $w['cash'], $w['sales'], '10.0000');
+    stmPost('2026-03-05', $w['cash'], $w['sales'], '20.0000');
+    jrnPost([
+        'source_type' => 'manual',
+        'source_id' => null,
+        'entry_date' => '2026-03-10',
+        'description' => 'Two cash lines',
+        'lines' => [
+            ['account_id' => $w['cash'], 'debit' => '5.0000', 'memo' => 'first'],
+            ['account_id' => $w['cash'], 'debit' => '7.0000', 'memo' => 'second'],
+            ['account_id' => $w['sales'], 'credit' => '12.0000'],
+        ],
+    ]);
+    stmPost('2026-03-20', $w['sales'], $w['cash'], '4.0000');
+    stmPost('2026-04-05', $w['cash'], $w['sales'], '1000.0000');
+
+    return $w;
+}
+
+/**
+ * @param  array<string, mixed>  $w
+ * @param  array{date: string, number: string, line_no: int}|null  $cursor
+ * @return array{sums: array<string, string>, rows: list<object>}
+ */
+function stmRdLedger(array $w, ?array $cursor = null, int $limit = 50, ?string $branch = null, string $from = '2026-03-01', string $to = '2026-03-31'): array
+{
+    return stmRdReads()->ledgerPageUnlocked((string) $w['cash'], $from, $to, $branch, $cursor, $limit);
+}
+
+/**
+ * @param  array{rows: list<object>}  $page
+ * @return list<string>
+ */
+function stmRdRowKeys(array $page): array
+{
+    return array_map(static fn (object $row): string => $row->entry_number.'/'.$row->line_no, $page['rows']);
+}
+
+it('returns the range\'s lines oldest first by date, number and line, with the six sums (AC-28, R2.3)', function () {
+    $w = stmRdLedgerWorld();
+    $page = stmRdLedger($w);
+
+    expect(stmRdRowKeys($page))->toBe(['JE-000002/1', 'JE-000003/1', 'JE-000004/1', 'JE-000004/2', 'JE-000005/2'])
+        ->and($page['sums'])->toBe([
+            'opening_debit' => '100.0000', 'opening_credit' => '0.0000',
+            'range_debit' => '42.0000', 'range_credit' => '4.0000',
+            'before_debit' => '0.0000', 'before_credit' => '0.0000',
+        ])
+        ->and(array_map(static fn (object $row): string => (string) Amounts::fromStored($row->debit), $page['rows']))->toBe(['10.0000', '20.0000', '5.0000', '7.0000', '0.0000'])
+        ->and(array_map(static fn (object $row): string => (string) Amounts::fromStored($row->credit), $page['rows']))->toBe(['0.0000', '0.0000', '0.0000', '0.0000', '4.0000']);
+});
+
+it('yields two rows for an entry that carries two lines on the account (AC-27)', function () {
+    $page = stmRdLedger(stmRdLedgerWorld());
+    $same = array_values(array_filter($page['rows'], static fn (object $row): bool => $row->entry_number === 'JE-000004'));
+
+    expect($same)->toHaveCount(2)
+        ->and([(string) $same[0]->memo, (string) $same[1]->memo])->toBe(['first', 'second'])
+        ->and((string) $same[0]->entry_id)->toBe((string) $same[1]->entry_id)
+        ->and((string) $same[0]->entry_status)->toBe('posted')
+        ->and((string) $same[0]->entry_description)->toBe('Two cash lines');
+});
+
+it('selects exactly the columns AC-27 shows and nothing of the poster, the fingerprint or the other dimensions (AC-55, D-30)', function () {
+    $w = stmRdLedgerWorld();
+    $columns = array_keys((array) stmRdLedger($w)['rows'][0]);
+    sort($columns);
+
+    expect($columns)->toBe([
+        'branch_id', 'credit', 'debit', 'entry_date', 'entry_description', 'entry_id', 'entry_number', 'entry_status',
+        'line_no', 'memo', 'reversal_of_id', 'reversed_by_id', 'source_id', 'source_type',
+    ]);
+
+    $sql = cashCompiled(fn () => stmRdLedger($w, null, 3))[0];
+
+    foreach (['posted_by', 'payload_fingerprint', 'posted_at', 'customer_id', 'supplier_id', 'employee_id', 'product_id', 'location_id', 'department_id', 'created_by'] as $forbidden) {
+        expect($sql)->not->toContain($forbidden);
+    }
+});
+
+it('pages by the cursor at each of its three tie levels and never repeats a line (AC-29)', function () {
+    $w = stmRdLedgerWorld();
+
+    // Same date, a different number: after JE-000002 the next is JE-000003.
+    $byNumber = stmRdLedger($w, ['date' => '2026-03-05', 'number' => 'JE-000002', 'line_no' => 1]);
+    // Same number, a different line: after line 1 of JE-000004 the next is its line 2. M10: `>=` in the last level repeats line 1.
+    $byLine = stmRdLedger($w, ['date' => '2026-03-10', 'number' => 'JE-000004', 'line_no' => 1]);
+    // A later date.
+    $byDate = stmRdLedger($w, ['date' => '2026-03-10', 'number' => 'JE-000004', 'line_no' => 2]);
+
+    expect(stmRdRowKeys($byNumber))->toBe(['JE-000003/1', 'JE-000004/1', 'JE-000004/2', 'JE-000005/2'])
+        ->and(stmRdRowKeys($byLine))->toBe(['JE-000004/2', 'JE-000005/2'])
+        ->and(stmRdRowKeys($byDate))->toBe(['JE-000005/2']);
+});
+
+it('sums the range\'s lines at or before the cursor as the balance the page continues from (AC-28, AC-29)', function () {
+    $w = stmRdLedgerWorld();
+
+    $afterTwo = stmRdLedger($w, ['date' => '2026-03-05', 'number' => 'JE-000003', 'line_no' => 1]);
+    $insideEntry = stmRdLedger($w, ['date' => '2026-03-10', 'number' => 'JE-000004', 'line_no' => 1]);
+
+    expect($afterTwo['sums']['before_debit'])->toBe('30.0000')
+        ->and($afterTwo['sums']['before_credit'])->toBe('0.0000')
+        ->and($insideEntry['sums']['before_debit'])->toBe('35.0000')
+        ->and($insideEntry['sums']['before_credit'])->toBe('0.0000')
+        // The opening and range sums do not move with the cursor.
+        ->and($insideEntry['sums']['opening_debit'])->toBe('100.0000')
+        ->and($insideEntry['sums']['range_debit'])->toBe('42.0000')
+        ->and($insideEntry['sums']['range_credit'])->toBe('4.0000');
+});
+
+it('treats a cursor before the range as the whole range and one at or after its last row as an empty page (AC-29)', function () {
+    $w = stmRdLedgerWorld();
+
+    $before = stmRdLedger($w, ['date' => '2026-02-05', 'number' => 'JE-000001', 'line_no' => 1]);
+    $atLast = stmRdLedger($w, ['date' => '2026-03-20', 'number' => 'JE-000005', 'line_no' => 2]);
+    $after = stmRdLedger($w, ['date' => '2026-05-01', 'number' => 'JE-000099', 'line_no' => 1]);
+
+    expect(stmRdRowKeys($before))->toBe(['JE-000002/1', 'JE-000003/1', 'JE-000004/1', 'JE-000004/2', 'JE-000005/2'])
+        ->and($before['sums']['before_debit'])->toBe('0.0000')
+        ->and($before['sums']['before_credit'])->toBe('0.0000')
+        ->and($atLast['rows'])->toBe([])
+        ->and($atLast['sums']['before_debit'])->toBe('42.0000')
+        ->and($atLast['sums']['before_credit'])->toBe('4.0000')
+        ->and($after['rows'])->toBe([])
+        ->and($after['sums']['before_debit'])->toBe('42.0000')
+        ->and($after['sums']['range_debit'])->toBe('42.0000');
+});
+
+it('bounds a page by its limit and the concatenation of the pages is the whole range (AC-29)', function () {
+    $w = stmRdLedgerWorld();
+
+    $seen = [];
+    $cursor = null;
+
+    for ($guard = 0; $guard < 10; $guard++) {
+        // The caller asks for one more than it shows: here a page of two.
+        $page = stmRdLedger($w, $cursor, 3);
+        $shown = array_slice($page['rows'], 0, 2);
+        $seen = [...$seen, ...stmRdRowKeys(['rows' => $shown])];
+
+        if (count($page['rows']) <= 2) {
+            break;
+        }
+
+        $last = $shown[1];
+        $cursor = ['date' => (string) $last->entry_date, 'number' => (string) $last->entry_number, 'line_no' => (int) $last->line_no];
+    }
+
+    expect($seen)->toBe(stmRdRowKeys(stmRdLedger($w)))
+        ->and(count(stmRdLedger($w, null, 2)['rows']))->toBe(2);
+});
+
+it('answers an empty range with the sums and no row, never an error (AC-30)', function () {
+    $w = stmRdLedgerWorld();
+
+    $empty = stmRdLedger($w, null, 50, null, '2026-06-01', '2026-06-30');
+    $none = stmRdReads()->ledgerPageUnlocked($w['other'], '2026-03-01', '2026-03-31', null, null, 50);
+
+    expect($empty['rows'])->toBe([])
+        ->and($empty['sums']['opening_debit'])->toBe('1142.0000')
+        ->and($empty['sums']['range_debit'])->toBe('0.0000')
+        ->and($empty['sums']['range_credit'])->toBe('0.0000')
+        ->and($none['rows'])->toBe([])
+        ->and($none['sums'])->toBe([
+            'opening_debit' => '0.0000', 'opening_credit' => '0.0000', 'range_debit' => '0.0000',
+            'range_credit' => '0.0000', 'before_debit' => '0.0000', 'before_credit' => '0.0000',
+        ]);
+});
+
+it('never counts a draft, and counts a reversed original and its reversal (AC-1)', function () {
+    $w = stmRdWorld();
+
+    $original = stmPost('2026-03-05', $w['cash'], $w['sales'], '70.0000');
+    jrnReverse($original->id, '2026-03-20', 'Customer returned the goods');
+    CashSeed::entry($w['periods'][3], '2026-03-11', [[$w['cash'], '999.0000', '0.0000'], [$w['sales'], '0.0000', '999.0000']], 'draft');
+
+    $page = stmRdLedger($w);
+
+    expect(stmRdRowKeys($page))->toBe(['JE-000001/1', 'JE-000002/1'])
+        ->and((string) $page['rows'][0]->entry_status)->toBe('reversed')
+        ->and((string) $page['rows'][1]->reversal_of_id)->toBe($original->id)
+        ->and($page['sums']['range_debit'])->toBe('70.0000')
+        ->and($page['sums']['range_credit'])->toBe('70.0000');
+});
+
+it('reads a line\'s effective branch and filters the page and the sums by it (AC-10, AC-27)', function () {
+    $w = stmRdWorld();
+    $b1 = stmBranch();
+    $b2 = stmBranch();
+
+    stmPost('2026-03-05', $w['cash'], $w['sales'], '10.0000', [], $b1);
+    stmPost('2026-03-06', $w['cash'], $w['sales'], '20.0000', ['branch_id' => $b2]);
+    stmPost('2026-03-07', $w['cash'], $w['sales'], '40.0000', ['branch_id' => $b2], $b1);
+    stmPost('2026-03-08', $w['cash'], $w['sales'], '80.0000');
+
+    $all = stmRdLedger($w);
+    $one = stmRdLedger($w, null, 50, $b1);
+    $two = stmRdLedger($w, null, 50, $b2);
+
+    expect(array_map(static fn (object $row): ?string => $row->branch_id, $all['rows']))->toBe([$b1, $b2, $b1, null])
+        ->and(stmRdRowKeys($one))->toBe(['JE-000001/1', 'JE-000003/1'])
+        ->and($one['sums']['range_debit'])->toBe('50.0000')
+        ->and(stmRdRowKeys($two))->toBe(['JE-000002/1'])
+        ->and($two['sums']['range_debit'])->toBe('20.0000')
+        ->and(stmRdLedger($w, null, 50, strtoupper((string) Str::ulid()))['rows'])->toBe([]);
+});
+
+it('keeps the ledger sums exact for amounts that are not exact binary fractions', function () {
+    $w = stmRdWorld();
+
+    foreach (['0.1000', '0.2000', '0.0003'] as $amount) {
+        stmPost('2026-03-10', $w['cash'], $w['sales'], $amount);
+    }
+
+    stmPost('2026-03-12', $w['cash'], $w['sales'], '1234567.8901');
+
+    $page = stmRdLedger($w);
+
+    expect($page['sums']['range_debit'])->toBe('1234568.1904')
+        ->and($page['sums']['before_debit'])->toBe('0.0000')
+        ->and(array_map(static fn (object $row): string => Amounts::fromStored($row->debit), $page['rows']))->toBe(['0.1000', '0.2000', '0.0003', '1234567.8901']);
+});
+
+it('sends exactly one statement for a page and its balances, bounded by the limit, with no lock (AC-16, AC-31, AC-53)', function () {
+    $w = stmRdLedgerWorld();
+    $cursor = ['date' => '2026-03-05', 'number' => 'JE-000003', 'line_no' => 1];
+
+    [$statements, $thrown] = cashStatements(fn () => stmRdLedger($w, $cursor, 3));
+    [$plain] = cashStatements(fn () => stmRdLedger($w, null, 3));
+    $engine = cashCompiled(fn () => stmRdLedger($w, $cursor, 3, 'B'.str_repeat('0', 25)));
+    $standIn = FinanceSeed::connection()->pretend(fn () => stmRdLedger($w, null, 3))[0]['query'];
+
+    expect($thrown)->toBeNull()
+        ->and($statements)->toHaveCount(1)
+        ->and($plain)->toHaveCount(1)
+        ->and($engine)->toHaveCount(1);
+
+    foreach ([strtolower($engine[0]), strtolower($standIn)] as $sql) {
+        // The aggregate and the page are two derived tables of one statement, the page bounded by its limit.
+        expect(str_contains($sql, ' as `s`') || str_contains($sql, ' as "s"'))->toBeTrue();
+        expect($sql)->toContain('limit 3')
+            ->and($sql)->toContain('1 = 1')
+            ->and($sql)->toContain('sum(')
+            ->and($sql)->not->toContain('for update')
+            ->and($sql)->not->toContain('lock in share mode')
+            ->and($sql)->not->toContain('cast(');
+    }
+});
+
+it('reads the account\'s lines through the (account_id, entry_id) index, the page bounded by its limit (E-2 stand-in half)', function () {
+    $w = stmRdLedgerWorld();
+
+    $plan = implode("\n", stmRdPlan(fn () => stmRdLedger($w, ['date' => '2026-03-05', 'number' => 'JE-000003', 'line_no' => 1], 3)));
+
+    expect($plan)->toContain('journal_lines_account_id_entry_id_index');
 });
