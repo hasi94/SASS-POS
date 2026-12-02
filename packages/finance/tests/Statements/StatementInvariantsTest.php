@@ -272,11 +272,7 @@ it('adds every account\'s ledger up to the period trial balance, whatever the pa
     foreach ([[], ['branch_id' => $s['branches']['B1']]] as $branch) {
         foreach ($ranges as [$from, $to]) {
             $trial = stmTrialBalance(['from' => $from, 'to' => $to, 'include_zero' => true] + $branch, $s['viewer'])->toArray();
-            $byCode = [];
-
-            foreach ($trial['rows'] as $row) {
-                $byCode[(string) $row['code']] = $row;
-            }
+            $byCode = array_column($trial['rows'], null, 'code');
 
             foreach ($postable as $code) {
                 $row = $byCode[$code];
