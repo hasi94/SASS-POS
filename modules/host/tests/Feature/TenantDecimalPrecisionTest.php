@@ -175,6 +175,9 @@ it('matches T-027s own exact column map: quantities/money (18,4), factor columns
         '2026_11_18_003406_create_purchase_order_receipt_applications_table.php' => [
             ['received_base_delta', 18, 4], ['received_quantity_delta', 18, 4],
         ],
+        // T-046 step A1: the one decimal of the expense and of its payment.
+        '2026_11_30_004602_create_expenses_table.php' => [['amount', 18, 4]],
+        '2026_11_30_004603_create_expense_payments_table.php' => [['amount', 18, 4]],
     ];
 
     foreach ($expected as $file => $columns) {

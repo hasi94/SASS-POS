@@ -646,6 +646,11 @@ function tenantTreeTables(): array
         'leave_request_days',
         'leave_ledger_entries',
         'leave_balances',
+        // T-046 step A1: the three expense tables (docs/database.md section
+        // 6.11).
+        'expense_categories',
+        'expenses',
+        'expense_payments',
     ]);
 
     sort($tables);

@@ -46,6 +46,9 @@ const QA_CASH_ACCOUNTS_MIGRATION = 'modules/host/database/migrations-tenant/2026
 
 const QA_CASH_MOVEMENTS_MIGRATION = 'modules/host/database/migrations-tenant/2026_11_17_004202_create_bank_transactions_table.php';
 
+/** T-046: the payments migration's foreign keys name both tables; the one other file allowed to (D-38). */
+const QA_CASH_EXPENSE_PAYMENTS_MIGRATION = 'modules/host/database/migrations-tenant/2026_11_30_004603_create_expense_payments_table.php';
+
 /** The eleven slices of this task. */
 const QA_CASH_SLICES = [
     'CreateFinancialAccount', 'UpdateFinancialAccount', 'DeactivateFinancialAccount', 'ReactivateFinancialAccount', 'DeleteFinancialAccount',
@@ -729,12 +732,13 @@ it('AC-78 c control: each planted token is reported, a message that says float a
 
 // ------------------------------------------------------------------ AC-78 d: no other package names the tables
 
-it('AC-78 d: outside packages/finance/src and the two T-042 migrations, no production file names financial_accounts or bank_transactions', function () {
+it('AC-78 d: outside packages/finance/src, the two T-042 migrations and the T-046 payments migration, no production file names financial_accounts or bank_transactions', function () {
     $outside = array_filter(
         qaCashScannedFiles(),
         static fn (string $code, string $path): bool => ! str_starts_with($path, 'packages/finance/src/')
             && $path !== QA_CASH_ACCOUNTS_MIGRATION
-            && $path !== QA_CASH_MOVEMENTS_MIGRATION,
+            && $path !== QA_CASH_MOVEMENTS_MIGRATION
+            && $path !== QA_CASH_EXPENSE_PAYMENTS_MIGRATION,
         ARRAY_FILTER_USE_BOTH,
     );
 
@@ -743,6 +747,7 @@ it('AC-78 d: outside packages/finance/src and the two T-042 migrations, no produ
 
     expect(count($outside))->toBeGreaterThan(400)
         ->and($inside)->toContain(QA_CASH_ACCOUNTS_MIGRATION)
+        ->and($inside)->toContain(QA_CASH_EXPENSE_PAYMENTS_MIGRATION)
         ->and($inside)->toContain(QA_CASH_ACCOUNTS_WRITER)
         ->and(qaCashTableNamers($outside, [QA_CASH_ACCOUNTS_TABLE, QA_CASH_MOVEMENTS_TABLE]))->toBe([]);
 });

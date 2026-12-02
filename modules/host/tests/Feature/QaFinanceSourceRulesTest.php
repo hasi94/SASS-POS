@@ -48,6 +48,10 @@ const QA_FINANCE_WRITE_SLICES = [
     'PostTransfer', 'ReverseTransfer',
     // T-043 (plan section 8 row 11): the bank transaction writes.
     'PostBankTransaction', 'ReverseBankTransaction',
+    // T-046 (plan section 8 row 15): the expense writes, each added in the step that creates it.
+    'CreateExpenseCategory', 'UpdateExpenseCategory', 'DeactivateExpenseCategory', 'ReactivateExpenseCategory', 'DeleteExpenseCategory',
+    'RecordExpense', 'ApproveExpense', 'RejectExpense', 'CancelExpense',
+    'PayExpense', 'ReverseExpensePayment',
 ];
 
 /** Every Finance slice that only reads (plan Ruling 9, Ruling 10). */
@@ -59,6 +63,8 @@ const QA_FINANCE_READ_SLICES = [
     'GetFinancialAccount', 'ListFinancialAccounts', 'GetTransfer', 'ListTransfers',
     // T-043 (plan section 8 row 11): the bank transaction reads.
     'GetBankTransaction', 'ListBankTransactions',
+    // T-046 (plan section 8 row 15): the expense reads, each added in the step that creates it.
+    'GetExpenseCategory', 'ListExpenseCategories', 'GetExpense', 'ListExpenses',
 ];
 
 /**
@@ -126,6 +132,49 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     // T-043 step E1 (plan section 8 row 12): the two reads answer from plain reads, with no lock and no transaction (AC-54).
     'Features/GetBankTransaction/GetBankTransactionHandler.php' => ['byIdUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked'],
     'Features/ListBankTransactions/ListBankTransactionsHandler.php' => ['byIdUnlocked', 'movementsPageUnlocked'],
+    // T-046 step C3 (plan section 8 row 16): the one read of an expense for a view, with no lock and no transaction. It is
+    // called by the get, by every replay answer and after every write, after the last lock (Ruling 14).
+    'Expenses/ExpenseReads.php' => ['viewOrNullUnlocked', 'withCodeUnlocked', 'ofExpenseUnlocked', 'byIdUnlocked', 'linesOfEntryUnlocked', 'numbersUnlocked'],
+    // T-046 step D1 (plan section 8 row 16): the code look-up is plain by design (a locking read of a code that may not exist
+    // takes a gap lock and two first writers deadlock; the unique key is the backstop), and it is re-read to name the holder
+    // after the key fired.
+    'Features/CreateExpenseCategory/CreateExpenseCategoryHandler.php' => ['byCodeUnlocked'],
+    // T-046 step D2 (plan section 8 row 16): the category is peeked with a plain read before the transaction opens so that the
+    // account locks come first, and the expense count is a plain read made after the category's row lock, which is the one place
+    // it may be made (a recording holds the category shared until it commits; Ruling 5, "why the counts are plain").
+    'Features/UpdateExpenseCategory/UpdateExpenseCategoryHandler.php' => ['byIdUnlocked', 'countOfCategoryUnlocked'],
+    // T-046 step D3 (plan section 8 row 16): a reactivation peeks the category with a plain read before its transaction opens so
+    // that the account lock comes first (the same reason as the update), and a delete counts the expenses that name the category
+    // with a plain read after the category's row lock.
+    'Features/ReactivateExpenseCategory/ReactivateExpenseCategoryHandler.php' => ['byIdUnlocked'],
+    'Features/DeleteExpenseCategory/DeleteExpenseCategoryHandler.php' => ['countOfCategoryUnlocked'],
+    // T-046 step D4 (plan section 8 row 16): the category's two reads answer from plain reads, with no lock and no transaction (AC-56).
+    'Features/GetExpenseCategory/GetExpenseCategoryHandler.php' => ['byIdUnlocked'],
+    'Features/ListExpenseCategories/ListExpenseCategoriesHandler.php' => ['pageUnlocked'],
+    // T-046 step E1 (plan section 8 row 16): the replay look-up is plain by design and made before the transaction opens; the
+    // second look is the first plain read inside it, after the category's shared lock (the snapshot rule, Ruling 6 step 5); the
+    // view is read after the insert.
+    'Features/RecordExpense/RecordExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
+    // T-046 steps E2 and E3 (plan section 8 row 16): a decision looks the expense up with a plain read outside any lock to answer
+    // the replay and the refusals there (a status only moves forward, D-35), locks the row and judges again, and reads the view
+    // after the flip. A decision locks the expense row and nothing else.
+    'Features/ApproveExpense/ApproveExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
+    'Features/RejectExpense/RejectExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
+    'Features/CancelExpense/CancelExpenseHandler.php' => ['byIdUnlocked', 'viewUnlocked'],
+    // T-046 step E4 (plan section 8 row 16): the expense's two reads answer from plain reads, with no lock and no transaction (AC-56).
+    // The get reads the expense once, through the view read that answers null for an unknown id.
+    'Features/GetExpense/GetExpenseHandler.php' => ['viewOrNullUnlocked'],
+    'Features/ListExpenses/ListExpensesHandler.php' => ['pageUnlocked'],
+    // T-046 step G1 (plan section 8 row 16): the payment look-up and the two peeks (the financial account's ledger account and
+    // the expense with its category) are plain by design and made before the transaction opens; the second look at the payment
+    // is the first plain read inside it, after the three locks, and the balance follows it in the same view (the snapshot
+    // rule, Ruling 9); the expense is read plainly only when the peek missed it, to tell "not found" from "created in between";
+    // the view is read after the writes.
+    'Features/PayExpense/PayExpenseHandler.php' => ['byIdUnlocked', 'ledgerAccountsUnlocked', 'payPeekUnlocked', 'balanceUnlocked', 'viewUnlocked'],
+    // T-046 step H1 (plan section 8 row 16): the payment look-up, the original entry's two lines and the ledger account peek are
+    // plain by design and made before the transaction opens, so the accounts to lock are known; inside it every lock comes before
+    // any plain read, and only the category's code (immutable) and the view are read plainly, after the last lock (Ruling 10).
+    'Features/ReverseExpensePayment/ReverseExpensePaymentHandler.php' => ['byIdUnlocked', 'linesOfEntryUnlocked', 'ledgerAccountsUnlocked', 'viewUnlocked'],
 ];
 
 /**

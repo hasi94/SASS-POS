@@ -29,6 +29,7 @@ use Flexipos\Finance\Registry\FinancePermissions;
 use Flexipos\Finance\Support\TenantConnection;
 use Flexipos\Finance\Tests\Support\BankTransactionSeed;
 use Flexipos\Finance\Tests\Support\CashSeed;
+use Flexipos\Finance\Tests\Support\ExpenseSeed;
 use Flexipos\Finance\Tests\Support\FinanceRefusals;
 use Flexipos\Finance\Tests\Support\FinanceSeed;
 use Flexipos\Kernel\Schema\Support\RunnerClock;
@@ -54,6 +55,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 require_once __DIR__.'/../../Support/cash-fixture.php';
+require_once __DIR__.'/../../Support/expense-fixture.php';
 
 beforeEach(function () {
     AccessTenantFixture::boot();
@@ -366,6 +368,33 @@ it('refuses either leg of a transfer as reversal_owned_by_source, cancelled or n
     $statuses = FinanceSeed::connection()->table('journal_entries')->where('source_id', $transferId)->value('status');
 
     expect($statuses)->toBe('posted');
+});
+
+it('refuses an expense payment\'s movement as reversal_owned_by_source naming the payment, cancelled or not, even for the identical request of a cancelled one, before any transaction (T-046 AC-69)', function () {
+    $x = rbtWorld();
+    $paid = ExpenseSeed::paid($x['w']['periods'][3], $x['bank'], $x['expense'], $x['branch'], $x['poster']);
+    $state = cashState();
+    $rows = expRows();
+
+    foreach ([false, true] as $cancelled) {
+        if ($cancelled) {
+            FinanceSeed::connection()->table('bank_transactions')->where('id', $paid['movement'])->update(['status' => 'cancelled', 'reversal_date' => '2026-03-20', 'reversal_reason' => 'Entered twice']);
+        }
+
+        foreach ([rbtRequest(['bank_transaction_id' => $paid['movement']]), rbtRequest(['bank_transaction_id' => strtolower($paid['movement'])], ['reversal_date' => '2026-04-01', 'reason' => 'Another reason'])] as $request) {
+            [$before, $after, $thrown] = cashStatementsAroundTransaction(fn () => rbtReverse($x['actor'], $request));
+
+            expect($thrown)->toBeInstanceOf(FinanceRefused::class)
+                ->and($thrown instanceof FinanceRefused ? [$thrown->reason, $thrown->field, $thrown->context] : null)
+                ->toBe([FinanceRefusal::ReversalOwnedBySource, 'bank_transaction_id', ['expense_payment_id' => $paid['payment']]])
+                ->and($after)->toBe([])
+                ->and(cashStatementsOn($before, 'journal_lines'))->toBe([]);
+        }
+    }
+
+    expect(cashState())->toBe($state)
+        ->and(expRows())->toBe($rows)
+        ->and(FinanceSeed::connection()->table('journal_entries')->where('id', $paid['entry'])->value('status'))->toBe('posted');
 });
 
 // ------------------------------------------------------------------ AC-43, AC-44: the gate and the account

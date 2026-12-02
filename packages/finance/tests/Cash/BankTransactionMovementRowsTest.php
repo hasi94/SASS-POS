@@ -228,6 +228,35 @@ it('refuses a transfer type or a set transfer id before any statement, so a tran
     expect(FinanceSeed::connection()->table('bank_transactions')->count())->toBe($before);
 });
 
+it('writes a row of the expense payment type through the same insert and still refuses a transfer type, a transfer id and an unknown type with zero statements (T-046 AC-65)', function () {
+    $x = btmWorld();
+    $row = btmRow($x, ['type' => 'expense_payment', 'amount' => '-7.0000']);
+
+    btmWriter()->insertTransaction($row);
+
+    expect(BankTransactionSeed::row($row['id']))->not->toBeNull()
+        ->and((string) (BankTransactionSeed::row($row['id'])['type'] ?? ''))->toBe('expense_payment');
+
+    foreach ([['type' => 'expense_payment', 'transfer_id' => strtoupper((string) Str::ulid())], ['type' => 'transfer_out'], ['type' => 'transfer_in'], ['type' => 'mystery']] as $bad) {
+        [$statements, $thrown] = cashStatements(fn () => btmWriter()->insertTransaction(btmRow($x, $bad)));
+
+        expect($thrown)->toBeInstanceOf(LogicException::class)
+            ->and(cashStatementsOn($statements, 'bank_transactions'))->toBe([]);
+    }
+});
+
+it('flips an expense payment row to cancelled like any other single-account movement (T-046 AC-49)', function () {
+    $x = btmWorld();
+    $row = btmRow($x, ['type' => 'expense_payment', 'amount' => '-7.0000']);
+    btmWriter()->insertTransaction($row);
+    $reversal = CashSeed::entry($x['w']['periods'][3], '2026-03-16', [[$x['w']['equity'], '5.0000', '0.0000'], [$x['w']['bank'], '0.0000', '5.0000']]);
+
+    $changed = btmWriter()->markTransactionReversed($row['id'], $reversal, '2026-03-16', 'Paid twice', $x['w']['actor'], '2026-11-10 11:00:00.000');
+
+    expect($changed)->toBe(1)
+        ->and((string) (BankTransactionSeed::row($row['id'])['status'] ?? ''))->toBe('cancelled');
+});
+
 it('answers a duplicate id with a unique violation that carries no statement and no bindings', function () {
     $x = btmWorld();
     $row = btmRow($x, ['id' => $x['ids']['a'], 'description' => 'SENTINEL-DUP-0042']);

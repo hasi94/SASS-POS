@@ -45,7 +45,7 @@ afterAll(function () {
     AccessTenantFixture::deleteRoot();
 });
 
-it('declares exactly the sixteen keys, none branch-scoped, all in the finance module', function () {
+it('declares exactly the twenty-three keys, none branch-scoped, all in the finance module', function () {
     $declarations = FinancePermissions::declarations();
 
     expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations))->toBe([
@@ -65,6 +65,13 @@ it('declares exactly the sixteen keys, none branch-scoped, all in the finance mo
         'finance.cash.reverse',
         'finance.cash.transact',
         'finance.cash.adjust',
+        'finance.expenses.view',
+        'finance.expenses.categories',
+        'finance.expenses.record',
+        'finance.expenses.approve',
+        'finance.expenses.cancel',
+        'finance.expenses.pay',
+        'finance.expenses.reverse',
     ])->and(FinancePermissions::KEYS)->toBe(array_map(static fn (PermissionDeclaration $d): string => $d->key, $declarations));
 
     foreach ($declarations as $declaration) {
@@ -87,6 +94,13 @@ it('is found by the registry sweep through the booted provider', function () {
             'finance.cash.transact',
             'finance.cash.transfer',
             'finance.cash.view',
+            'finance.expenses.approve',
+            'finance.expenses.cancel',
+            'finance.expenses.categories',
+            'finance.expenses.pay',
+            'finance.expenses.record',
+            'finance.expenses.reverse',
+            'finance.expenses.view',
             'finance.journal.post_manual',
             'finance.journal.reverse',
             'finance.journal.view',
@@ -139,6 +153,37 @@ it('declares the six cash keys under the cash group and seeds them into no role 
     }
 
     expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.cash.%')->count())->toBe(0);
+});
+
+it('declares the seven expense keys under the expenses group and seeds them into no role (T-046 AC-59)', function () {
+    $expenses = array_values(array_filter(
+        FinancePermissions::declarations(),
+        static fn (PermissionDeclaration $d): bool => str_starts_with($d->key, 'finance.expenses.'),
+    ));
+
+    expect(array_map(static fn (PermissionDeclaration $d): string => $d->key, $expenses))->toBe([
+        FinancePermissions::EXPENSES_VIEW,
+        FinancePermissions::EXPENSES_CATEGORIES,
+        FinancePermissions::EXPENSES_RECORD,
+        FinancePermissions::EXPENSES_APPROVE,
+        FinancePermissions::EXPENSES_CANCEL,
+        FinancePermissions::EXPENSES_PAY,
+        FinancePermissions::EXPENSES_REVERSE,
+    ])->and(array_map(static fn (PermissionDeclaration $d): string => $d->description, $expenses))->toBe([
+        'List and read expense categories and expenses.',
+        'Create, update, deactivate, reactivate and delete expense categories.',
+        'Record an expense.',
+        'Approve or reject an expense recorded by someone else.',
+        'Cancel an expense that has not been paid.',
+        'Pay an approved expense from a financial account.',
+        'Reverse the payment of an expense.',
+    ]);
+
+    foreach ($expenses as $declaration) {
+        expect($declaration->group)->toBe('expenses')->and($declaration->module)->toBe('finance')->and($declaration->isBranchScoped)->toBeFalse();
+    }
+
+    expect(FinanceSeed::connection()->table('role_permissions')->where('permission_key', 'like', 'finance.expenses.%')->count())->toBe(0);
 });
 
 it('answers allows() true for a holder and false for anyone else without refusing (T-042 AC-32)', function () {

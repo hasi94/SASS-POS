@@ -950,5 +950,29 @@
         "checksum": "a368463f36a5ad34fe8e2f104949474c79073df813445e767a8b56d10200b32b",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 120,
+        "migration": "2026_11_30_004601_create_expense_categories_table",
+        "phase": "expand",
+        "checksum": "a066c7a21fa5e9755257b4aaf5530b1254fd9ddb6945726bbc2c97c8bb85160d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 121,
+        "migration": "2026_11_30_004602_create_expenses_table",
+        "phase": "expand",
+        "checksum": "144a3ef7efd8f2c6ae6becdf0c4c5cac9082fa053ade404dcd8b8c2ed689f62b",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 122,
+        "migration": "2026_11_30_004603_create_expense_payments_table",
+        "phase": "expand",
+        "checksum": "bf683fe8a1bb35065b6128f06f2641e76105028fdd7cd31f0fd2bc13794675ed",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

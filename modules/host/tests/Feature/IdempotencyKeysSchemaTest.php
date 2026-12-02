@@ -139,9 +139,11 @@ it('is the catalogue top entry, phase expand, version 43', function () {
     // renumbered at merge).
     // T-045 step 1 republished it with an expand file (118) and, on top, its one
     // contract file (119): the attendance day's leave request key.
+    // T-046 step 1 republished it with its three expense tables on top (119 becomes
+    // 122), all expand (90 on its own branch, renumbered at merge).
     $top = end($catalogue);
 
-    expect($top['version'])->toBe(119)
-        ->and($top['migration'])->toBe('2026_11_30_004502_add_attendance_day_leave_request_foreign_key')
-        ->and($top['phase'])->toBe('contract');
+    expect($top['version'])->toBe(122)
+        ->and($top['migration'])->toBe('2026_11_30_004603_create_expense_payments_table')
+        ->and($top['phase'])->toBe('expand');
 });

@@ -182,7 +182,11 @@ function closeOutNewTables(): array
     // exercise never writes a leave type, a request, a day, an entry or a balance.
     $t044 = ['leave_balances', 'leave_ledger_entries', 'leave_request_days', 'leave_requests', 'leave_types'];
 
-    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044));
+    // T-046's three expense tables are excluded the same way: this sweep's
+    // exercise never records an expense.
+    $t046 = ['expense_categories', 'expenses', 'expense_payments'];
+
+    return array_values(array_diff(tenantTreeTables(), tenantBaselineTables(), $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044, $t046));
 }
 
 /**

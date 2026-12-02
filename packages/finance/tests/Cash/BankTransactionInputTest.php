@@ -138,6 +138,10 @@ it('AC-2: refuses the two transfer types as transaction_type_not_supported', fun
     }
 });
 
+it('T-046 AC-69: refuses the expense payment type as transaction_type_not_supported, naming type', function () {
+    expect(btiWhy(btiPostRefusal(btiBody(['type' => 'expense_payment']))))->toBe(['transaction_type_not_supported', 'type']);
+});
+
 it('AC-5: an adjustment needs a direction of exactly in or out', function () {
     foreach ([null, 'IN', 'in ', ' out', 'both', '', 1, true, ['in']] as $direction) {
         $body = btiBody(['type' => 'adjustment', 'direction' => $direction, 'description' => 'Reason']);
