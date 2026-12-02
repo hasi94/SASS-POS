@@ -46,7 +46,7 @@ afterAll(function () {
 /**
  * Name, type and subtype of the postable accounts of the sample chart, by code.
  *
- * @return array<string, array{0: string, 1: string, 2: string}>
+ * @return array<array-key, array{0: string, 1: string, 2: string}>
  */
 function stmTbMeta(): array
 {
@@ -64,6 +64,7 @@ function stmTbMeta(): array
 }
 
 /**
+ * @param  array<string, mixed>  $s
  * @param  array<string, string>  $figures  the mode's figure keys in order
  * @return array<string, mixed>
  */
@@ -84,7 +85,8 @@ function stmTbRow(array $s, string $code, array $figures, bool $active = true, b
 }
 
 /**
- * @param  array<string, array{0: string, 1: string}>  $byCode  code => [debit, credit]
+ * @param  array<string, mixed>  $s
+ * @param  array<array-key, array{0: string, 1: string}>  $byCode  code => [debit, credit]
  * @return list<array<string, mixed>>
  */
 function stmTbAsAtRows(array $s, array $byCode): array
@@ -99,7 +101,8 @@ function stmTbAsAtRows(array $s, array $byCode): array
 }
 
 /**
- * @param  array<string, array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}>  $byCode  code => the six period figures
+ * @param  array<string, mixed>  $s
+ * @param  array<array-key, array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string}>  $byCode  code => the six period figures
  * @return list<array<string, mixed>>
  */
 function stmTbPeriodRows(array $s, array $byCode): array
@@ -401,7 +404,7 @@ it('checks the key before the body is read: a malformed body is not_permitted, w
         $run = stmStatements(fn () => stmTrialBalance(['bogus' => 1, 'as_at' => 'x'], $actor));
 
         expect($run['thrown'])->toBeInstanceOf(FinanceRefused::class)
-            ->and($run['thrown']->reason)->toBe(FinanceRefusal::NotPermitted)
+            ->and($run['thrown']?->reason)->toBe(FinanceRefusal::NotPermitted)
             ->and($run['finance'])->toBe([])
             ->and($run['begun'])->toBeFalse();
     }

@@ -87,9 +87,9 @@ function stmGlAccount(array $s, string $code, string $name, string $type, ?strin
 }
 
 /**
- * @param  array<string, mixed>  $s
- * @param  list<array<string, mixed>>  $rows
  * @param  array<string, mixed>  $account
+ * @param  list<array<string, mixed>>  $rows
+ * @param  array{0: ?string, 1: ?string, 2: ?int}  $next
  * @return array<string, mixed>
  */
 function stmGlPage(array $account, string $from, string $to, ?string $branch, string $opening, string $debit, string $credit, string $closing, ?bool $provisional, array $rows, array $next = [null, null, null]): array
@@ -189,7 +189,7 @@ it('shows the reversed original, its reversal and the repost on the rent account
             ]),
             stmGlRow($s, 'JE-000008', '2026-02-12', 1, '0.0000', '1500.5000', '0.0000', [
                 'source_type' => 'reversal',
-            'source_id' => $s['entries']['JE-000005'],
+                'source_id' => $s['entries']['JE-000005'],
                 'reversal_of_id' => $s['entries']['JE-000005'],
                 'entry_description' => stmGlDescription($s, 'JE-000008'),
                 'branch_id' => $b1,
@@ -300,11 +300,11 @@ it('refuses an account that does not exist, naming account_id, and a header, bef
     $header = stmStatements(fn () => stmLedger(['account_id' => $s['accounts']['1000'], 'from' => '2026-02-01', 'to' => '2026-02-28'], $s['viewer']));
 
     expect($missing['thrown'])->toBeInstanceOf(FinanceRefused::class)
-        ->and($missing['thrown']->reason)->toBe(FinanceRefusal::AccountNotFound)
-        ->and($missing['thrown']->field)->toBe('account_id')
+        ->and($missing['thrown']?->reason)->toBe(FinanceRefusal::AccountNotFound)
+        ->and($missing['thrown']?->field)->toBe('account_id')
         ->and($header['thrown'])->toBeInstanceOf(FinanceRefused::class)
-        ->and($header['thrown']->reason)->toBe(FinanceRefusal::AccountNotPostable)
-        ->and($header['thrown']->field)->toBe('account_id')
+        ->and($header['thrown']?->reason)->toBe(FinanceRefusal::AccountNotPostable)
+        ->and($header['thrown']?->field)->toBe('account_id')
         // M13: the account checks after the page read would show a journal statement here.
         ->and($header['finance'])->toHaveCount(1)
         ->and(count(array_filter($header['finance'], static fn (string $sql): bool => str_contains($sql, 'journal_'))))->toBe(0)
@@ -404,7 +404,7 @@ it('checks the key before the body is read: a malformed body is not_permitted, w
         $run = stmStatements(fn () => stmLedger(['bogus' => 1, 'account_id' => 'x'], $actor));
 
         expect($run['thrown'])->toBeInstanceOf(FinanceRefused::class)
-            ->and($run['thrown']->reason)->toBe(FinanceRefusal::NotPermitted)
+            ->and($run['thrown']?->reason)->toBe(FinanceRefusal::NotPermitted)
             ->and($run['finance'])->toBe([])
             ->and($run['begun'])->toBeFalse();
     }

@@ -56,8 +56,7 @@ final class GetProfitAndLossHandler
         $to = StatementInput::date($body['to'] ?? null, 'to');
         StatementInput::range($from, $to, 'from', 'to');
 
-        $compareFrom = null;
-        $compareTo = null;
+        $comparison = null;
         $hasFrom = array_key_exists('compare_from', $body);
         $hasTo = array_key_exists('compare_to', $body);
 
@@ -69,16 +68,13 @@ final class GetProfitAndLossHandler
             $compareFrom = StatementInput::date($body['compare_from'], 'compare_from');
             $compareTo = StatementInput::date($body['compare_to'], 'compare_to');
             StatementInput::range($compareFrom, $compareTo, 'compare_from', 'compare_to');
+            $comparison = [$compareFrom, $compareTo];
         }
 
         $branchId = StatementInput::branch($body);
         $includeZero = StatementInput::includeZero($body);
 
-        $ranges = [[$from, $to]];
-
-        if ($compareFrom !== null && $compareTo !== null) {
-            $ranges[] = [$compareFrom, $compareTo];
-        }
+        $ranges = $comparison === null ? [[$from, $to]] : [[$from, $to], $comparison];
 
         $sums = $this->reads->profitSumsUnlocked($ranges, $branchId);
         $chart = array_map(static fn (object $row): ChartAccount => ChartAccount::fromRow($row), $this->accounts->everyAccountUnlocked());
@@ -89,8 +85,8 @@ final class GetProfitAndLossHandler
         return new GetProfitAndLossResult(
             $from,
             $to,
-            $compareFrom,
-            $compareTo,
+            $comparison[0] ?? null,
+            $comparison[1] ?? null,
             $branchId,
             $includeZero,
             $provisional,

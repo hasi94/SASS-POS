@@ -66,7 +66,7 @@ const QA_FINANCE_READ_SLICES = [
     // T-046 (plan section 8 row 15): the expense reads, each added in the step that creates it.
     'GetExpenseCategory', 'ListExpenseCategories', 'GetExpense', 'ListExpenses',
     // T-049 (plan section 8 row 4): the four statements, each added in the step that creates it.
-    'GetTrialBalance', 'GetGeneralLedger', 'GetProfitAndLoss',
+    'GetTrialBalance', 'GetGeneralLedger', 'GetProfitAndLoss', 'GetBalanceSheet',
 ];
 
 /**
@@ -172,6 +172,7 @@ const QA_FINANCE_UNLOCKED_CALLERS = [
     'Features/GetTrialBalance/GetTrialBalanceHandler.php' => ['positionSumsUnlocked', 'everyAccountUnlocked', 'periodsTouchingUnlocked'],
     'Features/GetGeneralLedger/GetGeneralLedgerHandler.php' => ['byIdUnlocked', 'ledgerPageUnlocked', 'periodsTouchingUnlocked'],
     'Features/GetProfitAndLoss/GetProfitAndLossHandler.php' => ['profitSumsUnlocked', 'everyAccountUnlocked', 'periodsTouchingUnlocked'],
+    'Features/GetBalanceSheet/GetBalanceSheetHandler.php' => ['yearCoveringUnlocked', 'positionSumsUnlocked', 'everyAccountUnlocked', 'periodsTouchingUnlocked'],
     // T-046 step G1 (plan section 8 row 16): the payment look-up and the two peeks (the financial account's ledger account and
     // the expense with its category) are plain by design and made before the transaction opens; the second look at the payment
     // is the first plain read inside it, after the three locks, and the balance follows it in the same view (the snapshot

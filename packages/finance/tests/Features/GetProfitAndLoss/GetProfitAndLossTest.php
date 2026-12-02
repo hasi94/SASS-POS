@@ -42,7 +42,7 @@ afterAll(function () {
 /**
  * Name, type, subtype, parent code, depth and postable flag of the accounts a profit and loss shows.
  *
- * @return array<string, array{0: string, 1: string, 2: ?string, 3: ?string, 4: int, 5: bool}>
+ * @return array<array-key, array{0: string, 1: string, 2: ?string, 3: ?string, 4: int, 5: bool}>
  */
 function stmPlMeta(): array
 {
@@ -85,7 +85,7 @@ function stmPlRow(array $s, string $code, array $figures, bool $active = true, b
 }
 
 /**
- * @param  array<string, array<string, string>>  $byCode
+ * @param  array<array-key, array<string, string>>  $byCode
  * @param  array<string, mixed>  $s
  * @return list<array<string, mixed>>
  */
@@ -125,7 +125,6 @@ function stmPlPage(string $from, string $to, ?string $compareFrom, ?string $comp
 }
 
 /**
- * @param  array<string, string>  $current  the five computed lines' current figures
  * @return array<string, array<string, string>>
  */
 function stmPlTotals(string $revenue, string $cost, string $gross, string $operating, string $net): array
@@ -139,6 +138,9 @@ function stmPlTotals(string $revenue, string $cost, string $gross, string $opera
     ];
 }
 
+/**
+ * @return array<string, string>
+ */
 function stmPlCur(string $value): array
 {
     return ['current' => $value];
@@ -392,7 +394,7 @@ it('checks the key before the body is read: a malformed body is not_permitted, w
         $run = stmStatements(fn () => stmProfit(['bogus' => 1, 'from' => 'x'], $actor));
 
         expect($run['thrown'])->toBeInstanceOf(FinanceRefused::class)
-            ->and($run['thrown']->reason)->toBe(FinanceRefusal::NotPermitted)
+            ->and($run['thrown']?->reason)->toBe(FinanceRefusal::NotPermitted)
             ->and($run['finance'])->toBe([])
             ->and($run['begun'])->toBeFalse();
     }

@@ -4,6 +4,9 @@ use Brick\Math\BigDecimal;
 use Flexipos\Access\Tests\Support\AccessSeed;
 use Flexipos\Contracts\Finance\PostedEntry;
 use Flexipos\Finance\Exceptions\FinanceRefused;
+use Flexipos\Finance\Features\GetBalanceSheet\GetBalanceSheet;
+use Flexipos\Finance\Features\GetBalanceSheet\GetBalanceSheetHandler;
+use Flexipos\Finance\Features\GetBalanceSheet\GetBalanceSheetResult;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedger;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerHandler;
 use Flexipos\Finance\Features\GetGeneralLedger\GetGeneralLedgerResult;
@@ -86,7 +89,7 @@ function stmPost(string $date, string $debit, string $credit, string $amount, ar
  * fiscal year FY2026 (twelve open periods), two branches and ten entries numbered `JE-000001` to `JE-000010`. Period P01 is
  * closed right after JE-000005 and before JE-000006, so JE-000008 reverses an entry that lies in a closed period; P02 stays open.
  *
- * @return array{accounts: array<string, string>, entries: array<string, string>, branches: array{B1: string, B2: string}, year: string, periods: array<int, string>, admin: string, viewer: string}
+ * @return array{accounts: array<array-key, string>, entries: array<string, string>, branches: array{B1: string, B2: string}, year: string, periods: array<int, string>, admin: string, viewer: string}
  */
 function stmSampleLedger(): array
 {
@@ -165,7 +168,7 @@ function stmSampleLedger(): array
  * A `draft` entry with two lines, written raw (nothing in the product creates one): `$amount` debited to the account with
  * `$debitCode` and credited to the one with `$creditCode`. The AC-1 fixture: it must change no figure.
  *
- * @param  array{accounts: array<string, string>, periods: array<int, string>}  $s
+ * @param  array{accounts: array<array-key, string>, periods: array<int, string>}  $s
  */
 function stmDraft(array $s, string $date, string $debitCode, string $creditCode, string $amount): string
 {
@@ -206,7 +209,7 @@ function stmRefusal(callable $call): FinanceRefused
  * The statements `$work` sends, split into the Finance ones (those naming the chart, the calendar or the journal) and the
  * rest (the permission look-up), with what it threw and whether a transaction began.
  *
- * @return array{finance: list<string>, other: list<string>, thrown: ?Throwable, begun: bool}
+ * @return array{finance: list<string>, other: list<string>, thrown: ?FinanceRefused, begun: bool}
  */
 function stmStatements(callable $work): array
 {
@@ -247,7 +250,7 @@ function stmStatements(callable $work): array
 
     try {
         $work();
-    } catch (Throwable $caught) {
+    } catch (FinanceRefused $caught) {
         $thrown = $caught;
     } finally {
         $recorder->active = false;
@@ -285,7 +288,7 @@ function stmProfit(array $body, ?string $actor): GetProfitAndLossResult
  * account debited and every expense account credited by its natural figure for 2026-01-01 to `$date`, and the retained earnings
  * account (3200) taking the difference. The amounts are read from the profit and loss before the entry exists, then posted as strings.
  *
- * @param  array{accounts: array<string, string>, admin: string, viewer: string}  $s
+ * @param  array{accounts: array<array-key, string>, admin: string, viewer: string}  $s
  */
 function stmYearClose(array $s, string $date): PostedEntry
 {
@@ -322,4 +325,23 @@ function stmYearClose(array $s, string $date): PostedEntry
         'description' => 'Year-end closing entry',
         'lines' => $lines,
     ], $s['admin']);
+}
+
+/**
+ * @param  array<array-key, mixed>  $body
+ */
+function stmSheet(array $body, ?string $actor): GetBalanceSheetResult
+{
+    return app(GetBalanceSheetHandler::class)->handle(new GetBalanceSheet($body, $actor));
+}
+
+/**
+ * One raw, unbalanced `posted` entry with a single line (AC-43): nothing the posting service would write, so the ledger no
+ * longer balances. Foreign keys are honoured; the stand-in has no CHECK.
+ *
+ * @param  array{accounts: array<array-key, string>, periods: array<int, string>}  $s
+ */
+function stmCorruptLine(array $s, string $date, string $code, string $debit, string $credit): string
+{
+    return CashSeed::entry($s['periods'][(int) substr($date, 5, 2)], $date, [[$s['accounts'][$code], $debit, $credit]]);
 }
