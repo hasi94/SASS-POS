@@ -1,5 +1,7 @@
 # T-050: HR payroll, half B - salary assignments, overrides, the salary reads and the calculation read
 
+Revision note (plan revision 2): AC-2 exempts R-9 (D-63); AC-3 records the one permitted narrowing of the T-048 insert-forbidding source rule (D-64); D-60 gained a note on deadlock retries.
+
 ## Problem / goal
 
 T-048 (closed, merged) built the pay definitions (components, structures), the pure calculation core, all five tables, all 33 refusal codes, the four permission keys and the rounding setting. It deliberately built **no way to put salary data into the two append-only tables and no way to read it back**. T-050 delivers that second half: assigning a salary to an employee from a date, giving one employee a personal value for one component from a date, reading both histories, reading the row in force, and calculating an employee's pay for a date from stored rows.
@@ -33,8 +35,8 @@ The six operations are `AssignSalary`, `SetSalaryOverride` (key `payroll.salarie
 ## Acceptance criteria
 
 - AC-1: Given the T-048 spec revision 2, When T-050 is judged, Then every AC listed under "Scope" is satisfied as the T-048 text states it, as refined by the rulings below, and no AC listed under "Not T-050" is edited or loosened.
-- AC-2: Given each ruling R-1 to R-9 below, When the build is tested, Then each ruling has at least one test that fails when the ruling is violated (a mutation control), and each test names the T-048 AC the ruling refines.
-- AC-3: Given T-050 is merged, Then no existing T-048 test is edited except to add rows to an exact list the new slices and two actions force (AC-8); `qa` reports each such edit separately.
+- AC-2: Given each ruling R-1 to R-8 below, When the build is tested, Then each ruling has at least one test that fails when the ruling is violated (a mutation control), and each test names the T-048 AC the ruling refines. R-9 (D-62) is exempt: it says only where the records live and describes no behaviour (D-63).
+- AC-3: Given T-050 is merged, Then no existing T-048 test is edited except (a) to add rows to an exact list the new slices and two actions force (AC-8), and (b) one permitted edit: narrowing the T-048 source rule that forbids every insert into the two salary tables, so that exactly two (writer file, own table) pairs may each insert into their own table, as T-048's AC-4 requires of the writers. The narrowed rule is an exact allow-list of those two pairs; every other write to either table stays forbidden, and new planted controls prove both the allowed pairs and a refused write (D-64). `qa` reports each such edit separately, and the narrowing as its own item.
 
 (The behavioural criteria are the T-048 ACs themselves; they are not copied here so that there is one text for each.)
 
