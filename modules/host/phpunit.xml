@@ -43,6 +43,27 @@
         </include>
     </source>
     <php>
+        <!--
+            T-047: the memory the suite is allowed, named here instead of left to
+            whatever php.ini the machine has. PHPUnit retains every warning it
+            collects, and without a .env the framework's own env reader raises one
+            on every application boot, so a whole run held about 12,000 of them
+            and plateaued near 570 MB: over the stock 512M, which killed the run
+            after about six minutes ("Allowed memory size of 536870912 bytes
+            exhausted"). The suite only grows, so the gate may not depend on a
+            default that a CI setup step (ci.yml sets memory_limit=512M) or a
+            developer's php.ini is free to choose.
+
+            This is the one place: composer test, test:fast, test:slow and a bare
+            vendor/bin/pest all read this file, and PHPUnit applies an <ini> entry
+            with ini_set() after the command line and php.ini, so it wins over
+            both. It is a ceiling, not an allocation. The child pest processes the
+            toolchain tests spawn read this same file from the same directory, so
+            they carry the same ceiling; none of them runs anything near it.
+            tests/Feature/TestMemoryLimitTest.php proves the value is in force
+            inside the running suite, not merely written here.
+        -->
+        <ini name="memory_limit" value="3G"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

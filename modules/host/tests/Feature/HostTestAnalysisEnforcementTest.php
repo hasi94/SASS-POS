@@ -305,9 +305,32 @@ function hostPathIsAnalysedOrCollected(string $path, array $roots): bool
     return false;
 }
 
+/**
+ * Seconds a shipped analysis tool may run before the test gives up on it.
+ *
+ * Laravel's Process::run() ends a child at 60 s unless told otherwise, and a
+ * cold result cache needs far more than that. Measured 2026-12-03 on this
+ * machine with another agent's PHPStan running beside it: PHPStan over the
+ * whole tree took 1266 s with no cache and 527 s after a handful of files had
+ * changed; Deptrac took 163 s cold and 12 s warm. With the default the case
+ * failed with ProcessTimedOutException on a cold cache (61 s and 197 s seen
+ * before, and again here) and passed on a warm one only by sitting on the edge
+ * (T-047).
+ *
+ * 1800 clears the cold PHPStan figure with room to spare and is far inside the
+ * gate step's own limit (extra.flexipos.gate in composer.json), which is what
+ * actually bounds a run; this number only stops one hung child from holding the
+ * suite until that limit. It is a ceiling, so the clean-tree and planted-defect
+ * assertions are exactly what they were.
+ */
+function hostAnalysisToolTimeout(): int
+{
+    return 1800;
+}
+
 function hostRunShippedStan(): ProcessResult
 {
-    return Process::path(base_path())->run([
+    return Process::path(base_path())->timeout(hostAnalysisToolTimeout())->run([
         PHP_BINARY,
         base_path('vendor/bin/phpstan'),
         'analyse',
@@ -320,7 +343,7 @@ function hostRunShippedStan(): ProcessResult
 
 function hostRunShippedDeptrac(): ProcessResult
 {
-    return Process::path(base_path())->run([
+    return Process::path(base_path())->timeout(hostAnalysisToolTimeout())->run([
         PHP_BINARY,
         base_path('vendor/bin/deptrac'),
         'analyse',
