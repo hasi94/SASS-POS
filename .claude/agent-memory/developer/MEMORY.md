@@ -93,3 +93,4 @@
 - [T-030 sales chunk A](project_t030_sales_chunk_a.md) - 13/48/4333 at 1190s; the negated multi-needle toContain guard; LockMarkingGrammar executes a lock pin on SQLite.
 - [T-030 sales chunk C](project_t030_sales_chunk_c.md) - 13/48/4981 at 1204s; pricing_refused reason the plan lacked, SalesQueryLog nesting fix, stand-in test traps.
 - [T-030 sales chunk E](project_t030_sales_chunk_e.md) - 13/55/5133 at 1248s, test:fast 1080s, stan Pest chain traps, rate effective_to exclusive.
+- [T-049 statements read side](project_t049_statements_read_side.md) - stan Pest traps, shell heredoc junk files, two concurrent pest runs corrupt each other, unstated reversal facts.
