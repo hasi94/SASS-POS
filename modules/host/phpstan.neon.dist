@@ -72,6 +72,9 @@ parameters:
         # reason the access package's two lines above are here.
         - ../../packages/organization/src
         - ../../packages/organization/tests
+        # T-048, source and tests.
+        - ../../packages/payroll/src
+        - ../../packages/payroll/tests
         # T-016, source and tests.
         - ../../packages/platform/src
         - ../../packages/platform/tests

@@ -974,5 +974,45 @@
         "checksum": "bf683fe8a1bb35065b6128f06f2641e76105028fdd7cd31f0fd2bc13794675ed",
         "is_destructive": false,
         "requires_offline": false
+    },
+    {
+        "version": 123,
+        "migration": "2026_12_03_004801_create_pay_components_table",
+        "phase": "expand",
+        "checksum": "f2ba140791672c74d8e0a825b9cfe7e48b837e2b2a16804430b388169c87aa4d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 124,
+        "migration": "2026_12_03_004802_create_salary_structures_table",
+        "phase": "expand",
+        "checksum": "544850a37aecdea45faba3a085a0a840da076e32c7e64a79267ef66bd7dd9d55",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 125,
+        "migration": "2026_12_03_004803_create_salary_structure_components_table",
+        "phase": "expand",
+        "checksum": "39c83b5b9e550e496bb66972c22612934bb5a801500331df90b68469d1ca3c84",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 126,
+        "migration": "2026_12_03_004804_create_employee_salary_assignments_table",
+        "phase": "expand",
+        "checksum": "bd06de053508f88c590c08000b0675d65d6801580240360010078c158c71bb51",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 127,
+        "migration": "2026_12_03_004805_create_employee_salary_components_table",
+        "phase": "expand",
+        "checksum": "bac32917c293ae7a1c7a72357d7412719f63e8b5402f264db59bc41b96b0ea7e",
+        "is_destructive": false,
+        "requires_offline": false
     }
 ]

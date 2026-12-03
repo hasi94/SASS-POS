@@ -85,10 +85,10 @@ it('keeps the attendance rows below the leave rows, with versions increasing by 
     // put its expand file and its one contract file on top of those (93 becomes 95).
     // On main the HR line follows T-040's versions, so every number here is 24
     // higher than on its own branch (95 becomes 119). T-046 then put its three
-    // expense tables on top (119 becomes 122).
+    // expense tables on top (119 becomes 122), and T-048 its five payroll tables on top of those (122 becomes 127).
     expect($versions)->toBe(range(1, count($rows)))
-        ->and(end($rows)['migration'])->toBe('2026_11_30_004603_create_expense_payments_table')
-        ->and(end($rows)['version'])->toBe(122);
+        ->and(end($rows)['migration'])->toBe('2026_12_03_004805_create_employee_salary_components_table')
+        ->and(end($rows)['version'])->toBe(127);
 });
 
 it('has a fixture that equals the tree: same names in the same order (AC-3)', function () {
@@ -99,7 +99,7 @@ it('records every migration, the earlier ones included, with the checksum of its
     $directory = base_path((string) config('schema.tenant_migration_path'));
     $rows = attCatalogueRows();
 
-    expect($rows)->toHaveCount(122);
+    expect($rows)->toHaveCount(127);
 
     foreach ($rows as $row) {
         $source = (string) file_get_contents($directory.'/'.$row['migration'].'.php');
@@ -116,5 +116,5 @@ it('ships an example environment file whose required schema version equals the c
 
     $rows = attCatalogueRows();
 
-    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(122);
+    expect((int) $match[1])->toBe(end($rows)['version'])->and((int) $match[1])->toBe(127);
 });

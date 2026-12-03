@@ -259,7 +259,10 @@ it('creates the eight tables and nothing else, and the listing check can tell ot
     // T-046's three expense tables are excluded the same way.
     $t046 = ['expense_categories', 'expenses', 'expense_payments'];
 
-    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044, $t046));
+    // T-048's five payroll tables are excluded the same way.
+    $t048 = ['pay_components', 'salary_structures', 'salary_structure_components', 'employee_salary_assignments', 'employee_salary_components'];
+
+    $new = array_values(array_diff(qaT10Tables(), tenantBaselineTables(), ['migrations'], $t014, $t017, $t019, $t020, $t021, $t027, $t028, $t029, $t030, $t032, $t033, $t042, $t034, $t040, $t038, $t041, $t044, $t046, $t048));
 
     expect($new)->toBe([
         'access_log', 'employee_branches', 'employee_permissions', 'employee_roles',

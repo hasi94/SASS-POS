@@ -29,8 +29,10 @@ use Symfony\Component\Finder\Finder;
 |    keys of the published breakdown (TaxBreakdown::toArray, TaxLine::toArray)
 |    and nothing else; it may not name a table. Migrations are not scanned.
 |  AC-25 (b) the arithmetic: a multiplication next to a token ending in `rate`
-|    or `percent`, over the same files except packages/pricing/src/Engine, so the
-|    CRUD slices may not do tax arithmetic either.
+|    or `percent`, over the same files except packages/pricing/src/Engine and,
+|    since T-048, packages/payroll/src/Calculation (payroll's own percent-of-base
+|    arithmetic, a different domain with its own single home), so the CRUD slices
+|    may not do tax arithmetic either.
 |  Purity: the pure classes of packages/pricing/src/Engine import nothing from
 |    Illuminate; the one adapter there imports one named class.
 |  No surface: no routes, Route::, Cache::, dispatch( or HookGateway in
@@ -148,8 +150,6 @@ function qaPricingScannedDirectories(): array
  */
 function qaPricingScanFiles(array $excludedDirectories): array
 {
-    $excluded = array_map(static fn (string $relative): string => qaPricingRealPath($relative).DIRECTORY_SEPARATOR, $excludedDirectories);
-
     // The real tree is read and tokenised once per process; only the planted
     // controls read a directory of their own.
     static $tree = null;
@@ -162,6 +162,21 @@ function qaPricingScanFiles(array $excludedDirectories): array
         }
     }
 
+    return qaPricingWithoutExcluded($tree, $excludedDirectories);
+}
+
+/**
+ * The files of a path => code map whose real path is not under one of the
+ * excluded real directories. Split out of qaPricingScanFiles so a control can
+ * hand it an in-memory map and prove where the exclusion starts and stops.
+ *
+ * @param  array<string, string>  $tree
+ * @param  list<string>  $excludedDirectories  repo-relative
+ * @return array<string, string>
+ */
+function qaPricingWithoutExcluded(array $tree, array $excludedDirectories): array
+{
+    $excluded = array_map(static fn (string $relative): string => qaPricingRealPath($relative).DIRECTORY_SEPARATOR, $excludedDirectories);
     $files = [];
 
     foreach ($tree as $path => $code) {
@@ -426,8 +441,56 @@ it('AC-3 / AC-25: packages/catalog/src never names tax_groups; it asks the publi
 
 // --------------------------------------------------------- AC-25 (b): arithmetic
 
-it('AC-25 (b): no file outside packages/pricing/src/Engine multiplies by a rate or a percent', function () {
-    expect(qaPricingArithmeticOffenders(qaPricingScanFiles(['packages/pricing/src/Engine'])))->toBe([]);
+/**
+ * The two directories where a multiplication by a rate or a percent lives, each
+ * the single home of its own domain's arithmetic: the pricing engine (tax and
+ * price arithmetic) and, since T-048, payroll's Calculation directory (the
+ * percent-of-base arithmetic of a salary line, SalaryCalculator::amountOf).
+ * Payroll's percent is not a pricing rate, so it is not pricing arithmetic
+ * escaping the engine; but it is still arithmetic, so it is allowed in that one
+ * directory and nowhere else in payroll (or in any other package).
+ */
+const QA_PRICING_ARITHMETIC_HOMES = ['packages/pricing/src/Engine', 'packages/payroll/src/Calculation'];
+
+it('AC-25 (b): no file outside packages/pricing/src/Engine and packages/payroll/src/Calculation multiplies by a rate or a percent', function () {
+    expect(qaPricingArithmeticOffenders(qaPricingScanFiles(QA_PRICING_ARITHMETIC_HOMES)))->toBe([]);
+});
+
+it('AC-25 (b) control: payroll arithmetic is allowed in Calculation only, a planted one anywhere else is reported', function () {
+    $multiplication = SourceRules::codeOnly("<?php\n\$amount = \$base->multipliedBy(BigDecimal::of((string) \$line->percent));\n");
+    $planted = [
+        qaPricingRealPath('packages/payroll/src/Support').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('packages/payroll/src/Features').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('packages/payroll/src').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('packages/catalog/src').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('packages/pricing/src/Features').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('modules/host/app').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        // The two homes: allowed.
+        qaPricingRealPath('packages/payroll/src/Calculation').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+        qaPricingRealPath('packages/pricing/src/Engine').DIRECTORY_SEPARATOR.'Planted.php' => $multiplication,
+    ];
+
+    $scanned = qaPricingWithoutExcluded($planted, QA_PRICING_ARITHMETIC_HOMES);
+    $outside = array_slice(array_keys($planted), 0, 6);
+
+    expect(qaPricingArithmeticOffenders($scanned))->toBe($outside)
+        ->and(array_keys($scanned))->toBe($outside);
+
+    // A sibling directory whose name merely starts with "Calculation" is not the home.
+    $lookalike = [qaPricingRealPath('packages/payroll/src').DIRECTORY_SEPARATOR.'Calculation2'.DIRECTORY_SEPARATOR.'Planted.php' => $multiplication];
+
+    expect(qaPricingArithmeticOffenders(qaPricingWithoutExcluded($lookalike, QA_PRICING_ARITHMETIC_HOMES)))->toBe(array_keys($lookalike));
+
+    // The scope proof on the real tree: Calculation really does multiply by a
+    // percent (so the allowance is what keeps the suite green), and the rest of
+    // payroll is still scanned.
+    $calculator = qaPricingRealPath('packages/payroll/src/Calculation/SalaryCalculator.php');
+    $real = qaPricingScanFiles([]);
+
+    expect(array_keys($real))->toContain($calculator)
+        ->and(qaPricingArithmeticOffenders([$calculator => $real[$calculator]]))->toBe([$calculator])
+        ->and(array_keys(qaPricingScanFiles(QA_PRICING_ARITHMETIC_HOMES)))->not->toContain($calculator)
+        ->and(array_keys(qaPricingScanFiles(QA_PRICING_ARITHMETIC_HOMES)))->toContain(qaPricingRealPath('packages/payroll/src/PayrollServiceProvider.php'));
 });
 
 it('AC-25 (b) control: each multiplication spelling is reported, and the pure engine really does contain one', function () {

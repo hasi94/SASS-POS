@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "55253d1927474c0185f68fd71fc292b7",
+    "content-hash": "dd850ba47dac15d78c0286c1ac685d94",
     "packages": [
         {
             "name": "brick/math",
@@ -893,6 +893,34 @@
                 "proprietary"
             ],
             "description": "FlexiPOS organization: tenant-local branches, locations and warehouses, terminals and their devices, terminal activation and the settings hierarchy.",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "flexipos/payroll",
+            "version": "0.1.0",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/payroll",
+                "reference": "58270bd1690f7fbe8cb8a31c021a342229a48d07"
+            },
+            "require": {
+                "brick/math": "^0.14",
+                "flexipos/contracts": "*",
+                "flexipos/kernel": "*",
+                "php": "^8.2"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Flexipos\\Payroll\\": "src/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "FlexiPOS payroll: pay components, salary structures, salary assignments and the salary calculation.",
             "transport-options": {
                 "relative": true
             }

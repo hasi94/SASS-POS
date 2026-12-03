@@ -651,6 +651,13 @@ function tenantTreeTables(): array
         'expense_categories',
         'expenses',
         'expense_payments',
+        // T-048 step A2: the five payroll tables (docs/database.md section
+        // 6.13).
+        'pay_components',
+        'salary_structures',
+        'salary_structure_components',
+        'employee_salary_assignments',
+        'employee_salary_components',
     ]);
 
     sort($tables);
