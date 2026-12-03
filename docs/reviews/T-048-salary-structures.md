@@ -21,6 +21,10 @@ Done well (reviewer): the core uses one exact arithmetic and one rounding step, 
 
 The reviewer's scan reports three older default index names over 64 characters already on the merged tree (from T-010, T-029 and T-044). If true, the tenant tree as a whole cannot migrate on a real engine. Confirmed read-only by the developer: all three use the framework default name with no explicit name (68, 65 and 72 characters). These are merged migrations, so the repair is the owner decision; filed as its own follow-up.
 
+## QA - docs/qa/T-048-salary-structures.md
+
+Round 1: FAIL on BUG-1 (an older pricing source rule flagged the salary calculator's percent multiplication). Lead ruling: the line is not respelled to slip past the pattern; the rule gains payroll's calculation directory as a second allowed home, with controls (`a1942cd`). Round 2: PASS, recorded by the lead after the QA agent stalled; the whole suite showed the 10 expected failures and one load timeout that passes alone. QA added eleven test files closing 18 gaps found by mutation.
+
 ## NOT VERIFIED
 
 - The reviewer ran nothing. Every engine claim, including the R-1 failure itself, is reasoned from the code and the framework source.

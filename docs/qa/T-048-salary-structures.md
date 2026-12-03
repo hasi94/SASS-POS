@@ -178,3 +178,16 @@ The 15 survivors that are equivalent or unreachable, so no test can or should ki
 - `docs/qa/T-048-salary-structures.md` (this report) and the QA agent memory note.
 
 History: Run 1: FAIL (BUG-1).
+
+
+## Round 2 - recorded by the lead
+
+The round 2 QA agent stalled after starting its gate script, so the lead ran the remaining step and records the results here; no QA agent judged this round.
+
+- BUG-1: fixed in `a1942cd` (test file only: the pricing percent rule allows payroll's calculation directory as a second home, with a control over six other places and a lookalike directory). The rule file ran 16 passed, 0 failed (developer run).
+- Gate on the final tree `a1942cd`: lint exit 0, static analysis no errors, boundary check 0 violations (the stalled agent's script). Whole suite (lead run, 8,180 s on a machine shared with another gate): 11 failed, 1 skipped, 3,543 passed, 111,344 assertions. Ten are the failures expected without a `.env`, the vocabulary sweep with exactly its two known hits. The eleventh is `HostTestAnalysisEnforcementTest`, one case, a 60-second process timeout on the boundary check under load: the known gate issue T-047 exists to fix. Run alone on the same tree the file passed all 4 cases.
+- BUG-1 no longer fails and the documentation test that QA's own fixture broke in round 1 no longer fails.
+
+Verdict: PASS, with the timeout recorded as an environment failure owned by T-047, not by this branch.
+
+NOT VERIFIED in round 2: nobody independent re-read `a1942cd`; everything in the round 1 list still stands.
