@@ -9,7 +9,8 @@ use Flexipos\Contracts\Access\PermissionDeclaration;
 /**
  * The permission keys this package owns: seven from T-032 (AC-64, D-24, plan
  * Ruling 5), three journal keys from T-033 (AC-72), four cash keys from
- * T-042 (AC-70, D-13) and two from T-043 (AC-55, D-14).
+ * T-042 (AC-70, D-13), two from T-043 (AC-55, D-14), seven expense keys from
+ * T-046 (AC-59) and the one report key from T-049 (AC-54, D-7).
  *
  * **All of them are `is_branch_scoped = false`.** The chart and the calendar
  * belong to the tenant, not to a branch, and every handler asks the resolver
@@ -73,6 +74,10 @@ final class FinancePermissions
 
     public const EXPENSES_REVERSE = 'finance.expenses.reverse';
 
+    // Financial statements (T-049 AC-54, D-7): not branch-scoped, seeded into no role, implying no other key.
+
+    public const REPORTS_VIEW = 'finance.reports.view';
+
     /** The module name every declaration here carries. */
     public const MODULE = 'finance';
 
@@ -105,6 +110,7 @@ final class FinancePermissions
         self::EXPENSES_CANCEL,
         self::EXPENSES_PAY,
         self::EXPENSES_REVERSE,
+        self::REPORTS_VIEW,
     ];
 
     /**
@@ -136,6 +142,7 @@ final class FinancePermissions
             new PermissionDeclaration(self::EXPENSES_CANCEL, self::MODULE, 'expenses', 'Cancel an expense that has not been paid.', false),
             new PermissionDeclaration(self::EXPENSES_PAY, self::MODULE, 'expenses', 'Pay an approved expense from a financial account.', false),
             new PermissionDeclaration(self::EXPENSES_REVERSE, self::MODULE, 'expenses', 'Reverse the payment of an expense.', false),
+            new PermissionDeclaration(self::REPORTS_VIEW, self::MODULE, 'reports', 'Read the trial balance, general ledger, profit and loss and balance sheet.', false),
         ];
     }
 

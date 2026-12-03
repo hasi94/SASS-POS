@@ -244,4 +244,21 @@ enum FinanceRefusal: string
 
     /** An expense of any status names the category, so it cannot be deleted or its account changed (T-046 AC-6, AC-8). */
     case CategoryHasExpenses = 'category_has_expenses';
+
+    // Financial statements (T-049 AC-62).
+
+    /** A range's `from` is after its `to` (T-049 AC-9). `field` names `from` (or `compare_from`). */
+    case InvalidRange = 'invalid_range';
+
+    /** A range spans more than 3660 days, `from` to `to` inclusive; `context` is `{days, max}` (T-049 AC-9, D-18). */
+    case RangeTooLarge = 'range_too_large';
+
+    /**
+     * The ledger account is a header and holds no line (T-049 AC-25). The same string and meaning as the chart's
+     * published `AccountRefusal::AccountNotPostable`.
+     */
+    case AccountNotPostable = 'account_not_postable';
+
+    /** The report offers no branch filter, so `branch_id` is refused; the balance sheet (T-049 AC-11, AC-41, D-8). */
+    case BranchFilterNotSupported = 'branch_filter_not_supported';
 }

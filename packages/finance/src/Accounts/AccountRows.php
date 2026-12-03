@@ -246,6 +246,20 @@ class AccountRows
         return array_values($query->orderBy('code')->orderBy('id')->limit($limit)->get()->all());
     }
 
+    /**
+     * Every account row, live, inactive and soft-deleted, by `code` then `id`,
+     * in one statement (T-049 R2.4): the chart as it stands now, read by the
+     * financial statements to place the figures the journal read returned. A
+     * line is never dropped because its account is not live, so a deleted
+     * account is here too.
+     *
+     * @return list<object>
+     */
+    public function everyAccountUnlocked(): array
+    {
+        return array_values($this->query()->orderBy('code')->orderBy('id')->get()->all());
+    }
+
     // -- Row to value ------------------------------------------------------
 
     /**
