@@ -11,6 +11,8 @@ use Flexipos\Contracts\Organization\DeclaresSettings;
 use Flexipos\Contracts\Organization\SettingDeclaration;
 use Flexipos\Payroll\Registry\PayrollAuditActions;
 use Flexipos\Payroll\Registry\PayrollPermissions;
+use Flexipos\Payroll\Salaries\NoPayLock;
+use Flexipos\Payroll\Salaries\PayLock;
 use Flexipos\Payroll\Settings\PayrollSettings;
 use Illuminate\Support\ServiceProvider;
 
@@ -21,11 +23,20 @@ use Illuminate\Support\ServiceProvider;
  * Registered explicitly in `modules/host/bootstrap/providers.php`. It declares
  * its four permission keys, its audit actions and its one setting to the
  * registries that sweep the loaded providers. It declares no route, command,
- * job, event or binding (AC-5, AC-90): payroll is reached by calling its
- * handlers.
+ * job or event (AC-5, AC-90): payroll is reached by calling its handlers. Its
+ * one binding is the pay-lock seam (T-050 Ruling 4), which defaults to "no day
+ * is locked" until the payroll run binds its own.
  */
 final class PayrollServiceProvider extends ServiceProvider implements DeclaresAuditActions, DeclaresPermissions, DeclaresSettings
 {
+    /**
+     * The pay-lock seam's default answer (T-050 AC-32, AC-87).
+     */
+    public function register(): void
+    {
+        $this->app->singleton(PayLock::class, NoPayLock::class);
+    }
+
     /**
      * This package's declared audit actions (AC-66): twelve in T-048.
      *
