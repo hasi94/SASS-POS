@@ -16,6 +16,10 @@ Suggestions, all applied in `139a79c`: S-1 (a chart with a parent cycle now rais
 
 Done well (reviewer): the journal is read once per report, before the chart, with a test showing an account committed between the two reads is placed, not dropped; the ledger page and its balances come from one statement; every amount after the database sum is exact decimal with rounding refused; worked examples compared whole against literals; the authorization matrix covers every other key, a null actor, a malformed actor and a deleted holder; each source rule has a planted control; edits to older tests only add rows; no migration and no change under the database folder.
 
+## QA - docs/qa/T-049-financial-statements.md
+
+QA round 1: PASS, 0 defects. The whole suite ran on the final tree with only the 10 failures expected without a `.env`. 50 mutants, none surviving; six that the developer tests missed are closed by QA tests.
+
 ## NOT VERIFIED
 
 - The reviewer ran nothing and did not re-read the fix commit. The developer's red-then-green and mutation claims are taken on trust.
