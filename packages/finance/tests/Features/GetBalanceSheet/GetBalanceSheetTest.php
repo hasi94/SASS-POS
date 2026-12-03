@@ -385,7 +385,7 @@ it('keeps the response keys fixed, the result lines outside the equity list (AC-
     }
 });
 
-it('equals the period trial balance at the end date for every account (AC-49)', function () {
+it('shows each postable asset at the debit minus credit of its trial balance row at the same date (AC-49)', function () {
     $s = stmSampleLedger();
 
     $sheet = stmSheet(['as_at' => '2026-02-28'], $s['viewer'])->toArray();

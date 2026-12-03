@@ -53,6 +53,9 @@ const QA_STM_ROWS_METHODS = [
 /** The pattern of AC-60: a database, a schema or a tenant named in a query. */
 const QA_STM_DATABASE_PATTERN = '/\bDB\s*::\s*connection\s*\(|\binformation_schema\b|\bschema\s*\(\s*[\'"]|\btable\s*\(\s*[\'"]\w+\.\w+[\'"]|\btenant_id\b|\bTenancy\s*::|\bsetDefaultConnection\s*\(/';
 
+/** A builder call that names a table by a string literal (rule (b), and its control). */
+const QA_STM_TABLE_CALL = '/\b(?:table|from|join|leftJoin|rightJoin|fromSub|joinSub|leftJoinSub)\s*\(\s*[\'"]/';
+
 /** A write verb on a builder, a raw write statement, a lock clause or a transaction (rule (a)). */
 const QA_STM_WRITE_OR_LOCK = '/->\s*(?:insert|insertGetId|insertOrIgnore|insertUsing|update|updateOrInsert|upsert|delete|truncate|increment|decrement|lockForUpdate|sharedLock|transaction|beginTransaction)\s*\(|\binsert\s+into\b|\bupdate\s+\w+\s+set\b|\bdelete\s+from\b|\bfor\s+update\b|\block\s+in\s+share\s+mode\b|\btruncate\s+table\b/i';
 
@@ -376,7 +379,7 @@ it('(b) only Journal/StatementReads.php names a journal table, and the statement
     $journal = qaStmMatching($own, '/\bjournal_(?:entries|lines)\b/');
     $tables = qaStmMatching(
         array_filter($own, static fn (string $code, string $path): bool => $path !== 'Journal/StatementReads.php' && ! str_contains($path, '::'), ARRAY_FILTER_USE_BOTH),
-        '/\b(?:table|from|join|leftJoin|rightJoin|fromSub|joinSub|leftJoinSub)\s*\(\s*[\'"]/',
+        QA_STM_TABLE_CALL,
     );
 
     expect($journal)->toBe(['Journal/StatementReads.php'])
@@ -411,7 +414,7 @@ it('(b) control: a journal table in Statements/, a table in a slice and a chart 
         $files = qaStmSourceFiles($directory);
 
         expect(qaStmMatching($files, '/\bjournal_(?:entries|lines)\b/'))->toBe(['Planted.php'])
-            ->and(qaStmMatching($files, '/\b(?:table|from|join|leftJoin|fromSub)\s*\(\s*[\'"]/'))->toEqualCanonicalizing(['Planted.php', 'Slice.php', 'Reads.php'])
+            ->and(qaStmMatching($files, QA_STM_TABLE_CALL))->toEqualCanonicalizing(['Planted.php', 'Slice.php', 'Reads.php'])
             ->and(qaStmMatching($files, '/\b(?:accounts|fiscal_years|fiscal_periods)\b/'))->toBe(['Reads.php']);
     } finally {
         qaStmDeleteDirectory($directory);

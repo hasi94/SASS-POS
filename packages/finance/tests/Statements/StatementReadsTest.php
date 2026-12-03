@@ -345,10 +345,12 @@ it('reads a date-bounded position through an index of the journal, never a bare 
         ->and(preg_match('/\bSCAN (l|journal_lines)\b(?! USING)/', $plan))->toBe(0);
 });
 
-it('keeps the sums exact for amounts that are not exact binary fractions (Ruling 3, stand-in honesty)', function () {
+it('formats every sum to four places for amounts that are not exact binary fractions (Ruling 3, stand-in honesty)', function () {
     $w = stmRdWorld();
 
-    // M9: read a sum with a plain string cast instead of Amounts::fromStored, and every line below goes red.
+    // This proves every sum comes back formatted to exactly four places, and that these particular sums are exact.
+    // It does not detect float addition: the amounts are small enough that a double sum rounds to the same four
+    // places. M9: read a sum with a plain string cast instead of Amounts::fromStored, and the formatting lines below go red.
     foreach (['0.1000', '0.2000', '0.0003'] as $amount) {
         stmPost('2026-03-10', $w['cash'], $w['sales'], $amount);
     }

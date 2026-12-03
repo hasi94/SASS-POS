@@ -53,6 +53,8 @@ final class ChartTree
                 $this->roots[] = $account->id;
             }
         }
+
+        $this->requireReachable();
     }
 
     public function account(string $id): ?ChartAccount
@@ -184,6 +186,43 @@ final class ChartTree
             'rows' => array_merge([['account' => $account, 'figures' => $sub]], $below),
             'figures' => $sub,
         ];
+    }
+
+    /**
+     * Every account must hang from a root. One that does not sits on a parent
+     * cycle (an account its own ancestor), which the walk would silently drop
+     * from every figure, so it is corrupt data and never a row to omit.
+     *
+     * @throws RuntimeException naming the account ids, never a name or a code
+     */
+    private function requireReachable(): void
+    {
+        $seen = [];
+        $pending = $this->roots;
+
+        while ($pending !== []) {
+            $id = array_pop($pending);
+
+            if (isset($seen[$id])) {
+                continue;
+            }
+
+            $seen[$id] = true;
+
+            foreach ($this->children[$id] ?? [] as $childId) {
+                $pending[] = $childId;
+            }
+        }
+
+        $lost = array_values(array_diff(array_keys($this->byId), array_keys($seen)));
+
+        if ($lost !== []) {
+            sort($lost, SORT_STRING);
+
+            throw new RuntimeException(
+                'The chart has accounts on a parent cycle: '.implode(', ', array_slice($lost, 0, 20)).(count($lost) > 20 ? ' and '.(count($lost) - 20).' more' : '').'.'
+            );
+        }
     }
 
     /**

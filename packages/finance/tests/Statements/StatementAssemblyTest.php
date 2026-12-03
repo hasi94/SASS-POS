@@ -16,6 +16,7 @@ use Flexipos\Finance\Statements\Provisional;
 use Flexipos\Finance\Statements\StatementRow;
 use Flexipos\Finance\Statements\TrialBalanceAssembler;
 use Flexipos\Finance\Statements\TrialBalanceRow;
+use LogicException;
 use RuntimeException;
 
 /*
@@ -477,6 +478,26 @@ it('makes an account whose parent is not in the read a root, dropping nothing (A
 
     expect(array_map(static fn (ChartAccount $a): string => $a->code, $tree->depthFirst()))->toContain('1500')
         ->and(count($tree->depthFirst()))->toBe(15);
+});
+
+it('refuses a chart whose parent links form a cycle, naming ids and nothing else, rather than dropping the accounts in it', function () {
+    $root = new ChartAccount('R', null, '1000', 'Root', AccountType::Asset, null, 0, false, true, false);
+    $a = new ChartAccount('CYCLE-A', 'CYCLE-B', '1100', 'Name of the first', AccountType::Asset, 'cash', 1, true, true, false);
+    $b = new ChartAccount('CYCLE-B', 'CYCLE-A', '1200', 'Name of the second', AccountType::Asset, 'cash', 1, true, true, false);
+    $self = new ChartAccount('SELF', 'SELF', '1300', 'Name of the third', AccountType::Asset, 'cash', 1, true, true, false);
+
+    try {
+        new ChartTree([$root, $a, $b, $self]);
+    } catch (RuntimeException $thrown) {
+        $message = $thrown->getMessage();
+
+        expect(str_contains($message, 'CYCLE-A') && str_contains($message, 'CYCLE-B') && str_contains($message, 'SELF'))->toBeTrue()
+            ->and(str_contains($message, 'Name of the') || str_contains($message, '1100'))->toBeFalse();
+
+        return;
+    }
+
+    throw new LogicException('The cyclic chart was accepted.');
 });
 
 it('places a re-parented account under its new parent with its whole history (AC-13)', function () {

@@ -6,7 +6,6 @@ namespace Flexipos\Finance\Statements;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Flexipos\Finance\Cash\BodyKeys;
 use Flexipos\Finance\Exceptions\FinanceRefusal;
 use Flexipos\Finance\Exceptions\FinanceRefused;
 use Flexipos\Finance\Support\Input;
@@ -38,7 +37,14 @@ final class StatementInput
     private function __construct() {}
 
     /**
-     * Refuse any key the operation does not define, naming every offender (AC-8).
+     * Refuse any key the operation does not define (AC-8, AC-55).
+     *
+     * A key is caller-chosen text, so it is echoed (in the message, in
+     * `field` and in `context.fields`) only when it is a plain name,
+     * `\A[a-z0-9_]{1,64}\z`. Any other offender is not echoed and is counted
+     * in `context.unnamed`, present only when above zero. `field` is the first
+     * echoed name, or null when none is. The cash and expense slices keep
+     * `Cash\BodyKeys::only()` as it is.
      *
      * @param  array<array-key, mixed>  $body
      * @param  list<string>  $allowed
@@ -47,7 +53,41 @@ final class StatementInput
      */
     public static function keys(array $body, array $allowed): void
     {
-        BodyKeys::only($body, $allowed);
+        $named = [];
+        $unnamed = 0;
+
+        foreach (array_keys($body) as $key) {
+            $name = (string) $key;
+
+            if (in_array($name, $allowed, true)) {
+                continue;
+            }
+
+            if (preg_match('/\A[a-z0-9_]{1,64}\z/', $name) === 1) {
+                $named[] = $name;
+            } else {
+                $unnamed++;
+            }
+        }
+
+        if ($named === [] && $unnamed === 0) {
+            return;
+        }
+
+        $context = ['fields' => $named];
+
+        if ($unnamed > 0) {
+            $context['unnamed'] = $unnamed;
+        }
+
+        throw FinanceRefused::because(
+            FinanceRefusal::UnknownField,
+            $named === []
+                ? 'Some fields are not accepted here.'
+                : 'These fields are not accepted here: '.implode(', ', $named).($unnamed > 0 ? " and {$unnamed} more." : '.'),
+            $named[0] ?? null,
+            $context,
+        );
     }
 
     /**

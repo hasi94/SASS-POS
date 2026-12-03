@@ -819,7 +819,7 @@ it('[ENGINE] T-049 E-2: the general ledger reads the account\'s lines through (a
     }
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD: see Flexipos\Testing\Engine\EngineOnHold');
 
-it('[ENGINE] T-049 E-3: an uncommitted posting is wholly out of every report on the other session and wholly in after its commit; a page and its balance are one statement', function () {
+it('[ENGINE] T-049 E-3: an uncommitted posting is in no figure of any report on the other session, and is in every figure after its commit', function () {
     $db = EngineDatabase::engine();
     $db->recreate(financeEngineTenantName());
 
@@ -856,20 +856,34 @@ it('[ENGINE] T-049 E-3: an uncommitted posting is wholly out of every report on 
         // Committed: both lines are in every figure.
         expect($balance())->toBe(['35.0000', '35.0000', '35.0000', '35.0000']);
 
-        // A page and its balance are one statement: a posting committed between two pages changes the next page only.
+        // A posting committed between two pages changes the next page only. JE-000003 is dated 2026-01-06, so it sorts
+        // between JE-000001 (2026-01-05) and JE-000002 (2026-01-20): page two is that row, and its running balance is
+        // 10 + 100, not the closing balance. Page three is JE-000002, whose running balance is the closing balance.
         $page = static fn (array $cursor): array => financeEngineAs($sessions['secondName'], static fn (): array => app(GetGeneralLedgerHandler::class)->handle(
             new GetGeneralLedger(['account_id' => $world['cash'], 'from' => '2026-01-01', 'to' => '2026-01-31', 'page_size' => 1] + $cursor, $actor)
         )->toArray());
+        $after = static fn (array $previous): array => [
+            'after_entry_date' => $previous['next_after_entry_date'],
+            'after_number' => $previous['next_after_number'],
+            'after_line_no' => $previous['next_after_line_no'],
+        ];
 
         $one = $page([]);
 
         financeEngineStatementsEntry($first, $world['period'], 'JE-000003', '2026-01-06', $world['cash'], $world['sales'], '100.0000');
 
-        $two = $page(['after_entry_date' => $one['next_after_entry_date'], 'after_number' => $one['next_after_number'], 'after_line_no' => $one['next_after_line_no']]);
+        $two = $page($after($one));
+        $three = $page($after($two));
 
         expect($one['closing_balance'])->toBe('35.0000')
+            ->and($one['rows'][0]['entry_number'])->toBe('JE-000001')
+            ->and($one['rows'][0]['running_balance'])->toBe('10.0000')
             ->and($two['closing_balance'])->toBe('135.0000')
-            ->and($two['rows'][0]['running_balance'])->toBe('135.0000');
+            ->and($two['rows'][0]['entry_number'])->toBe('JE-000003')
+            ->and($two['rows'][0]['running_balance'])->toBe('110.0000')
+            ->and($three['rows'][0]['entry_number'])->toBe('JE-000002')
+            ->and($three['rows'][0]['running_balance'])->toBe('135.0000')
+            ->and($three['rows'][0]['running_balance'])->toBe($three['closing_balance']);
     } finally {
         DB::purge('t032_second');
         $db->drop(financeEngineTenantName());

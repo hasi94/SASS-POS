@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Flexipos\Finance\Statements;
 
+use Flexipos\Contracts\Finance\PeriodStatus;
+
 /**
  * Whether a statement can still change (T-049 AC-3, D-4): informational, it
  * never changes a figure.
@@ -26,7 +28,7 @@ final class Provisional
 
         foreach ($periods as $period) {
             /** @var object{status: string} $period */
-            if ((string) $period->status !== 'closed') {
+            if ((string) $period->status !== PeriodStatus::Closed->value) {
                 return true;
             }
         }

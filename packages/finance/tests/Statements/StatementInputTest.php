@@ -231,6 +231,7 @@ it('carries no input value in the message or context of any refusal', function (
         'cursor number' => fn () => StatementInput::cursor(['after_entry_date' => '2026-02-10', 'after_number' => $sentinel.str_repeat('x', 30), 'after_line_no' => 1]),
         'range' => fn () => StatementInput::range('2026-02-01', '2026-01-31', 'from', 'to'),
         'too large' => fn () => StatementInput::range('2000-01-01', '2099-12-31', 'from', 'to'),
+        'a key that is a long line with the sentinel' => fn () => StatementInput::keys(["bad\n".$sentinel.str_repeat('x', 200) => 1], ['as_at']),
     ];
 
     foreach ($attempts as $name => $attempt) {
@@ -238,6 +239,37 @@ it('carries no input value in the message or context of any refusal', function (
 
         expect($refused)->toBeInstanceOf(FinanceRefused::class)
             ->and($refused->getMessage())->not->toContain($sentinel)
+            ->and((string) $refused->field)->not->toContain($sentinel)
             ->and(json_encode($refused->context))->not->toContain($sentinel);
     }
+});
+
+it('echoes an unknown key only when it is a short plain name, and counts every other one without naming it', function () {
+    $sentinel = STM_INPUT_SENTINEL;
+    $long = str_repeat('a', 65);
+
+    $mixed = FinanceRefusals::expect(FinanceRefusal::UnknownField, fn () => StatementInput::keys(
+        ["bad\n".$sentinel => 1, 'status' => 2, $long => 3, 'Upper' => 4, 'page_2' => 5, 'as_at' => 6],
+        ['as_at'],
+    ));
+
+    expect($mixed->field)->toBe('status')
+        ->and($mixed->context)->toBe(['fields' => ['status', 'page_2'], 'unnamed' => 3])
+        ->and(str_contains($mixed->getMessage(), 'status, page_2'))->toBeTrue()
+        ->and(str_contains($mixed->getMessage(), $sentinel) || str_contains($mixed->getMessage(), $long))->toBeFalse();
+
+    $none = FinanceRefusals::expect(FinanceRefusal::UnknownField, fn () => StatementInput::keys(["x\n" => 1, '' => 2, 7 => 3], ['as_at']));
+
+    // An integer key is a plain name once cast; the empty key and the one with a newline are not.
+    expect($none->field)->toBe('7')
+        ->and($none->context)->toBe(['fields' => ['7'], 'unnamed' => 2]);
+
+    $alone = FinanceRefusals::expect(FinanceRefusal::UnknownField, fn () => StatementInput::keys(["x\n" => 1], ['as_at']));
+
+    expect($alone->field)->toBeNull()
+        ->and($alone->context)->toBe(['fields' => [], 'unnamed' => 1]);
+
+    $exact = FinanceRefusals::expect(FinanceRefusal::UnknownField, fn () => StatementInput::keys([str_repeat('b', 64) => 1], ['as_at']));
+
+    expect($exact->context)->toBe(['fields' => [str_repeat('b', 64)]]);
 });
