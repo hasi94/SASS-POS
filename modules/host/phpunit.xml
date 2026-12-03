@@ -48,9 +48,13 @@
             whatever php.ini the machine has. PHPUnit retains every warning it
             collects, and without a .env the framework's own env reader raises one
             on every application boot, so a whole run held about 12,000 of them
-            and plateaued near 570 MB: over the stock 512M, which killed the run
+            and peaked near 660 MB: over the stock 512M, which killed the run
             after about six minutes ("Allowed memory size of 536870912 bytes
-            exhausted"). The suite only grows, so the gate may not depend on a
+            exhausted"). Measured 2026-12-03 over one whole run with the limit
+            at 3G, by a shutdown hook in the main pest process: peak allocated
+            692,060,160 bytes (660 MiB), peak in use 624,514,552 bytes (596 MiB).
+            An earlier figure of about 570 MB was a rougher estimate and is
+            superseded by that run. The suite only grows, so the gate may not depend on a
             default that a CI setup step (ci.yml sets memory_limit=512M) or a
             developer's php.ini is free to choose.
 

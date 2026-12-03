@@ -317,24 +317,31 @@ function hostPathIsAnalysedOrCollected(string $path, array $roots): bool
  * before, and again here) and passed on a warm one only by sitting on the edge
  * (T-047).
  *
- * 1800 clears the cold PHPStan figure with room to spare and is far inside the
- * gate step's own limit (extra.flexipos.gate in composer.json), which is what
- * actually bounds a run; this number only stops one hung child from holding the
- * suite until that limit. It is a ceiling, so the clean-tree and planted-defect
- * assertions are exactly what they were.
+ * The two tools are sized separately. PHPStan gets 1800 s, which clears its cold
+ * figure with room to spare. Deptrac gets 600 s, almost four times its cold 163 s.
+ * The test runs each tool twice (clean tree, planted defect), so the real worst
+ * case of the four child calls is 2 x 1800 + 2 x 600 = 4800 s, and it stays
+ * inside the test step's budget of about 7644 s, which the rest of the suite
+ * (about 1232 s warm) also has to fit in. That step budget (extra.flexipos.gate
+ * in composer.json) is what actually bounds a run; these numbers only stop one
+ * hung child from holding the suite until then. They are ceilings, so the
+ * clean-tree and planted-defect assertions are exactly what they were.
  */
-function hostAnalysisToolTimeout(): int
+function hostAnalysisToolTimeout(string $tool): int
 {
-    return 1800;
+    return $tool === 'deptrac' ? 600 : 1800;
 }
 
 function hostRunShippedStan(): ProcessResult
 {
-    return Process::path(base_path())->timeout(hostAnalysisToolTimeout())->run([
+    return Process::path(base_path())->timeout(hostAnalysisToolTimeout('phpstan'))->run([
         PHP_BINARY,
         base_path('vendor/bin/phpstan'),
         'analyse',
         '--configuration='.base_path('phpstan.neon.dist'),
+        // As the `stan` script in composer.json does, so a cold child does not
+        // depend on whatever memory_limit the machine's php.ini names.
+        '--memory-limit=1G',
         '--no-progress',
         '--no-ansi',
         '--error-format=raw',
@@ -343,7 +350,7 @@ function hostRunShippedStan(): ProcessResult
 
 function hostRunShippedDeptrac(): ProcessResult
 {
-    return Process::path(base_path())->timeout(hostAnalysisToolTimeout())->run([
+    return Process::path(base_path())->timeout(hostAnalysisToolTimeout('deptrac'))->run([
         PHP_BINARY,
         base_path('vendor/bin/deptrac'),
         'analyse',

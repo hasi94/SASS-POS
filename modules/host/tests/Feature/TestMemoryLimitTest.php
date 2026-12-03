@@ -6,8 +6,10 @@ use Illuminate\Support\Facades\File;
  * T-047 - the suite names its own memory limit.
  *
  * Without a .env, every application boot makes the framework's env reader raise
- * a warning, PHPUnit keeps each one, and a whole run reached about 570 MB: over
- * the stock 512M, so `composer test` died after about six minutes with
+ * a warning, PHPUnit keeps each one, and a whole run peaked near 660 MB (measured
+ * 2026-12-03 under a 3G limit: 692,060,160 bytes allocated, 624,514,552 in use;
+ * an earlier estimate of about 570 MB was rougher and is superseded): over the
+ * stock 512M, so `composer test` died after about six minutes with
  * "Allowed memory size of 536870912 bytes exhausted". The limit now lives in
  * phpunit.xml, the one file every test entry point reads.
  *
@@ -60,8 +62,15 @@ it('names a finite memory limit well above the stock default in phpunit.xml', fu
     $bytes = testMemoryLimitBytes(testMemoryLimitConfigured());
 
     // Finite: -1 would hide a leak instead of failing on it. Above 512M by a
-    // wide margin: the suite measured about 570 MB at 3,374 tests and only grows.
+    // wide margin: the suite peaked near 660 MB (2026-12-03) and only grows.
     expect($bytes)->toBeGreaterThanOrEqual(2 * 1024 * 1024 * 1024);
+});
+
+it('keeps the memory limit at 4 GiB or less so an absurd value fails', function () {
+    // A ceiling that high is no ceiling: a leak would eat the machine before
+    // PHP noticed. -1 parses to a negative number and is caught by the floor above.
+    expect(testMemoryLimitBytes(testMemoryLimitConfigured()))
+        ->toBeLessThanOrEqual(4 * 1024 * 1024 * 1024);
 });
 
 it('is the limit actually in force inside the running suite', function () {
