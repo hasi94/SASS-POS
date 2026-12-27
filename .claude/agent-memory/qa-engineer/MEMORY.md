@@ -38,3 +38,4 @@
 - [T-030 round 2](project_t030-round2-review-fix.md) — PASS; cap/remainder mutation survivors, python CRLF trap breaking Pint, two-tax and multi-line fixtures needed.
 - [T-035 TS engine close-out](project_t035-ts-engine-closeout.md) — PASS 0 defects; clone+junction mutation technique, Fraction oracle recipe, 4 equivalent-mutant classes, engine-level test gap for byte order.
 - [T-048 payroll half A close-out](project_t048-payroll-half-a-closeout.md) — 0 defects, 229 mutants (18 real test gaps), vacuous trailing-newline row, fixture-clock masking, MIT-in-a-fixture scan trap, parallel-agent slowdowns.
+- [T-050 salary close-out](project_t050_salary_closeout.md) — PASS; dated-history survivor shapes, raw insert-ignore gap, `sleep` returning at once.

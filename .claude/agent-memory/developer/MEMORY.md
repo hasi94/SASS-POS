@@ -95,3 +95,4 @@
 - [T-030 sales chunk E](project_t030_sales_chunk_e.md) - 13/55/5133 at 1248s, test:fast 1080s, stan Pest chain traps, rate effective_to exclusive.
 - [T-049 statements read side](project_t049_statements_read_side.md) - stan Pest traps, shell heredoc junk files, two concurrent pest runs corrupt each other, unstated reversal facts.
 - [T-048 payroll half A](project_t048_payroll_half_a.md) - heredocs eat `\\`, never git stash, pint paths not the whole repo, ULID first char 0-7, owner holds every synced key, trace args and the exception ini.
+- [T-050 salary slices](project_t050_salary_slices.md) - worktree write isolation, id override, stand-in ordering blind spot, PDOException seam.
