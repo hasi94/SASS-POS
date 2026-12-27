@@ -7,6 +7,8 @@ namespace Flexipos\Payroll\Tests\Support;
 use Flexipos\Payroll\Components\PayComponentResult;
 use Flexipos\Payroll\Components\PayComponentView;
 use Flexipos\Payroll\Exceptions\PayrollRefused;
+use Flexipos\Payroll\Features\AssignSalary\AssignSalary;
+use Flexipos\Payroll\Features\AssignSalary\AssignSalaryHandler;
 use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructure;
 use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructureHandler;
 use Flexipos\Payroll\Features\CreatePayComponent\CreatePayComponent;
@@ -35,10 +37,14 @@ use Flexipos\Payroll\Features\ReactivateSalaryStructure\ReactivateSalaryStructur
 use Flexipos\Payroll\Features\ReactivateSalaryStructure\ReactivateSalaryStructureHandler;
 use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLines;
 use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLinesHandler;
+use Flexipos\Payroll\Features\SetSalaryOverride\SetSalaryOverride;
+use Flexipos\Payroll\Features\SetSalaryOverride\SetSalaryOverrideHandler;
 use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponent;
 use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponentHandler;
 use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructure;
 use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructureHandler;
+use Flexipos\Payroll\Salaries\SalaryAssignmentResult;
+use Flexipos\Payroll\Salaries\SalaryOverrideResult;
 use Flexipos\Payroll\Structures\SalaryStructureResult;
 use Flexipos\Payroll\Structures\SalaryStructureSummary;
 use Flexipos\Payroll\Structures\SalaryStructureView;
@@ -76,6 +82,49 @@ final class PayrollOps
     public static function structureBody(array $overrides = []): array
     {
         return array_merge(['structure_id' => self::ulid(), 'code' => 'cashier', 'name' => 'Cashier pay'], $overrides);
+    }
+
+    /**
+     * An assignment of no structure, basic `5000`, monthly, from 2026-10-01, unless overridden.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    public static function assignmentBody(string $employeeId, array $overrides = []): array
+    {
+        return array_merge([
+            'assignment_id' => self::ulid(), 'employee_id' => $employeeId, 'effective_from' => '2026-10-01',
+            'salary_structure_id' => null, 'basic_salary' => '5000', 'pay_frequency' => 'monthly',
+        ], $overrides);
+    }
+
+    /**
+     * An override from 2026-10-01 with no value field: the caller adds `amount`, `percent` or `clear`.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    public static function overrideBody(string $employeeId, string $componentId, array $overrides = []): array
+    {
+        return array_merge([
+            'override_id' => self::ulid(), 'employee_id' => $employeeId, 'component_id' => $componentId, 'effective_from' => '2026-10-01',
+        ], $overrides);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $fields
+     */
+    public static function assignSalary(array $fields, ?string $actor): SalaryAssignmentResult
+    {
+        return app(AssignSalaryHandler::class)->handle(new AssignSalary($fields, $actor));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $fields
+     */
+    public static function setOverride(array $fields, ?string $actor): SalaryOverrideResult
+    {
+        return app(SetSalaryOverrideHandler::class)->handle(new SetSalaryOverride($fields, $actor));
     }
 
     /**

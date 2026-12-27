@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Flexipos\Payroll\Registry;
 
+use Flexipos\Payroll\Features\AssignSalary\AssignSalaryHandler;
 use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructureHandler;
 use Flexipos\Payroll\Features\CreatePayComponent\CreatePayComponentHandler;
 use Flexipos\Payroll\Features\CreateSalaryStructure\CreateSalaryStructureHandler;
@@ -14,6 +15,7 @@ use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructureHandler
 use Flexipos\Payroll\Features\ReactivatePayComponent\ReactivatePayComponentHandler;
 use Flexipos\Payroll\Features\ReactivateSalaryStructure\ReactivateSalaryStructureHandler;
 use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLinesHandler;
+use Flexipos\Payroll\Features\SetSalaryOverride\SetSalaryOverrideHandler;
 use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponentHandler;
 use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructureHandler;
 
@@ -22,8 +24,8 @@ use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructureHandler
  * `payroll`.
  *
  * `ALL` is built from each handler's `ACTION` constant and grows with each
- * slice (the `LeaveAuditActions` precedent): twelve in T-048, fourteen once
- * T-050 adds `salary_assigned` and `salary_override_set`. The audit writer
+ * slice (the `LeaveAuditActions` precedent): fourteen, the twelve of T-048 and
+ * T-050's `salary_assigned` and `salary_override_set`. The audit writer
  * refuses an undeclared action.
  */
 final class PayrollAuditActions
@@ -52,6 +54,8 @@ final class PayrollAuditActions
         DeleteSalaryStructureHandler::ACTION,
         ReplaceStructureLinesHandler::ACTION,
         CloneSalaryStructureHandler::ACTION,
+        AssignSalaryHandler::ACTION,
+        SetSalaryOverrideHandler::ACTION,
     ];
 
     private function __construct() {}

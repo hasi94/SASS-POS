@@ -38,7 +38,7 @@ final class PayrollServiceProvider extends ServiceProvider implements DeclaresAu
     }
 
     /**
-     * This package's declared audit actions (AC-66): twelve in T-048.
+     * This package's declared audit actions (AC-66): fourteen.
      *
      * @return array<string, list<string>>
      */

@@ -20,7 +20,7 @@ use Tests\TestCase;
 |
 | Every write operation is run once in its success shape: exactly one audit row of
 | its declared action, module `payroll`, the subject type and id and the actor.
-| Reads, refusals, replays and no-change writes write none. The twelve actions are
+| Reads, refusals, replays and no-change writes write none. The fourteen actions are
 | written out and compared with the declared list, and every key of every `before`
 | and `after` is in the allowed set with no money-shaped value.
 */
@@ -43,20 +43,23 @@ const PAUDIT_ACTIONS = [
     'pay_component_created', 'pay_component_updated', 'pay_component_deactivated', 'pay_component_reactivated', 'pay_component_deleted',
     'salary_structure_created', 'salary_structure_updated', 'salary_structure_deactivated', 'salary_structure_reactivated',
     'salary_structure_deleted', 'salary_structure_lines_replaced', 'salary_structure_cloned',
+    'salary_assigned', 'salary_override_set',
 ];
 
 const PAUDIT_KEYS = [
     'code', 'name', 'kind', 'calculation', 'is_taxable', 'is_active', 'changed_fields', 'line_count',
     'components_added', 'components_removed', 'components_changed', 'source_structure_id',
+    'assignment_id', 'employee_id', 'effective_from', 'revision', 'salary_structure_id', 'pay_frequency',
+    'override_id', 'component_id', 'mode',
 ];
 
-it('declares exactly the twelve definition actions, in the module payroll (AC-66.a)', function () {
+it('declares exactly the fourteen actions, in the module payroll (AC-66.a)', function () {
     expect(PayrollAuditActions::ALL)->toBe(PAUDIT_ACTIONS)
         ->and(PayrollAuditActions::MODULE)->toBe('payroll')
-        ->and(count(array_unique(PayrollAuditActions::ALL)))->toBe(12);
+        ->and(count(array_unique(PayrollAuditActions::ALL)))->toBe(14);
 });
 
-it('writes exactly one row of the declared action for each of the twelve writes, with a closed key set and no figure (AC-66, AC-67)', function () {
+it('writes exactly one row of the declared action for each of the fourteen writes, with a closed key set and no figure (AC-66, AC-67)', function () {
     $actor = PayrollWorld::definer();
     $meal = PayrollSeed::component('MEAL');
     $spare = PayrollSeed::component('SPARE');
@@ -64,6 +67,11 @@ it('writes exactly one row of the declared action for each of the twelve writes,
     $newComponent = PayrollOps::ulid();
     $newStructure = PayrollOps::ulid();
     $copy = PayrollOps::ulid();
+    $salaries = PayrollWorld::salaryManager();
+    $paid = PayrollSeed::employee('paid');
+    $bonus = PayrollSeed::component('BONUS');
+    $assignment = PayrollOps::ulid();
+    $override = PayrollOps::ulid();
 
     $writes = [
         'pay_component_created' => ['pay_component', $newComponent, fn () => PayrollOps::createComponent(PayrollOps::componentBody(['component_id' => $newComponent, 'code' => 'EPF', 'kind' => 'deduction', 'calculation' => 'percent_of_basic', 'is_taxable' => false]), $actor)],
@@ -78,6 +86,8 @@ it('writes exactly one row of the declared action for each of the twelve writes,
         'salary_structure_deactivated' => ['salary_structure', $copy, fn () => PayrollOps::deactivateStructure($copy, $actor)],
         'salary_structure_reactivated' => ['salary_structure', $copy, fn () => PayrollOps::reactivateStructure($copy, $actor)],
         'salary_structure_deleted' => ['salary_structure', $unused, fn () => PayrollOps::deleteStructure($unused, $actor)],
+        'salary_assigned' => ['salary_assignment', $assignment, fn () => PayrollOps::assignSalary(PayrollOps::assignmentBody($paid, ['assignment_id' => $assignment, 'basic_salary' => '98765.4321', 'reason' => 'sentinel-pay-reason']), $salaries)],
+        'salary_override_set' => ['salary_override', $override, fn () => PayrollOps::setOverride(PayrollOps::overrideBody($paid, $bonus, ['override_id' => $override, 'amount' => '55555.5555', 'reason' => 'sentinel-pay-reason']), $salaries)],
     ];
 
     expect(array_keys($writes))->toEqualCanonicalizing(PAUDIT_ACTIONS);
@@ -97,7 +107,7 @@ it('writes exactly one row of the declared action for each of the twelve writes,
             ->and($row['action'])->toBe($action)
             ->and($row['subject_type'])->toBe($subjectType)
             ->and($row['subject_id'])->toBe($subjectId)
-            ->and($row['actor_id'])->toBe($actor);
+            ->and($row['actor_id'])->toBe(str_starts_with($action, 'salary_structure') || str_starts_with($action, 'pay_') ? $actor : $salaries);
 
         foreach (['before', 'after'] as $side) {
             $data = json_decode((string) $row[$side], true) ?? [];
@@ -115,8 +125,8 @@ it('writes exactly one row of the declared action for each of the twelve writes,
         $examined++;
     }
 
-    expect($examined)->toBe(12)
-        ->and(count(PayrollWorld::auditRows()))->toBe(12);
+    expect($examined)->toBe(14)
+        ->and(count(PayrollWorld::auditRows()))->toBe(14);
 });
 
 it('writes no audit row for a read, a refusal, a replay or a no-change write (AC-67, AC-75)', function () {

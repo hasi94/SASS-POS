@@ -19,8 +19,8 @@ use Tests\TestCase;
 |--------------------------------------------------------------------------
 |
 | The operations are enumerated from `packages/payroll/src/Features`, printed,
-| and compared with the written-out map of AC-63 restricted to the sixteen
-| definition slices (T-050 adds the six salary ones). Each is driven with no key,
+| and compared with the written-out map of AC-63: the sixteen definition
+| slices and the salary ones. Each is driven with no key,
 | every other payroll key alone, a key of another module, a null actor, a
 | non-ULID actor and a soft-deleted holder of the needed key: each is
 | `not_permitted` with no field and no context, and no payroll table is read or
@@ -33,13 +33,16 @@ const POPS_VIEW = PayrollPermissions::STRUCTURES_VIEW;
 
 const POPS_MANAGE = PayrollPermissions::STRUCTURES_MANAGE;
 
-/** AC-63, restricted to the sixteen definition slices. */
+const POPS_SALARY_MANAGE = PayrollPermissions::SALARIES_MANAGE;
+
+/** AC-63: the sixteen definition slices and T-050's salary writes. */
 const POPS_MAP = [
     'GetPayComponent' => POPS_VIEW, 'ListPayComponents' => POPS_VIEW, 'GetSalaryStructure' => POPS_VIEW, 'ListSalaryStructures' => POPS_VIEW,
     'CreatePayComponent' => POPS_MANAGE, 'UpdatePayComponent' => POPS_MANAGE, 'DeactivatePayComponent' => POPS_MANAGE,
     'ReactivatePayComponent' => POPS_MANAGE, 'DeletePayComponent' => POPS_MANAGE, 'CreateSalaryStructure' => POPS_MANAGE,
     'UpdateSalaryStructure' => POPS_MANAGE, 'DeactivateSalaryStructure' => POPS_MANAGE, 'ReactivateSalaryStructure' => POPS_MANAGE,
     'DeleteSalaryStructure' => POPS_MANAGE, 'ReplaceStructureLines' => POPS_MANAGE, 'CloneSalaryStructure' => POPS_MANAGE,
+    'AssignSalary' => POPS_SALARY_MANAGE, 'SetSalaryOverride' => POPS_SALARY_MANAGE,
 ];
 
 beforeEach(function () {
@@ -94,6 +97,8 @@ function popsCalls(): array
         'DeleteSalaryStructure' => fn (?string $a) => PayrollOps::deleteStructure($id, $a),
         'ReplaceStructureLines' => fn (?string $a) => PayrollOps::replaceLines($junk, $a),
         'CloneSalaryStructure' => fn (?string $a) => PayrollOps::cloneStructure($junk, $a),
+        'AssignSalary' => fn (?string $a) => PayrollOps::assignSalary($junk, $a),
+        'SetSalaryOverride' => fn (?string $a) => PayrollOps::setOverride($junk, $a),
     ];
 }
 
@@ -123,7 +128,7 @@ function popsViolations(array $calls, array $actors): array
     return $violations;
 }
 
-it('enumerates the operations from the Features directory and finds exactly the sixteen of AC-63 (AC-63)', function () {
+it('enumerates the operations from the Features directory and finds exactly the eighteen of AC-63 (AC-63)', function () {
     $found = popsSlices(dirname(__DIR__, 2).'/src/Features');
 
     fwrite(STDOUT, "\noperations examined: ".count($found).' ('.implode(', ', $found)."\n");
@@ -212,7 +217,7 @@ it('prints the tier matrix of the four keys: one cell per combination and operat
     fwrite(STDOUT, "\n".implode("\n", $rows)."\ncells: {$cells}\n");
 
     // Structure manage alone writes definitions and cannot read anything back; structure view alone cannot write.
-    expect($cells)->toBe(16 * 16)
+    expect($cells)->toBe(16 * 18)
         ->and(PayrollOps::refusal(fn () => PayrollOps::getComponent(PayrollOps::ulid(), PayrollWorld::definer()))[0])->toBe('not_permitted')
         ->and(PayrollOps::refusal(fn () => PayrollOps::createComponent(['x' => 1], PayrollWorld::reader()))[0])->toBe('not_permitted');
 });
