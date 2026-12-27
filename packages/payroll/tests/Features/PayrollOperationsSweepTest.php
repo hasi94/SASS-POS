@@ -165,7 +165,7 @@ it('refuses every caller who lacks the needed key, whatever other key they hold,
             'a null actor' => null,
             'a non-ULID actor' => 'not-a-ulid',
             'a holder of nothing' => PayrollWorld::nobody(),
-            'a holder of a key of another module' => PayrollSeed::actor('other-'.$operation, []),
+            'a holder of a key of another module' => PayrollSeed::actor('other-'.$operation, ['hr.employees.view', 'finance.reports.view']),
         ];
 
         foreach (PayrollPermissions::KEYS as $other) {

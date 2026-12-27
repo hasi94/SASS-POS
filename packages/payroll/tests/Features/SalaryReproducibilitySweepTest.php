@@ -20,7 +20,8 @@ use Tests\TestCase;
 |--------------------------------------------------------------------------
 |
 | Every (employee, date) pair is compared with the independent reference, then
-| recomputed after each later change and compared with what it was. A component
+| recomputed after each later change and compared with what it was: every date
+| after an undated change, the dates before it after a dated one. A component
 | rename alone may move a line's `name`; nothing may move anything else.
 */
 
@@ -176,8 +177,8 @@ it('equals the reference on every employee and date, and stays so through every 
         ->and(count(array_filter($baseline)))->toBeGreaterThan(60)
         ->and(srsDifferences(srsAll($employees, $dates, $reference), $baseline))->toBe([]);
 
-    // A new assignment or override is only allowed from the latest date on: the dates before 2027-10-01 are its past.
-    $past = array_values(array_filter($dates, static fn (string $date): bool => $date < '2027-10-01'));
+    // The two changes dated 2027-10-01 may move that date and every later one; every other change moves no date at all.
+    $dated = ['a later assignment', 'a later override'];
     $later = [
         'a later assignment' => fn () => PayrollOps::assignSalary(PayrollOps::assignmentBody($employees[0], ['effective_from' => '2027-10-01', 'basic_salary' => '130000']), $actor),
         'a later override' => fn () => PayrollOps::setOverride(PayrollOps::overrideBody($employees[0], $meal, ['effective_from' => '2027-10-01', 'amount' => '1']), $actor),
@@ -190,13 +191,16 @@ it('equals the reference on every employee and date, and stays so through every 
             PayrollOps::replaceLines(['structure_id' => $spare, 'lines' => [['component_id' => $epf, 'percent' => '1']]], $actor);
         },
         'a structure rename' => fn () => PayrollOps::updateStructure($structures[0], ['name' => 'Head office'], $actor),
+        'a structure deactivation' => fn () => PayrollOps::deactivateStructure($structures[0], $actor),
     ];
 
     foreach ($later as $step => $change) {
         $change();
         $now = srsAll($employees, $dates, srsOperation(...));
         $renamed = $step === 'a component rename';
-        $expected = array_filter($baseline, static fn (string $key): bool => in_array(substr($key, -10), $past, true), ARRAY_FILTER_USE_KEY);
+        $expected = in_array($step, $dated, true)
+            ? array_filter($baseline, static fn (string $key): bool => substr($key, -10) < '2027-10-01', ARRAY_FILTER_USE_KEY)
+            : $baseline;
 
         expect(srsDifferences($expected, $now, $renamed))->toBe([], $step)
             ->and(srsDifferences(srsAll($employees, $dates, $reference), $now))->toBe([], $step.': against the reference');
@@ -208,6 +212,16 @@ it('equals the reference on every employee and date, and stays so through every 
 
         $baseline = $now;
     }
+
+    // Control: the row dated 2027-10-01 altered behind the operations. The reference reads the same altered row and
+    // sees nothing; the comparison with what was, over every date, reports exactly that date onwards.
+    PayrollSeed::connection()->table('employee_salary_assignments')->where('employee_id', $employees[0])->where('effective_from', '2027-10-01')->update(['basic_salary' => '1.0000']);
+    $altered = srsAll($employees, $dates, srsOperation(...));
+    $fromThen = array_values(array_filter(array_keys($baseline), static fn (string $key): bool => str_starts_with($key, $employees[0].' ') && substr($key, -10) >= '2027-10-01'));
+
+    expect($fromThen)->not->toBe([])
+        ->and(srsDifferences(srsAll($employees, $dates, $reference), $altered))->toBe([])
+        ->and(srsDifferences($baseline, $altered))->toBe($fromThen);
 });
 
 it('reports each broken rule of a resolution, and each change the name exclusion may not hide (controls, AC-57, AC-61, R-3)', function () {

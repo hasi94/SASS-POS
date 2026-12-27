@@ -31,6 +31,9 @@ use Flexipos\Payroll\Support\Input;
  * without**, whatever the history; the settings contract's are its own.
  *
  * A plain-read query: no transaction, no lock, no audit row, no write.
+ *
+ * **Freezing a figure** (FP-281): the reads run without a transaction (AC-77), so a caller that keeps the result
+ * must call this inside its own transaction, or after it has locked the pay period.
  */
 final class CalculateSalaryHandler
 {

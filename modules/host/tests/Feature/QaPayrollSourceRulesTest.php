@@ -136,6 +136,9 @@ function qaPayMethods(string $code): array
     return $methods;
 }
 
+/** Every query-builder write verb but a plain `insert`. */
+const QA_PAY_OTHER_WRITE_VERBS = 'insert\w+|update\w*|upsert|delete|forceDelete|increment\w*|decrement\w*|truncate';
+
 /**
  * Files that write through the query builder: a write verb chained after a call.
  *
@@ -144,7 +147,7 @@ function qaPayMethods(string $code): array
  */
 function qaPayBuilderWriters(array $files): array
 {
-    return array_keys(array_filter($files, static fn (string $code): bool => preg_match('/\)\s*->\s*(insert|insertGetId|insertOrIgnore|update|updateOrInsert|upsert|delete|forceDelete|increment|decrement|truncate)\s*\(/', $code) === 1
+    return array_keys(array_filter($files, static fn (string $code): bool => preg_match('/\)\s*->\s*(insert|'.QA_PAY_OTHER_WRITE_VERBS.')\s*\(/', $code) === 1
         || preg_match('/\b(insert\s+into|delete\s+from|update\s+["`]?\w+["`]?\s+set|truncate\s+table)\b/i', $code) === 1));
 }
 
@@ -199,11 +202,12 @@ function qaPayDeleteOffenders(array $files): array
 
         if (preg_match_all('/[\'"](employee_salary_assignments|employee_salary_components)[\'"]/', $code, $named) > 0) {
             $own = QA_PAY_APPEND_INSERTS[$path] ?? null;
-            $otherVerb = preg_match('/->\s*(update|delete|upsert|forceDelete)\s*\(/', $code) === 1 || preg_match('/\b(insert\s+into|delete\s+from|update\s+\S+\s+set)\b/i', $code) === 1;
+            $otherVerb = preg_match('/->\s*('.QA_PAY_OTHER_WRITE_VERBS.')\s*\(/', $code) === 1
+                || preg_match('/\b(insert\s+into|replace\s+into|delete\s+from|update\s+\S+\s+set|truncate\s+table)\b/i', $code) === 1;
             $insert = preg_match('/->\s*insert\s*\(/', $code) === 1;
             $foreign = array_diff(array_unique($named[1]), $own === null ? [] : [$own]);
 
-            // Only the two salary writers may insert, each into its own table; nothing may update, delete or upsert.
+            // Only the two salary writers may insert, each into its own table, and by a plain `insert` alone.
             if ($otherVerb || ($insert && ($own === null || $foreign !== []))) {
                 $offenders[] = $path.' writes an append-only table';
             }
@@ -617,6 +621,18 @@ it('(b) never hard-deletes a soft-deleted table, never writes an append-only tab
         ->and(qaPayDeleteOffenders($handler))->toBe(['Features/Scratch/ScratchHandler.php writes an append-only table'])
         ->and(qaPayDeleteOffenders($deleted))->toBe(['Salaries/SalaryOverrideWriter.php writes an append-only table'])
         ->and(qaPayDeleteOffenders($raw))->toBe(['Salaries/SalaryOverrideWriter.php writes an append-only table']);
+
+    // Every other write verb is refused in an allow-listed writer too.
+    foreach (['increment(\'revision\')', 'updateOrInsert([\'id\' => 1])', 'insertOrIgnore([\'id\' => 1])', 'insertGetId([\'id\' => 1])', 'insertUsing([], \'x\')', 'decrement(\'revision\')', 'truncate()'] as $verb) {
+        $path = 'Salaries/SalaryAssignmentWriter.php';
+        $planted = [...$files, $path => $files[$path].' $c->table(\'employee_salary_assignments\')->'.$verb.';'];
+
+        expect(qaPayDeleteOffenders($planted))->toBe([$path.' writes an append-only table'], $verb);
+    }
+
+    $truncated = [...$files, 'Salaries/SalaryOverrideWriter.php' => $files['Salaries/SalaryOverrideWriter.php'].' $c->statement(\'truncate table employee_salary_components\');'];
+
+    expect(qaPayDeleteOffenders($truncated))->toBe(['Salaries/SalaryOverrideWriter.php writes an append-only table']);
 });
 
 it('(c) lets nothing outside the payroll package and its migrations name one of the five tables (AC-5)', function () {

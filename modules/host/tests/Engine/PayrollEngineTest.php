@@ -797,10 +797,35 @@ it('[ENGINE] Ruling 2: an HR lock of two employees and a payroll lock of the sam
 it('[ENGINE] AC-59: the latest-row, in-force and page statements read through the two unique keys on this engine', function () {
     payEngineCase(function (array $sessions): void {
         $first = $sessions['first'];
-        $employee = payEngineId();
-        $component = payEngineId();
+        // A few hundred rows over several employees, so the optimiser has a choice to make (foreign keys are off).
+        $employees = array_map(static fn (): string => payEngineId(), range(1, 6));
+        $components = [];
 
-        $plans = static function (callable $read) use ($first, $sessions): string {
+        foreach (range(1, 3) as $unused) {
+            $row = payEngineComponent();
+            $first->table('pay_components')->insert($row);
+            $components[] = (string) $row['id'];
+        }
+
+        $at = now()->format('Y-m-d H:i:s.v');
+
+        foreach ($employees as $each) {
+            foreach (range(0, 59) as $month) {
+                $row = [
+                    'id' => payEngineId(), 'employee_id' => $each, 'effective_from' => sprintf('%d-%02d-01', 2022 + intdiv($month, 12), 1 + $month % 12),
+                    'revision' => 1, 'reason' => null, 'created_by' => $each, 'created_at' => $at,
+                ];
+                $first->table('employee_salary_assignments')->insert([...$row, 'salary_structure_id' => null, 'basic_salary' => '1.0000', 'pay_frequency' => 'monthly']);
+                $first->table('employee_salary_components')->insert([...$row, 'id' => payEngineId(), 'component_id' => $components[$month % 3], 'amount' => '1.0000', 'percent' => null]);
+            }
+        }
+
+        $first->statement('analyze table employee_salary_assignments, employee_salary_components');
+        $employee = $employees[0];
+        $component = $components[0];
+
+        /** @return list<array<string, mixed>> every plan row of every statement the read issues */
+        $plans = static function (callable $read) use ($first, $sessions): array {
             $first->flushQueryLog();
             $first->enableQueryLog();
             payEngineAs($sessions['firstName'], $read);
@@ -809,7 +834,28 @@ it('[ENGINE] AC-59: the latest-row, in-force and page statements read through th
 
             expect($log)->not->toBe([]);
 
-            return implode("\n", array_map(static fn (array $entry): string => (string) json_encode($first->select('explain '.$entry['query'], $entry['bindings'])), $log));
+            $rows = [];
+
+            foreach ($log as $entry) {
+                foreach ($first->select('explain '.$entry['query'], $entry['bindings']) as $row) {
+                    $rows[] = (array) $row;
+                }
+            }
+
+            return $rows;
+        };
+
+        // The history table's own rows, `n` being its alias in the sub-queries: the index used is in `key` (not
+        // `possible_keys`), and it is the unique key or the index on the same leading columns.
+        $check = static function (array $rows, string $table, array $keys): void {
+            $history = array_values(array_filter($rows, static fn (array $row): bool => in_array($row['table'], [$table, 'n'], true)));
+
+            expect($history)->not->toBe([]);
+
+            foreach ($history as $row) {
+                expect($row['key'])->toBeIn($keys, (string) json_encode($row))
+                    ->and($row['type'])->not->toBe('ALL');
+            }
         };
 
         foreach ([
@@ -817,7 +863,7 @@ it('[ENGINE] AC-59: the latest-row, in-force and page statements read through th
             static fn () => app(SalaryAssignmentRows::class)->inForceUnlocked($employee, '2026-10-01'),
             static fn () => app(SalaryAssignmentRows::class)->pageUnlocked($employee, null, null, 51, null),
         ] as $read) {
-            expect($plans($read))->toContain('esa_employee_date_revision_unique');
+            $check($plans($read), 'employee_salary_assignments', ['esa_employee_date_revision_unique', 'employee_salary_assignments_employee_id_effective_from_index']);
         }
 
         foreach ([
@@ -825,7 +871,7 @@ it('[ENGINE] AC-59: the latest-row, in-force and page statements read through th
             static fn () => app(SalaryOverrideRows::class)->inForceWithComponentsUnlocked($employee, '2026-10-01'),
             static fn () => app(SalaryOverrideRows::class)->pageUnlocked($employee, null, null, null, 51, null),
         ] as $read) {
-            expect($plans($read))->toContain('esc_employee_component_date_revision_unique');
+            $check($plans($read), 'employee_salary_components', ['esc_employee_component_date_revision_unique', 'esc_employee_component_date_index']);
         }
     });
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');

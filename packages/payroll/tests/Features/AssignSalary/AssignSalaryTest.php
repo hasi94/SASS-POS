@@ -14,6 +14,7 @@ use Flexipos\Payroll\Support\TenantConnection;
 use Flexipos\Payroll\Tests\Support\PayrollOps;
 use Flexipos\Payroll\Tests\Support\PayrollSeed;
 use Flexipos\Payroll\Tests\Support\PayrollWorld;
+use Flexipos\Payroll\Tests\Support\RecordingPayLock;
 use Flexipos\Payroll\Tests\Support\SalaryStatementLog;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -254,6 +255,41 @@ it('refuses a locked day naming effective_from, after the backdating rule and be
     app()->instance(PayLock::class, $unbound);
 
     expect(asRefused($body, $actor))->toBeNull();
+});
+
+it('asks the pay lock once, for the employee and the request date, inside the transaction and after the employee lock (AC-32, AC-87, R-8)', function () {
+    $actor = PayrollWorld::salaryManager();
+    $employee = PayrollSeed::employee('as-asked');
+    PayrollSeed::assignment($employee, ['effective_from' => '2026-07-01']);
+    $body = PayrollOps::assignmentBody($employee, ['basic_salary' => '9000']);
+    $lock = new RecordingPayLock;
+    app()->instance(PayLock::class, $lock);
+
+    $log = SalaryStatementLog::of(fn () => PayrollOps::assignSalary($body, $actor));
+
+    // Actor and subject differ, and so do the request date, the clock's day and the stored row's date.
+    expect($actor)->not->toBe($employee)
+        ->and($body['effective_from'])->not->toBeIn([substr(PayrollSeed::NOW, 0, 10), '2026-07-01'])
+        ->and($lock->calls)->toBe([[$employee, $body['effective_from'], 1]]);
+
+    $tags = array_column($log, 'tag');
+    $asked = (int) array_search('branches', $tags, true);
+
+    // Inside the transaction and after the last employee lock.
+    expect(array_keys($tags, 'branches', true))->toHaveCount(1)
+        ->and($asked)->toBeGreaterThan(max(array_keys($tags, 'employees:update', true)))
+        ->and($asked)->toBeGreaterThan((int) array_search('BEGIN', $tags, true));
+});
+
+it('refuses when the pay lock says yes for this employee and date only (AC-32, AC-87, R-8)', function () {
+    $actor = PayrollWorld::salaryManager();
+    $employee = PayrollSeed::employee('as-only');
+    PayrollSeed::assignment($employee, ['effective_from' => '2026-07-01']);
+    $body = PayrollOps::assignmentBody($employee, ['basic_salary' => '9000']);
+    app()->instance(PayLock::class, new RecordingPayLock($employee, $body['effective_from']));
+
+    expect(asRefused($body, $actor))->toBe('day_locked effective_from')
+        ->and(asRefused([...$body, 'assignment_id' => PayrollOps::ulid(), 'effective_from' => '2026-10-02'], $actor))->toBeNull();
 });
 
 it('refuses a write that changes none of structure, basic salary and frequency, whatever the reason says (AC-34)', function () {

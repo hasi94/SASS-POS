@@ -77,7 +77,22 @@ it('answers the four reads as before the deletion, and refuses both writes emplo
         ->and(PayrollWorld::snapshot())->toBe($rows);
 });
 
-it('refuses a deleted employee as the actor of every salary operation (AC-84)', function () {
+it('lists an override whose creator is deleted as before, still naming the creator (AC-84)', function () {
+    $manager = PayrollWorld::salaryManager();
+    $reader = PayrollWorld::salaryReader();
+    $employee = PayrollSeed::employee('sde-creator');
+    PayrollOps::setOverride(PayrollOps::overrideBody($employee, PayrollSeed::component('MEAL'), ['amount' => '10']), $manager);
+    $read = static fn (): array => array_map(static fn ($view): array => $view->toArray(), PayrollOps::listOverrides(['employee_id' => $employee], null, null, $reader)->items);
+    $before = $read();
+
+    PayrollSeed::connection()->table('employees')->where('id', $manager)->update(['deleted_at' => PayrollSeed::NOW]);
+
+    expect($read())->toBe($before)
+        ->and($before)->toHaveCount(1)
+        ->and($before[0]['created_by'])->toBe($manager);
+});
+
+it('refuses a deleted employee as the actor of every salary operation (AC-83, AC-64)', function () {
     $actor = PayrollWorld::everything();
     $employee = PayrollSeed::employee('sde-subject');
     PayrollOps::assignSalary(PayrollOps::assignmentBody($employee), $actor);

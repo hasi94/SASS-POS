@@ -14,6 +14,7 @@ use Flexipos\Payroll\Support\TenantConnection;
 use Flexipos\Payroll\Tests\Support\PayrollOps;
 use Flexipos\Payroll\Tests\Support\PayrollSeed;
 use Flexipos\Payroll\Tests\Support\PayrollWorld;
+use Flexipos\Payroll\Tests\Support\RecordingPayLock;
 use Flexipos\Payroll\Tests\Support\SalaryStatementLog;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -293,6 +294,48 @@ it('judges employee, component, field, activity, date, pay lock and no_change in
     expect(soRefused($on($employee, $fixed, ['amount' => '1'], '2026-01-01'), $actor))->toBe('backdated_before_latest effective_from')
         ->and(soRefused($on($employee, $fixed, ['amount' => '5']), $actor))->toBe('day_locked effective_from')
         ->and(soState())->toBe($before);
+});
+
+it('asks the pay lock once, for the employee and the request date, inside the transaction and after the employee lock (AC-32, AC-87, R-8)', function () {
+    $actor = PayrollWorld::salaryManager();
+    ['employee' => $employee, 'fixed' => $fixed] = soWorld();
+    PayrollSeed::override($employee, $fixed, ['effective_from' => '2026-07-01', 'amount' => '5.0000']);
+    $body = PayrollOps::overrideBody($employee, $fixed, ['amount' => '6']);
+    $lock = new RecordingPayLock;
+    app()->instance(PayLock::class, $lock);
+
+    $log = SalaryStatementLog::of(fn () => PayrollOps::setOverride($body, $actor));
+
+    // Actor and subject differ, and so do the request date, the clock's day and the stored row's date.
+    expect($actor)->not->toBe($employee)
+        ->and($body['effective_from'])->not->toBeIn([substr(PayrollSeed::NOW, 0, 10), '2026-07-01'])
+        ->and($lock->calls)->toBe([[$employee, $body['effective_from'], 1]]);
+
+    $tags = array_column($log, 'tag');
+    $asked = (int) array_search('branches', $tags, true);
+
+    // Inside the transaction and after the last employee lock.
+    expect(array_keys($tags, 'branches', true))->toHaveCount(1)
+        ->and($asked)->toBeGreaterThan(max(array_keys($tags, 'employees:update', true)))
+        ->and($asked)->toBeGreaterThan((int) array_search('BEGIN', $tags, true));
+});
+
+it('refuses when the pay lock says yes for this employee and date, and takes the same request once it is unbound (AC-32, AC-87, R-8)', function () {
+    $actor = PayrollWorld::salaryManager();
+    ['employee' => $employee, 'fixed' => $fixed] = soWorld();
+    PayrollSeed::override($employee, $fixed, ['effective_from' => '2026-07-01', 'amount' => '5.0000']);
+    $body = PayrollOps::overrideBody($employee, $fixed, ['amount' => '6']);
+    $unbound = app(PayLock::class);
+    app()->instance(PayLock::class, new RecordingPayLock($employee, $body['effective_from']));
+    $before = soState();
+
+    expect(soRefused($body, $actor))->toBe('day_locked effective_from')
+        ->and(soState())->toBe($before);
+
+    app()->instance(PayLock::class, $unbound);
+
+    expect(soRefused($body, $actor))->toBeNull()
+        ->and(PayrollSeed::count('employee_salary_components'))->toBe(2);
 });
 
 it('answers the replay inside the transaction before it looks at the employee (AC-40, AC-72)', function () {
