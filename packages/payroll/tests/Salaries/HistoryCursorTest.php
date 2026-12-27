@@ -44,7 +44,7 @@ it('accepts the exact override shape with an upper-case code', function () {
         ->toBe(['code' => 'TRANSPORT-1', 'effective_from' => '2027-01-01', 'revision' => 1]);
 });
 
-it('refuses a malformed assignment cursor as cursor_invalid naming cursor (R-6)', function (mixed $cursor) {
+it('refuses a malformed assignment cursor as cursor_invalid naming cursor (AC-36, R-6)', function (mixed $cursor) {
     expect(hcRefusal(fn () => HistoryCursor::assignments($cursor)))->toBe(['cursor_invalid', 'cursor']);
 })->with([
     'a string' => ['x'],
@@ -62,7 +62,7 @@ it('refuses a malformed assignment cursor as cursor_invalid naming cursor (R-6)'
     'a date with a time' => [['after_effective_from' => '2026-07-01 00:00:00', 'after_revision' => 1]],
 ]);
 
-it('refuses a malformed override cursor as cursor_invalid naming cursor (R-6, D-58)', function (mixed $cursor) {
+it('refuses a malformed override cursor as cursor_invalid naming cursor (AC-43, R-6, D-58)', function (mixed $cursor) {
     expect(hcRefusal(fn () => HistoryCursor::overrides($cursor)))->toBe(['cursor_invalid', 'cursor']);
 })->with([
     'a missing code' => [['after_effective_from' => '2027-01-01', 'after_revision' => 1]],

@@ -135,11 +135,11 @@ it('refuses a clear that is not the boolean true as value_mismatch naming clear 
     expect(soiRefusal(soiWith(['clear' => $value])))->toBe(['value_mismatch', 'clear']);
 })->with(['string true' => ['true'], 'one' => [1], 'false' => [false], 'null' => [null]]);
 
-it('refuses none of the three as value_mismatch naming amount (R-2)', function () {
+it('refuses none of the three as value_mismatch naming amount (AC-38, R-2)', function () {
     expect(soiRefusal(soiWith([])))->toBe(['value_mismatch', 'amount']);
 });
 
-it('names the later field when two or three are present (R-2 / D-53)', function (array $values, string $field) {
+it('names the later field when two or three are present (AC-38, R-2 / D-53)', function (array $values, string $field) {
     expect(soiRefusal(soiWith($values)))->toBe(['value_mismatch', $field]);
 })->with([
     'amount and percent' => [['amount' => '1', 'percent' => '1'], 'percent'],

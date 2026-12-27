@@ -1,9 +1,39 @@
 <?php
 
+use Flexipos\Contracts\Organization\SettingsRegistrySync;
+use Flexipos\Hr\Attendance\Support\EmployeeLocks;
+use Flexipos\Organization\Features\SetSetting\SetSetting;
+use Flexipos\Organization\Features\SetSetting\SetSettingHandler;
 use Flexipos\Payroll\Components\PayComponentRows;
 use Flexipos\Payroll\Components\PayComponentWriter;
+use Flexipos\Payroll\Exceptions\PayrollRefused;
+use Flexipos\Payroll\Features\AssignSalary\AssignSalary;
+use Flexipos\Payroll\Features\AssignSalary\AssignSalaryHandler;
+use Flexipos\Payroll\Features\CalculateSalary\CalculateSalary;
+use Flexipos\Payroll\Features\CalculateSalary\CalculateSalaryHandler;
+use Flexipos\Payroll\Features\DeactivatePayComponent\DeactivatePayComponent;
+use Flexipos\Payroll\Features\DeactivatePayComponent\DeactivatePayComponentHandler;
+use Flexipos\Payroll\Features\DeactivateSalaryStructure\DeactivateSalaryStructure;
+use Flexipos\Payroll\Features\DeactivateSalaryStructure\DeactivateSalaryStructureHandler;
+use Flexipos\Payroll\Features\DeletePayComponent\DeletePayComponent;
+use Flexipos\Payroll\Features\DeletePayComponent\DeletePayComponentHandler;
+use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructure;
+use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructureHandler;
+use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLines;
+use Flexipos\Payroll\Features\ReplaceStructureLines\ReplaceStructureLinesHandler;
+use Flexipos\Payroll\Features\SetSalaryOverride\SetSalaryOverride;
+use Flexipos\Payroll\Features\SetSalaryOverride\SetSalaryOverrideHandler;
+use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponent;
+use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponentHandler;
+use Flexipos\Payroll\Registry\PayrollPermissions;
+use Flexipos\Payroll\Salaries\PayLock;
+use Flexipos\Payroll\Salaries\SalaryAssignmentResult;
+use Flexipos\Payroll\Salaries\SalaryAssignmentRows;
+use Flexipos\Payroll\Salaries\SalaryOverrideResult;
+use Flexipos\Payroll\Salaries\SalaryOverrideRows;
 use Flexipos\Payroll\Structures\SalaryStructureRows;
 use Flexipos\Payroll\Structures\SalaryStructureWriter;
+use Flexipos\Payroll\Support\EmployeeRowLocks;
 use Flexipos\Testing\Engine\EngineConnection;
 use Flexipos\Testing\Engine\EngineDatabase;
 use Flexipos\Testing\Engine\EngineOnHold;
@@ -482,4 +512,358 @@ it('[ENGINE] W-2: touching a structure with the timestamp it already holds repor
         DB::purge('t048_second');
         $db->drop($tenantName);
     }
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+/*
+|--------------------------------------------------------------------------
+| T-050 step M6 - the salary writes against a real engine (plan section 7).
+| [ENGINE] - NOT VERIFIED while ENGINE_HOLD is set; never run.
+|--------------------------------------------------------------------------
+|
+| Concurrency is one process and two sessions: session 1 runs a handler inside
+| an outer transaction, so its locks stay held after the handler's own commit;
+| session 2 runs the competing handler and waits out its one second; session 1
+| commits and session 2 runs again.
+*/
+
+/**
+ * An actor holding every payroll key, and employees, written directly (foreign-key checks are off).
+ */
+function payEngineEmployee(Connection $db, ?string $id = null): string
+{
+    $id ??= payEngineId();
+    $now = now()->format('Y-m-d H:i:s.v');
+
+    $db->table('employees')->insert([
+        'id' => $id, 'code' => 'E-'.substr($id, -10), 'user_id' => null, 'first_name' => 'E', 'last_name' => null, 'display_name' => 'E',
+        'status' => 'active', 'perm_version' => 1, 'created_at' => $now, 'updated_at' => $now,
+    ]);
+
+    return $id;
+}
+
+function payEngineActor(Connection $db): string
+{
+    $actor = payEngineEmployee($db);
+    $role = payEngineId();
+    $now = now()->format('Y-m-d H:i:s.v');
+
+    $db->table('roles')->insert(['id' => $role, 'key' => 'r-'.substr($role, -10), 'name' => 'r', 'description' => null, 'is_system' => false, 'created_at' => $now, 'updated_at' => $now]);
+
+    foreach (PayrollPermissions::declarations() as $permission) {
+        $db->table('permissions')->insertOrIgnore([
+            'key' => $permission->key, 'module' => $permission->module, 'group' => $permission->group,
+            'description' => $permission->description, 'is_branch_scoped' => $permission->isBranchScoped,
+        ]);
+        $db->table('role_permissions')->insert(['role_id' => $role, 'permission_key' => $permission->key]);
+    }
+
+    $db->table('employee_roles')->insert(['id' => payEngineId(), 'employee_id' => $actor, 'role_id' => $role, 'branch_id' => null, 'granted_by' => null, 'granted_at' => $now]);
+
+    return $actor;
+}
+
+/**
+ * Run a case on a fresh database, dropped by its exact name afterwards.
+ *
+ * @param  callable(array{first: Connection, second: Connection, firstName: string, secondName: string}): void  $case
+ */
+function payEngineCase(callable $case): void
+{
+    $db = EngineDatabase::engine();
+    $tenantName = payEngineTenantName();
+
+    $db->recreate($tenantName);
+
+    try {
+        $case(payEngineTwoSessions());
+    } finally {
+        DB::purge('t048_second');
+        $db->drop($tenantName);
+    }
+}
+
+/**
+ * Session 1 runs `$holder` and keeps its locks; session 2's `$waiter` times out on them; session 1 commits and
+ * session 2 runs `$waiter` again. The reason is that second run's refusal, or null when it succeeded.
+ *
+ * @param  array{first: Connection, second: Connection, firstName: string, secondName: string}  $sessions
+ * @param  callable(): mixed  $holder
+ * @param  callable(): mixed  $waiter
+ */
+function payEngineRace(array $sessions, callable $holder, callable $waiter): ?string
+{
+    $sessions['first']->beginTransaction();
+
+    try {
+        payEngineAs($sessions['firstName'], $holder);
+        payEngineExpectLockWait(static fn () => payEngineAs($sessions['secondName'], $waiter));
+        $sessions['first']->commit();
+    } finally {
+        if ($sessions['first']->transactionLevel() > 0) {
+            $sessions['first']->rollBack();
+        }
+    }
+
+    try {
+        payEngineAs($sessions['secondName'], $waiter);
+    } catch (PayrollRefused $refusal) {
+        return $refusal->reason->value;
+    }
+
+    return null;
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ */
+function payEngineAssign(string $employee, string $actor, array $overrides = []): SalaryAssignmentResult
+{
+    return app(AssignSalaryHandler::class)->handle(new AssignSalary(array_merge([
+        'assignment_id' => payEngineId(), 'employee_id' => $employee, 'effective_from' => '2026-10-01',
+        'salary_structure_id' => null, 'basic_salary' => '5000', 'pay_frequency' => 'monthly',
+    ], $overrides), $actor));
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ */
+function payEngineOverride(string $employee, string $component, string $actor, array $overrides = []): SalaryOverrideResult
+{
+    return app(SetSalaryOverrideHandler::class)->handle(new SetSalaryOverride(array_merge([
+        'override_id' => payEngineId(), 'employee_id' => $employee, 'component_id' => $component, 'effective_from' => '2026-10-01', 'amount' => '10',
+    ], $overrides), $actor));
+}
+
+it('[ENGINE] AC-79: two assignments of one employee serialise on the employee row: two dates, one date, one id', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $actor = payEngineActor($first);
+
+        // A later date first: the earlier one is refused. An earlier date first: both succeed.
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineAssign($employee, $actor, ['effective_from' => '2026-11-01']), static fn () => payEngineAssign($employee, $actor, ['basic_salary' => '6000'])))->toBe('backdated_before_latest');
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineAssign($employee, $actor), static fn () => payEngineAssign($employee, $actor, ['effective_from' => '2026-11-01', 'basic_salary' => '6000'])))->toBeNull()
+            ->and($first->table('employee_salary_assignments')->where('employee_id', $employee)->count())->toBe(2);
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineAssign($employee, $actor), static fn () => payEngineAssign($employee, $actor, ['basic_salary' => '6000'])))->toBeNull()
+            ->and($first->table('employee_salary_assignments')->where('employee_id', $employee)->orderBy('revision')->pluck('revision')->map(static fn ($r): int => (int) $r)->all())->toBe([1, 2]);
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineAssign($employee, $actor), static fn () => payEngineAssign($employee, $actor)))->toBe('no_change');
+
+        // One id: the loser answers a replay, or a conflict, and never a duplicate-key error.
+        foreach (['5000' => null, '6000' => 'idempotency_conflict'] as $basic => $expected) {
+            $employee = payEngineEmployee($first);
+            $id = payEngineId();
+
+            expect(payEngineRace($sessions, static fn () => payEngineAssign($employee, $actor, ['assignment_id' => $id]), static fn () => payEngineAssign($employee, $actor, ['assignment_id' => $id, 'basic_salary' => (string) $basic])))->toBe($expected)
+                ->and($first->table('employee_salary_assignments')->where('employee_id', $employee)->count())->toBe(1);
+        }
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-79: two overrides of one (employee, component) key serialise: two dates, one date, one id', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $actor = payEngineActor($first);
+        $component = payEngineComponent();
+        $first->table('pay_components')->insert($component);
+        $componentId = (string) $component['id'];
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineOverride($employee, $componentId, $actor, ['effective_from' => '2026-11-01']), static fn () => payEngineOverride($employee, $componentId, $actor, ['amount' => '20'])))->toBe('backdated_before_latest');
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineOverride($employee, $componentId, $actor), static fn () => payEngineOverride($employee, $componentId, $actor, ['amount' => '20'])))->toBeNull()
+            ->and($first->table('employee_salary_components')->where('employee_id', $employee)->orderBy('revision')->pluck('revision')->map(static fn ($r): int => (int) $r)->all())->toBe([1, 2]);
+
+        $employee = payEngineEmployee($first);
+        expect(payEngineRace($sessions, static fn () => payEngineOverride($employee, $componentId, $actor), static fn () => payEngineOverride($employee, $componentId, $actor)))->toBe('no_change');
+
+        foreach (['10' => null, '20' => 'idempotency_conflict'] as $amount => $expected) {
+            $employee = payEngineEmployee($first);
+            $id = payEngineId();
+
+            expect(payEngineRace($sessions, static fn () => payEngineOverride($employee, $componentId, $actor, ['override_id' => $id]), static fn () => payEngineOverride($employee, $componentId, $actor, ['override_id' => $id, 'amount' => (string) $amount])))->toBe($expected)
+                ->and($first->table('employee_salary_components')->where('employee_id', $employee)->count())->toBe(1);
+        }
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-80: an assignment and a replacement, deletion or deactivation of its structure serialise in both orders', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $actor = payEngineActor($first);
+
+        $replace = static fn (string $id) => app(ReplaceStructureLinesHandler::class)->handle(new ReplaceStructureLines(['structure_id' => $id, 'lines' => []], $actor));
+        $delete = static fn (string $id) => app(DeleteSalaryStructureHandler::class)->handle(new DeleteSalaryStructure($id, $actor));
+        $deactivate = static fn (string $id) => app(DeactivateSalaryStructureHandler::class)->handle(new DeactivateSalaryStructure($id, $actor));
+
+        // [the change, what it answers after an assignment won, what the assignment answers after the change won]
+        foreach ([[$replace, 'in_use', null], [$delete, 'in_use', 'structure_not_found'], [$deactivate, null, 'structure_inactive']] as [$change, $afterAssign, $afterChange]) {
+            foreach ([true, false] as $assignFirst) {
+                $structure = payEngineStructure();
+                $first->table('salary_structures')->insert($structure);
+                $id = (string) $structure['id'];
+                $employee = payEngineEmployee($first);
+                $assign = static fn () => payEngineAssign($employee, $actor, ['salary_structure_id' => $id]);
+                $apply = static fn () => $change($id);
+
+                expect($assignFirst ? payEngineRace($sessions, $assign, $apply) : payEngineRace($sessions, $apply, $assign))->toBe($assignFirst ? $afterAssign : $afterChange);
+            }
+        }
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-80: an override and a method change, deletion or deactivation of its component serialise in both orders', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $actor = payEngineActor($first);
+
+        $method = static fn (string $id) => app(UpdatePayComponentHandler::class)->handle(new UpdatePayComponent($id, ['calculation' => 'percent_of_basic'], $actor));
+        $delete = static fn (string $id) => app(DeletePayComponentHandler::class)->handle(new DeletePayComponent($id, $actor));
+        $deactivate = static fn (string $id) => app(DeactivatePayComponentHandler::class)->handle(new DeactivatePayComponent($id, $actor));
+
+        foreach ([[$method, 'field_immutable', 'value_mismatch'], [$delete, 'in_use', 'component_not_found'], [$deactivate, null, 'component_inactive']] as [$change, $afterOverride, $afterChange]) {
+            foreach ([true, false] as $overrideFirst) {
+                $component = payEngineComponent();
+                $first->table('pay_components')->insert($component);
+                $id = (string) $component['id'];
+                $employee = payEngineEmployee($first);
+                $override = static fn () => payEngineOverride($employee, $id, $actor);
+                $apply = static fn () => $change($id);
+
+                expect($overrideFirst ? payEngineRace($sessions, $override, $apply) : payEngineRace($sessions, $apply, $override))->toBe($overrideFirst ? $afterOverride : $afterChange);
+            }
+        }
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] Ruling 6: a revision taken by a session without the employee lock is retried once; a second collision is the sanitized unique violation', function () {
+    payEngineCase(function (array $sessions): void {
+        ['first' => $first, 'second' => $second] = $sessions;
+        $actor = payEngineActor($first);
+
+        // The pay-lock question is asked between the latest-row read and the insert: the other session writes there.
+        $interloper = static fn (int $times): PayLock => new class($second, $times) implements PayLock
+        {
+            public function __construct(private readonly Connection $other, private int $times) {}
+
+            public function isLocked(string $employeeId, string $date): bool
+            {
+                if ($this->times > 0) {
+                    $this->times--;
+                    $revision = 1 + (int) $this->other->table('employee_salary_assignments')->where('employee_id', $employeeId)->max('revision');
+                    $this->other->table('employee_salary_assignments')->insert([
+                        'id' => Str::upper(Str::ulid()), 'employee_id' => $employeeId, 'effective_from' => $date, 'revision' => $revision,
+                        'salary_structure_id' => null, 'basic_salary' => '1.0000', 'pay_frequency' => 'monthly', 'reason' => null,
+                        'created_by' => Str::upper(Str::ulid()), 'created_at' => now()->format('Y-m-d H:i:s.v'),
+                    ]);
+                }
+
+                return false;
+            }
+        };
+
+        $employee = payEngineEmployee($first);
+        app()->instance(PayLock::class, $interloper(1));
+
+        expect(payEngineAs($sessions['firstName'], static fn () => payEngineAssign($employee, $actor))->view->revision)->toBe(2);
+
+        $employee = payEngineEmployee($first);
+        app()->instance(PayLock::class, $interloper(2));
+
+        expect(static fn () => payEngineAs($sessions['firstName'], static fn () => payEngineAssign($employee, $actor)))->toThrow(UniqueConstraintViolationException::class);
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] Ruling 2: an HR lock of two employees and a payroll lock of the same two, named in opposite orders, serialise without a deadlock', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $low = payEngineEmployee($first, '0'.substr(payEngineId(), 1));
+        $high = payEngineEmployee($first, '1'.substr(payEngineId(), 1));
+        $leave = static fn () => DB::connection((string) config('tenancy.connection'))->transaction(static fn () => app(EmployeeLocks::class)->lockEach([$high, $low]));
+        $pay = static fn () => DB::connection((string) config('tenancy.connection'))->transaction(static fn () => app(EmployeeRowLocks::class)->lock($low, [$high]));
+
+        expect(payEngineRace($sessions, $leave, $pay))->toBeNull()
+            ->and(payEngineRace($sessions, $pay, $leave))->toBeNull();
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-59: the latest-row, in-force and page statements read through the two unique keys on this engine', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $employee = payEngineId();
+        $component = payEngineId();
+
+        $plans = static function (callable $read) use ($first, $sessions): string {
+            $first->flushQueryLog();
+            $first->enableQueryLog();
+            payEngineAs($sessions['firstName'], $read);
+            $log = $first->getQueryLog();
+            $first->disableQueryLog();
+
+            expect($log)->not->toBe([]);
+
+            return implode("\n", array_map(static fn (array $entry): string => (string) json_encode($first->select('explain '.$entry['query'], $entry['bindings'])), $log));
+        };
+
+        foreach ([
+            static fn () => app(SalaryAssignmentRows::class)->latestUnlocked($employee),
+            static fn () => app(SalaryAssignmentRows::class)->inForceUnlocked($employee, '2026-10-01'),
+            static fn () => app(SalaryAssignmentRows::class)->pageUnlocked($employee, null, null, 51, null),
+        ] as $read) {
+            expect($plans($read))->toContain('esa_employee_date_revision_unique');
+        }
+
+        foreach ([
+            static fn () => app(SalaryOverrideRows::class)->latestOfKeyUnlocked($employee, $component),
+            static fn () => app(SalaryOverrideRows::class)->inForceWithComponentsUnlocked($employee, '2026-10-01'),
+            static fn () => app(SalaryOverrideRows::class)->pageUnlocked($employee, null, null, null, 51, null),
+        ] as $read) {
+            expect($plans($read))->toContain('esc_employee_component_date_revision_unique');
+        }
+    });
+})->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');
+
+it('[ENGINE] AC-56, AC-59: a stored basic of 99999999999999.9999 is refused naming basic at two places and returned at four, and dates compare and return as Y-m-d', function () {
+    payEngineCase(function (array $sessions): void {
+        $first = $sessions['first'];
+        $actor = payEngineActor($first);
+        $employee = payEngineEmployee($first);
+
+        foreach (['2026-01-31' => '1.0000', '2026-02-01' => '99999999999999.9999'] as $from => $basic) {
+            $first->table('employee_salary_assignments')->insert([
+                'id' => payEngineId(), 'employee_id' => $employee, 'effective_from' => $from, 'revision' => 1, 'salary_structure_id' => null,
+                'basic_salary' => $basic, 'pay_frequency' => 'monthly', 'reason' => null, 'created_by' => $actor, 'created_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+        }
+
+        payEngineAs($sessions['firstName'], static function () use ($employee, $actor): void {
+            app(SettingsRegistrySync::class)->sync();
+            $places = static fn (int $value) => app(SetSettingHandler::class)->handle(new SetSetting(['key' => 'payroll.rounding_places', 'scope_type' => 'company', 'scope_id' => null, 'value' => $value], $actor));
+            $calculate = static fn (string $date) => app(CalculateSalaryHandler::class)->handle(new CalculateSalary(['employee_id' => $employee, 'date' => $date], $actor));
+
+            $places(2);
+            $refused = null;
+
+            try {
+                $calculate('2026-02-01');
+            } catch (PayrollRefused $refusal) {
+                $refused = [$refusal->reason->value, $refusal->field];
+            }
+
+            expect($refused)->toBe(['amount_too_large', 'basic'])
+                ->and($calculate('2026-01-31')->basic)->toBe('1.0000');
+
+            $places(4);
+
+            expect($calculate('2026-02-01')->basic)->toBe('99999999999999.9999');
+            expect(app(SalaryAssignmentRows::class)->inForceUnlocked($employee, '2026-01-31'))->toHaveProperty('effective_from', '2026-01-31');
+        });
+    });
 })->skip(fn (): bool => EngineConnection::onHold(), 'ENGINE_HOLD (G-1)');

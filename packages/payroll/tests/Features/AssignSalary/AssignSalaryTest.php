@@ -424,7 +424,7 @@ it('retries the whole transaction once on a revision collision, and lets a secon
         ->and(asState())->toBe($before);
 });
 
-it('does not retry a failure that is not a unique-key violation (D-60)', function (string $kind) {
+it('does not retry a failure that is not a unique-key violation (AC-79, AC-80, D-60)', function (string $kind) {
     $actor = PayrollWorld::salaryManager();
     $employee = PayrollSeed::employee('as-failure');
     $driver = new PDOException('NOT NULL constraint failed');

@@ -31,7 +31,7 @@ afterAll(function () {
     AccessTenantFixture::deleteRoot();
 });
 
-it('binds the default answer, which is no (R-8): the container resolves a NoPayLock', function () {
+it('binds the default answer, which is no (AC-32, AC-87, R-8): the container resolves a NoPayLock', function () {
     expect(app(PayLock::class))->toBeInstanceOf(NoPayLock::class);
 });
 

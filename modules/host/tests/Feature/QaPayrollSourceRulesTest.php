@@ -422,6 +422,26 @@ function qaPayOrderOffenders(array $files): array
                     $offenders[] = $path.': the source is not locked before the first plain read';
                 }
             }
+        } elseif ($name === 'AssignSalary' || $name === 'SetSalaryOverride') {
+            $replay = $first($handle, '->byIdUnlocked(');
+            $transaction = $first($handle, '->transaction(');
+
+            if ($replay === null || $transaction === null || $replay > $transaction) {
+                $offenders[] = $path.': the replay look-up does not precede the transaction';
+            }
+
+            $inside = $methods[$name === 'AssignSalary' ? 'assign' : 'setOverride'] ?? '';
+            $a = $first($inside, '$this->locks->lock(');
+            $b = $first($inside, $name === 'AssignSalary' ? '->byIdShared(' : '->lockSharedAscending(');
+            $c = $first($inside, 'Unlocked(');
+
+            if ($a === null || $b === null || $c === null || ! ($a < $b && $b < $c) || $firstPlain($inside) !== 'byIdUnlocked') {
+                $offenders[] = $path.': the locks are not employees, then the structure or component, then the replay re-check';
+            }
+        } elseif (preg_match('/^(List|Get|Calculate)/', $name) === 1) {
+            if (preg_match('/(\btransaction|ForUpdate|Shared|SharedAscending|->\s*lock|->\s*lockShared\w*)\s*\(/', $code) === 1) {
+                $offenders[] = $path.': a read opens a transaction or takes a lock';
+            }
         } elseif ($name === 'ReplaceStructureLines') {
             $body = $methods['replace'] ?? '';
             $a = $first($body, '->byIdForUpdate(');
@@ -512,6 +532,15 @@ function qaPayFailureOffenders(array $files): array
         || preg_match("/'percent'\s*=>\s*\\\$mode\s*===\s*'percent'\s*\?[^,]*:\s*null/", $row) !== 1
         || substr_count($line, "'amount' =>") !== 1) {
         $offenders[] = 'the line writer does not build every row through one method that sets exactly one value';
+    }
+
+    $override = $files['Salaries/SalaryOverrideWriter.php'] ?? '';
+    $row = qaPayMethods($override)['row'] ?? '';
+
+    if (preg_match("/'amount'\s*=>\s*\\\$mode\s*===\s*'amount'\s*\?[^,]*:\s*null/", $row) !== 1
+        || preg_match("/'percent'\s*=>\s*\\\$mode\s*===\s*'percent'\s*\?[^,]*:\s*null/", $row) !== 1
+        || substr_count($override, "'amount' =>") !== 1) {
+        $offenders[] = 'the override writer does not build every row through one method that sets exactly one value';
     }
 
     return $offenders;
@@ -691,6 +720,24 @@ it('(i) checks the permission first and keeps the replay look-ups and the locks 
 
     expect($reordered)->not->toBe($replace)
         ->and(qaPayOrderOffenders(['Features/ReplaceStructureLines/ReplaceStructureLinesHandler.php' => $reordered]))->toBe(['Features/ReplaceStructureLines/ReplaceStructureLinesHandler.php: the locks are not structure, then components ascending, then the first plain read']);
+
+    // Control 5: in each salary write, the employee lock moved after a plain read.
+    foreach (['AssignSalary' => '$stored = $this->rows->byIdUnlocked($draft->assignmentId);', 'SetSalaryOverride' => '$stored = $this->rows->byIdUnlocked($draft->overrideId);'] as $slice => $plain) {
+        $path = "Features/{$slice}/{$slice}Handler.php";
+        $lock = '$this->locks->lock($draft->employeeId, [$actorId]);';
+        $at = (int) strrpos($files[$path], $plain);
+        $moved = str_replace($lock, '', substr_replace($files[$path], $plain.' '.$lock, $at, strlen($plain)));
+
+        expect($moved)->not->toBe($files[$path])
+            ->and(qaPayOrderOffenders([$path => $moved]))->toBe([$path.': the locks are not employees, then the structure or component, then the replay re-check']);
+    }
+
+    // Control 6: a transaction opened by the calculation.
+    $path = 'Features/CalculateSalary/CalculateSalaryHandler.php';
+    $opened = str_replace('$assignment = $this->assignments->inForceUnlocked', '$this->tenant->get()->transaction(fn () => null); $assignment = $this->assignments->inForceUnlocked', $files[$path]);
+
+    expect($opened)->not->toBe($files[$path])
+        ->and(qaPayOrderOffenders([$path => $opened]))->toBe([$path.': a read opens a transaction or takes a lock']);
 });
 
 it('(j) chains a lock on every terminal read of a rows class that is not named *Unlocked', function () {
@@ -718,6 +765,13 @@ it('(k) keeps the failure class from reading a statement, a binding or a message
         ->and(qaPayFailureOffenders($bare))->not->toBe([])
         ->and($both['Structures/StructureLineWriter.php'])->not->toBe($files['Structures/StructureLineWriter.php'])
         ->and(qaPayFailureOffenders($both))->toBe(['the line writer does not build every row through one method that sets exactly one value']);
+
+    // An override row that sets both value columns in one mode.
+    $path = 'Salaries/SalaryOverrideWriter.php';
+    $set = str_replace("\$mode === 'percent' ? Percent::format(self::present(\$value)) : null", 'Percent::format(self::present($value))', $files[$path]);
+
+    expect($set)->not->toBe($files[$path])
+        ->and(qaPayFailureOffenders([...$files, $path => $set]))->toBe(['the override writer does not build every row through one method that sets exactly one value']);
 });
 
 it('(m) names no database, schema or tenant in a payroll statement, outside the one connection helper (AC-85)', function () {

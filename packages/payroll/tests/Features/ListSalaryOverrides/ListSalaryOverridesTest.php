@@ -136,7 +136,7 @@ it('returns a soft-deleted employee\'s rows as before (AC-82)', function () {
         ->and($before)->toHaveCount(4);
 });
 
-it('issues two statements for any history and page size, with no lock, transaction or audit row (R-5)', function () {
+it('issues two statements for any history and page size, with no lock, transaction or audit row (AC-43, R-5)', function () {
     $reader = PayrollWorld::salaryReader();
     $component = PayrollSeed::component('TRANSPORT');
     $one = PayrollSeed::employee('lso-one');

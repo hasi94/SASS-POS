@@ -142,7 +142,7 @@ it('returns a soft-deleted employee\'s rows as before, and a soft-deleted creato
         ->and($before[0]['created_by'])->toBe(PayrollSeed::creator());
 });
 
-it('issues two statements for any history and page size, with no lock, transaction or audit row (R-5, N31)', function () {
+it('issues two statements for any history and page size, with no lock, transaction or audit row (AC-36, R-5, N31)', function () {
     $reader = PayrollWorld::salaryReader();
     $one = PayrollSeed::employee('lsa-one');
     $many = PayrollSeed::employee('lsa-two-hundred');
