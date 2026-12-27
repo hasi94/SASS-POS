@@ -42,3 +42,7 @@ No Critical finding and no defect found in production code. Three warnings, all 
 ## Outcome
 
 The lead sent W-1 to W-3, S-1, S-4 and S-5 to `dev`. S-2 stays with FP-582; S-3 is not taken.
+
+All were fixed in `a0a158f`, together with A-1 from the architect (the reproducibility sweep now compares every date after an undated change). QA then passed the work with 0 defects.
+
+Closing gate on `d56b1fd`, 2026-12-27: lint, static analysis and the boundary check clean; host suite 10 failed, exactly the 10 expected without a `.env`; all 17 package suites 0 failed. A first package run with a shared storage folder was discarded (FP-597); the kernel suite was run again alone in the default folder after three location-dependent failures, and passed.
