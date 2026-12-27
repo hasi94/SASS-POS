@@ -4,10 +4,10 @@
 |---|---|
 | Date | 2026-12-27 |
 | Source | `D:\Flexiata\FLEXIHMS`, read only: its plans, models and print client. Nothing there was changed or run |
-| Owner direction | FlexiPOS targets **groceries and supermarkets, single or multi-branch**. FLEXIHMS is a reference for the POS, not a template: it is mostly restaurant. Its print agent may be used directly |
+| Owner direction | FlexiPOS targets **groceries and supermarkets, single or multi-branch**. FLEXIHMS is a reference for the POS, not a template: it is mostly restaurant. FlexiPOS keeps its own print agent |
 | Related | [backlog.md](backlog.md) · [database.md](database.md) · [architecture.md](architecture.md) |
 
-FLEXIHMS is a hotel system with a mature restaurant till. Its cash control, offline till, stock and purchasing carry over. Its ordering model (tables, kitchen tickets, menus) does not. Its own gap analysis lists barcode selling and weighed items as **not built** (G18), so the core of a supermarket till has to be designed here.
+FLEXIHMS is a hotel system with a mature restaurant till. Its cash control, offline till, stock and purchasing carry over. Its ordering model (tables, kitchen tickets, menus) does not. Its own gap analysis lists barcode selling and weighed items as **not built** (G18). FlexiPOS is already ahead of it there: the till has a scan field, a scan queue, keyboard shortcuts and weight entry (T-037).
 
 ---
 
@@ -31,7 +31,7 @@ Paths are relative to the FLEXIHMS root. Port rules and test cases, not files: i
 
 ### Do not repeat
 
-From FLEXIHMS's own list of gaps in its purchasing process (§10): goods receipts post nothing to the ledger until the bill is approved; the same receipt can be billed twice; approval ignores price variance; a partly received order cannot be closed. FlexiPOS already posts at goods receipt ([database.md](database.md) §7.2). The other three need acceptance criteria in FP-254 and FP-255.
+From FLEXIHMS's own list of gaps in its purchasing process (§10): goods receipts post nothing to the ledger until the bill is approved; the same receipt can be billed twice; approval ignores price variance; a partly received order cannot be closed. The FlexiPOS design posts at goods receipt ([database.md](database.md) §7.2). The other three should be checked when supplier invoices are built (FP-255).
 
 ---
 
@@ -43,61 +43,42 @@ The restaurant module stays where it is, FP-293 in Phase 6. Nothing in Phases 1 
 
 ---
 
-## 3. What a supermarket needs that FlexiPOS does not yet have
+## 3. What a supermarket still needs
 
-**Already in the design:** several barcodes per product with pack quantities, price lists, branch prices, batches with expiry, stock per location, transfers, stock counts, cash rounding, loyalty and customer credit.
+**Already built or planned:** scan-first till with keyboard shortcuts and weight entry (T-037, against a mock API so far), PLU and weighable products (T-027), scale-label barcodes (FP-423), repacking bulk goods (FP-257), a live scale (FP-258), several barcodes per product, price lists, branch prices, stock per location, transfers and counts.
 
 | # | Gap | Why the current design is short | Row |
 |---|---|---|---|
-| S-1 | **Scan-first till** | FP-236 leads with a product grid. A supermarket cashier works from scanner and keyboard: scan, quantity, next, pay | FP-242 |
-| S-2 | **Weighed items** | No PLU code, no weighed flag, no rule for reading weight or price from a scale label's barcode | FP-243 |
-| S-3 | **Several prices on one barcode** | Old and new stock share a barcode with different printed prices. `batches` holds a cost but no selling price or maximum retail price | FP-244 |
-| S-4 | **Supermarket promotions** | `discounts` has percentage, fixed and buy-X-get-Y. Missing: mix-and-match across products, "3 for 500", basket-value offers | FP-245 |
-| S-5 | **Shelf labels** | A label template type exists, but no flow to print labels for new products and changed prices | FP-246 |
-| S-6 | **Empty bottles** | No bottle types, tender or pay-out | FP-247 |
-| S-7 | **Cash count by denomination, drop limit** | `cash_shifts` stores one counted figure | FP-248 |
-| S-8 | **Bulk to packs** | Production movement types exist, but no document creates them | FP-257 |
-| S-9 | **Branch replenishment** | Transfers exist. Missing: a branch asking for stock, and suggestions from reorder levels | FP-258 |
-| S-10 | **Counting by scanner while open** | Counts exist as tables; the flow for counting during trading does not | FP-259 |
+| S-1 | **Several prices on one barcode** | Old and new stock share a barcode with different printed prices. `batches` holds a cost but no selling price or maximum retail price | FP-588 |
+| S-2 | **Supermarket promotions** | `buy_x_get_y` is a known discount type with no arithmetic yet. Mix-and-match, "3 for 500" and basket-value offers are not modelled | FP-589 |
+| S-3 | **Shelf labels** | No flow to print labels for new products and changed prices | FP-590 |
+| S-4 | **Empty bottles** | No bottle types, tender or pay-out | FP-591 |
+| S-5 | **Cash count by denomination, drop limit** | `cash_shifts` stores one counted figure | FP-592 |
+| S-6 | **Branch replenishment** | Transfers are designed. Missing: a branch asking for stock, and suggestions from reorder levels | FP-593 |
+| S-7 | **Counting by scanner while open** | Counts are designed as tables; counting during trading is not | FP-594 |
 
-**Weighed items, suggested order.** Support scales that print a barcode label first. They need no connection to the till, only a configurable barcode rule. A scale wired to the till comes later and needs new work: the print agent has no scale support in its client contract.
-
-**Expiry at the till.** A normal product barcode does not say which batch was picked up, so the till can only *assume* first-expiry-first-out. S-3 needs the cashier to choose a price when there is more than one.
+**Expiry at the till.** A normal product barcode does not say which batch was picked up, so the till can only *assume* first-expiry-first-out. S-1 needs the cashier to choose a price when there is more than one.
 
 ### Single and multi-branch
 
-One product, one code path. A single shop gets one branch and one location at provisioning, and the screens hide branch pickers, transfers and replenishment until a second branch exists. With several branches: products and prices are managed centrally with branch overrides, and stock, shifts and bill numbers belong to the branch.
+One product, one code path. A single shop has one branch and one location, and the screens should hide branch pickers, transfers and replenishment until a second branch exists. With several branches: products and prices are managed centrally with branch overrides, and stock, shifts and bill numbers belong to the branch.
 
 ---
 
-## 4. The print agent: use FlexiPrint directly
+## 4. The print agent: keep ours, learn from FlexiPrint
 
-**Yes, use it.** It replaces building one from scratch in FP-220. It is already a .NET 8 Windows service with a loopback API, which is what [architecture.md](architecture.md) §16 asks for.
+FLEXIHMS prints through a separate Windows agent, FlexiPrint. FlexiPOS already has its own (`print-agent/`, T-013 and T-015) with pairing, a durable queue, retries and ESC/POS receipts. **The owner decided on 2026-12-27 to keep the FlexiPOS agent.** Its source is here, while FlexiPrint's source (`printerConnector`) was not found on the development PC.
 
-Checked on the development PC on 2026-12-27: version **0.1.8** is installed, the service `FlexiPrintAgent` (display name "FlexiPOS Print Agent") is running, and an unsigned request to `/v1/status` is refused with 401. **No test print was made.** The rest of this section comes from the client contract and plans in FLEXIHMS.
+FlexiPrint's client contract shows what our agent still lacks. The left column is from the "Not done yet" list in `print-agent/README.md`.
 
-| Need | FlexiPrint | State |
+| Missing in our agent | In FlexiPrint | Row |
 |---|---|---|
-| Receipts, 58 and 80 mm | `receipt` job; the agent does the layout | Ready to use |
-| A4 and A5 invoices | `pdf` job | Ready to use |
-| Cash drawer, with audit | On the receipt, or `/v1/open-drawer` | Ready to use |
-| No double printing on retry | Same `jobId` is refused; create it once per sale | Ready to use |
-| Shelf and pack labels | `label` job for TSPL printers | **Needs 0.1.9 or later** |
-| Dot-matrix bills | ESC/P; type size and fonts | **Needs 0.1.12 or later** |
-| Zebra (ZPL) labels | Not a listed printer language | Not available; `raw` might serve, untested |
-| Weighing scale | Not in the contract | Not available |
+| Sinhala and Tamil receipt text, which prints as `?` today | Accepts images; its handling of Sinhala text was not checked | FP-595 |
+| Label printing | `label` job for TSPL printers, with the sticker size sent in each job | FP-596 |
+| Barcodes, QR codes and logos in the document model | Barcode, QR and image blocks | FP-596 |
+| A4 and A5 invoices | `pdf` job, laid out by the server | FP-596 |
 
-### What FlexiPOS has to do
-
-1. Copy `client/src/app/core/service/print-agent/flexiprint.client.ts` **unchanged**. Its request signature must match the agent byte for byte, so FlexiPOS behaviour goes in a wrapper around it.
-2. Build receipts as the agent's block document. FlexiPOS templates produce blocks, not printer commands.
-3. Pair each till. FlexiPrint uses a signing key read from the agent and a list of allowed web origins; the architecture describes a one-time code. Use the existing key first, and treat the key as a secret.
-4. Say "sent to printer", not "printed". The agent's `Spooled` status only means Windows accepted the job.
-5. Report agent status through the till at first. The agent's own cloud connection is specified in FLEXIHMS, but whether it was ever built was not confirmed.
-
-### Risk: the source code
-
-The agent's source is **not in FLEXIHMS**. Its documents place it at `D:\Projects\printerConnector` and say it was **not a git repository**. That folder does not exist on this PC; only installers and the installed program were found. FlexiPOS can use the installer as it is, but cannot fix or extend the agent until the source is found and put under version control (FP-249).
+Two rules worth copying: opening the cash drawer requires a user and a reason, and is audited; and a client never says "printed" when Windows has only accepted the job.
 
 ---
 
@@ -118,4 +99,3 @@ The agent's source is **not in FLEXIHMS**. Its documents place it at `D:\Project
 | R-1 | When one barcode has two printed prices, should the till ask the cashier? | Yes, only when more than one price is in stock |
 | R-2 | Empty bottles: buy back only, or also charge a deposit when selling? FLEXIHMS only buys back | Buy back first |
 | R-3 | One journal entry per bill, or one per shift or day? Supermarkets make many small bills | Per shift, keeping the link to each bill. This changes [database.md](database.md) §7.1, so decide before FP-262 |
-| R-4 | Where is the `printerConnector` source? | Needed before any agent change |

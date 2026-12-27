@@ -7,7 +7,7 @@ use Flexipos\Kernel\Tenancy\Exceptions\TenantConnectionMismatch;
 use Flexipos\Kernel\Tenancy\Exceptions\TenantDatabaseNotActive;
 use Flexipos\Kernel\Tenancy\Exceptions\TenantDatabaseNotMapped;
 use Flexipos\Kernel\Tenancy\Secrets\ConnectionPassword;
-use Flexipos\Kernel\Tenancy\Tenancy;
+use Flexipos\Kernel\Tenancy\TenantConnectionAuthority;
 use Flexipos\Kernel\Tenancy\TenantDatabase;
 use Tests\TestCase;
 
@@ -53,7 +53,13 @@ it('configures the tenant connection from the mapping record and reaches that da
             ->and($stanza['port'])->toBe(3307)
             ->and($stanza['database'])->toBe(tenancyFixtureDatabasePath('tenant-a'))
             ->and($stanza['username'])->toBe('flx_ta_app')
-            ->and($stanza[Tenancy::TENANT_MARKER])->toBe('tenant-a');
+            // T-007 AC-41: the stanza used to carry the tenant id here. It now
+            // carries an authenticator the authority vouches for, and the
+            // tenant id is not in the stanza at all - which is the point, so
+            // both halves are asserted.
+            ->and(app(TenantConnectionAuthority::class)->verify($stanza))->toBe('tenant-a')
+            ->and($stanza['flexipos_tenant_authenticator'])->not->toBe('tenant-a')
+            ->and(in_array('tenant-a', array_map('strval', array_filter($stanza, 'is_scalar')), true))->toBeFalse();
 
         // AC-7.
         expect(tenancy()->current()->hasTenant())->toBeTrue()
@@ -127,6 +133,19 @@ it('refuses a tenant whose status is not active, naming the actual status', func
 })->with([
     'suspended' => ['tenant-suspended', 'suspended'],
     'provisioning' => ['tenant-provisioning', 'provisioning'],
+    // AC-53 half (b): while the runner has tenant B `migrating`, a serving
+    // entry for B is refused and names the status. The literal form of AC-53
+    // - a serving entry *during* a run - is unreachable in one process (D-49,
+    // plan 15.2); this is the half that needs no run, no second process and
+    // no engine, and until this row it was true of the code and asserted
+    // nowhere.
+    'migrating' => ['tenant-migrating', 'migrating'],
+    // AC-51(d), plan 16.1: the migrating purpose waives this gate over
+    // `read_only`, `provisioning` and `failed`. Serving does not, and these
+    // rows are the only thing that would go red if the waiver leaked - the
+    // one way the BUG-1 fix could be worse than the defect it closed.
+    'read_only' => ['tenant-read-only', 'read_only'],
+    'failed' => ['tenant-failed', 'failed'],
 ]);
 
 it('refuses an empty or whitespace-only identifier without touching the mapping source', function (string $identifier) {

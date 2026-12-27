@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Status | **v0.4** — master database plus one database per tenant, modular Laravel monolith |
-| Date | 2026-09-29 |
+| Status | **v0.5** — master database plus one database per tenant, modular Laravel monolith |
+| Date | 2026-10-06 |
 | Authoritative inputs | `Refference/ARCH.md` (product-owner decision, supersedes conflicting earlier guidance) · `Refference/ERP.md` (POS + ERP scope) · `Refference/saas_pos_master_spec.md` (original POS spec) · `docs/eventbus.md` (Redis Streams) · `docs/trade-off.md` (online sales never oversell) |
 | Related | [database.md](database.md) · [deployment-vps.md](deployment-vps.md) · [backlog.md](backlog.md) · [gap-analysis-erp.md](gap-analysis-erp.md) |
-| Change log | **v0.4:** database per tenant with a master database for identity and routing; fourteen services collapse to modules in one Laravel application; ERP domains in scope; per-tenant migration runner added as foundation work. v0.3: microservices with a schema per service. v0.2: Print Agent to C#/.NET. v0.1: initial modular monolith |
+| Change log | **v0.5:** the unit of measure becomes a first-class part of the model (FP-243). One base unit per product, conversion resolved once at the document line with the factor snapshotted on it, prices that carry their own unit, weighable goods and a barcode-rule parser, and repack as a real document. The till's replica and the dual calculation engine both grow to cover unit resolution, because an offline till that converts differently from the server writes a wrong quantity into a sale that is never rejected. Table count per tenant ≈190 → ≈193. See [database.md](database.md) v0.5. **v0.4:** database per tenant with a master database for identity and routing; fourteen services collapse to modules in one Laravel application; ERP domains in scope; per-tenant migration runner added as foundation work. v0.3: microservices with a schema per service. v0.2: Print Agent to C#/.NET. v0.1: initial modular monolith |
 
 **v0.4 supersedes v0.3's database-per-service design.** That design was a faithful answer to a microservice requirement but a poor answer for an ERP: a profit and loss statement spans sales, purchases, expenses, payroll and inventory, and separated schemas cannot join them. It was also the most complex option for a small team. `Refference/ARCH.md` replaces it.
 
@@ -66,13 +66,14 @@ A modular monolith, not microservices. Modules are Composer path packages under 
 | **Platform** | Master database: tenants, plans, subscriptions, licensing, feature flags, tenant-user access, the database mapping, platform admin and audit |
 | **Identity** | Login against the master; tenant-local employees, roles, permissions, cashier PINs |
 | **Organization** | Branches, warehouses, terminals, devices, settings hierarchy, number sequences |
-| **Catalog** | Products, variants, barcodes, categories, brands, units, modifiers, price lists, taxes, discounts |
+| **Catalog** | Products, variants, barcodes, categories, brands, modifiers — and the **unit model**: one base (stock) unit per product, purchase and sales units as line defaults, the conversion factors, the single resolver every other module calls, and the barcode rules that parse a scale label |
+| **Pricing** | Tax authorities, taxes, effective-dated rates and groups, price lists, discounts, and the one calculation engine that prices a line. A path package, `packages/pricing`, reached only through `Contracts\Pricing` (`PricingEngine`, `TaxGroupDirectory`); it reaches units only through the catalog's `UnitResolver` snapshot |
 | **Inventory** | Stock levels, the stock ledger, batches and serials, adjustments, transfers, reorder alerts |
-| **Purchasing** | Suppliers, purchase requests, purchase orders, goods receipts, supplier invoices, returns, supplier payments |
-| **Sales** | The till: sales, items, tenders, hold and recall, refunds, voids, cash shifts, approvals |
+| **Purchasing** | Suppliers, purchase requests, purchase orders, goods receipts, supplier invoices, returns, supplier payments. **As built (T-034):** a path package, `packages/purchasing`, with 31 slices and no HTTP route yet, covering suppliers, purchase requests and purchase orders only; goods receipts, invoices, returns and payments are still owed. It does no tax, price or unit arithmetic of its own (it asks `PurchaseLinePricing` and the catalog's `UnitResolver`), numbers documents through `DocumentNumbers`, asks the approval engine through `WorkflowGate`, and applies no stock: it reports receipts to its own order lines and publishes outbox events for the stock side to learn from |
+| **Sales** | The till: sales, items, tenders, hold and recall, refunds, voids, cash shifts, approvals. A path package, `packages/sales`, with 26 slices and no HTTP route yet. It does no tax, price, unit, ledger or number arithmetic of its own: it asks the pricing engine and the catalog's `UnitResolver`, posts credit through `CustomerCreditLedger`, and numbers documents through `DocumentNumbers`; it applies no stock and posts no journal |
 | **Restaurant** | Tables, orders, kitchen and bar tickets, split and merge |
 | **Customers** | Customers, groups, credit ledger, loyalty |
-| **Finance** | Chart of accounts, journals, fiscal periods, cash and bank, receivables, payables, reconciliation, tax |
+| **Finance** | Chart of accounts, journals, fiscal periods, cash and bank, receivables, payables, reconciliation, tax. **As built (T-032):** the chart of accounts and the fiscal calendar only, a path package `packages/finance` with 19 slices and no HTTP route yet. It publishes `ChartOfAccounts`, `PeriodGate`, the usage ports and the referrer port through `Contracts\Finance`; catalog and customers reach accounts only through that contract. **As built (T-033):** the journal. Finance owns `journal_entries`, `journal_lines` and the posting contract `PostingService` (published through `Contracts\Finance`); every module posts through that one contract and never writes a journal row. The three usage ports are answered by the journal. Nothing posts yet: the first callers are the sales, purchasing and stock tasks that follow. **As built (T-042):** cash and bank. Finance owns `financial_accounts` and `bank_transactions`: a register of tills, petty cash boxes and bank accounts, each bound to one ledger account, and transfers between them, posted through `PostingService` and corrected only by reversal. Other modules read them through `FinancialAccounts` (`Contracts\Finance`). Balances are read from the ledger, and none is stored. **As built (T-043):** single-account movements (deposit, withdrawal, bank charge, interest, adjustment, cash in, cash out) on a financial account, each one movement and one entry through `PostingService` against a counter ledger account the caller names and the chart's types bound, corrected only by reversal. No schema change. **As built (T-046):** expenses. Finance owns `expense_categories`, `expenses` and `expense_payments`: categories mapped to expense ledger accounts, expenses approved once by someone other than their recorder and paid in full from a financial account in one step that posts through `PostingService` and writes the account's movement (the new stored type `expense_payment`), corrected only by reversing the payment with a fixed reversal text. An approved expense posts nothing until it is paid; attachments, items and multi-step approval are not built. **As built (T-049):** the financial statements, read side only. Four read slices (trial balance as at a date or for a period, the general ledger of one account, the profit and loss with an optional comparison, the balance sheet) behind one new key, `finance.reports.view`, checked before the body is read. Each report reads the journal once, in one grouped statement, and the chart and calendar by their own reads for placement only; nothing is stored, so `account_balances` is still not built, and there is no migration, route, projection, lock, transaction or audit row. The profit and loss ignores year-end closing entries; the balance sheet carries the unclosed result into equity as current-year and prior-years lines |
 | **HR** | Employees, departments, attendance, leave, shifts, documents |
 | **Payroll** | Salary structures, payroll periods, allowances, deductions, payslips |
 | **Commission** | Rules, periods, entries, payouts |
@@ -80,10 +81,12 @@ A modular monolith, not microservices. Modules are Composer path packages under 
 | **Reports** | Report registry, report runs, dashboards, exports |
 | **Workflow** | Configurable approval rules driving discounts, expenses, purchase orders, payroll and leave |
 | **Plugin** | Plugin runtime, hook dispatch, tenant plugin settings and data |
-| **Notification** | Email, SMS, in-app, webhooks, templates |
+| **Notification** | Email, SMS, in-app, webhooks, templates. As built (T-040): a path package, `packages/notifications`, which other modules reach only through `Contracts\Notifications\NotificationSender`. A send is rendered and stored at request time and attempted asynchronously by the `notifications` consumer group from one id-only outbox event; customer addresses come through `Contracts\Customers\CustomerContacts`. Nothing real is sent yet: the only outbound drivers are `log` and `null`, in-app is a database write, webhooks and notification rules are not built. As built (T-040b): 22 tenant routes under `api/v1/notifications` (channel configs, templates, consents, deliveries and retry, and the employee's own inbox), each behind the tenant token and one permission, on the T-021 envelope; none of them sends a message. `notifications:purge-deliveries` expires stale queued deliveries and deletes terminal ones past `retention_days`, scheduled daily beside `notifications:dispatch-due` and, like it, inert until a scheduler runs (FP-319). Customers link a communication to a delivery only through `Contracts\Notifications\DeliveryLinks` |
 | **Audit** | Audit log and security events |
 | **Sync** | Offline push and pull, the POS replica, terminal sync state |
 | **Printing** | Printers, routes, kitchen stations, templates, print jobs, agent heartbeat |
+
+**As built, a shared business domain ships under `packages/`, not as a leaf module under `modules/<module>/`.** This table and the layout below describe the design's eventual module boundaries, but every domain actually shipped so far that later modules read through a contract — organization, access, platform, workflow, eventbus, auth, catalog (T-027), pricing, customers, sales and finance (T-032), and HR (T-038, `packages/hr`, which reads employee identity only through access's `EmployeeIdentities` contract and keeps employee documents behind the kernel's one document store, `Flexipos\Kernel\Files\DocumentStore`) — lives under `packages/<name>/src`, with the published contract under `packages/contracts/src/<Name>/`. The rule each of those tasks applied: a domain every later module reads through a contract is shared infrastructure, the same category as the kernel, not a leaf `modules/*` module booted from `MODULES` — and placing it under `packages/` gives it the same deptrac boundary layer the kernel already has, rather than a weaker one. `modules/` currently holds only `host` (the Laravel host application) and `demo` (the boundary check's own negative control).
 
 Boundaries are enforced, not merely described: a module may depend on the kernel and on another module's published contracts, never on its internals. That rule is checked in the gate, which is what keeps later extraction possible.
 
@@ -95,11 +98,12 @@ Because everything lives in one database per tenant, **foreign keys across modul
 
 ```text
 flexipos/
-├── app/                      the Laravel host: bootstrap, tenant resolver, module loader
-├── modules/<Module>/         one package per module above
-│   ├── src/ (Http, Models, Services, Listeners, Hooks, Console)
-│   ├── routes/  database/migrations/  config/  tests/
-│   └── composer.json + ModuleServiceProvider
+├── modules/                  the host application and one package per module above
+│   ├── host/                 the Laravel host: bootstrap, tenant resolver, module loader
+│   └── <module>/
+│       ├── src/ (Http, Models, Services, Listeners, Hooks, Console)
+│       ├── routes/  database/migrations/  config/  tests/
+│       └── composer.json + <Module>ServiceProvider
 ├── packages/
 │   ├── kernel/               TenantContext, connection switching, settings, audit, idempotency
 │   ├── contracts/            module contracts, DTOs, domain events, hook definitions
@@ -114,6 +118,11 @@ flexipos/
 ├── infra/                    docker, compose, nginx, CI
 └── docs/
 ```
+
+> The host application is a sibling of the modules under `modules/`, not a top-level `app/`
+> (T-005, D-43): the generator, the boundary check and every relative path in the toolchain are
+> built on that sibling relationship. The two migration trees under `database/` below are the
+> FP-203 / FP-204 target, not the shipped tree.
 
 Two migration trees is the important detail. Master migrations run once. Tenant migrations run once **per tenant database**, tracked per tenant.
 
@@ -174,7 +183,9 @@ The single largest operational cost of this architecture, and therefore foundati
 - report which tenants are behind, and refuse to let the application serve a tenant whose schema is older than the code expects;
 - follow **expand and contract**: add in one release, backfill, switch, remove in a later one, so old and new code can both run during a rollout.
 
-**Server placement.** Tables, not disk, are the real ceiling. At roughly 150 tables per tenant, a thousand tenants is 150,000 tables on one server, and table-cache and metadata pressure bite well before storage does. Plan for a few hundred tenants per server. The mapping stores host and port precisely so tenants spread across servers, and a large customer can be moved to dedicated infrastructure by moving data and updating one row.
+**Server placement.** Tables, not disk, are the real ceiling. At roughly 190 tables per tenant — [database.md](database.md) §10 computes ≈193 core plus ≈10 plugin and models a rounded 200, and that figure is the denominator of every capacity argument here — a thousand tenants is on the order of 200,000 tables on one server, and table-cache and metadata pressure bite well before storage does. Plan for a few hundred tenants per server. The mapping stores host and port precisely so tenants spread across servers, and a large customer can be moved to dedicated infrastructure by moving data and updating one row.
+
+**As built (T-026, FP-206).** `php artisan tenant:provision` is the one resumable job this section calls for: eleven steps (identity, server, database, credentials, users, mapping, the full migration set, seed defaults, the owner login, a post-seed verification, then activation), each journalled intent-first so a crash anywhere resumes from exactly where it stopped rather than from the top. A database-level credential is never generated or read by the orchestrator itself — a dedicated writable secret store does that — and the only engine implementation bound outside tests is opt-in by configuration, so a developer's shell or a forgotten test fixture fails closed rather than reaching a live server. `--abandon` is the one compensating path for a run that cannot be resumed: it archives the tenant and its mapping row, drops the two database users it created and forgets their secrets, but never drops the database itself — an operator does that by hand, because the gate that already governs this codebase forbids a second place issuing that statement.
 
 ---
 
@@ -186,6 +197,8 @@ The single largest operational cost of this architecture, and therefore foundati
 - Idempotency keys on every state-changing request that creates a financial record; for offline documents the client identifier is the key.
 - Rate limits per tenant, per user and per terminal.
 - Route groups: `platform/*` for platform administrators against the master, `tenant/*` for back office, `pos/*` for tills, `sync/*`, `plugins/*`, `agent/*`.
+
+**As built (T-021).** The envelope, the error-code catalogue, the opt-in idempotency middleware, the limiter's three buckets and `api:openapi` are now shipped machinery in the kernel and the host, proved on the demo ping and on fixtures; the auth, access, organization, terminal and platform endpoints still answer their pre-existing bodies until FP-369 migrates them (D-1). A module calls `Flexipos\Kernel\Api\ApiResponse` instead of hand-writing a body, declares its error codes through `Flexipos\Kernel\Api\DeclaresErrorCodes`, and opts an individual route into idempotency with `App\Http\Middleware\RequireIdempotencyKey`. Rate limits (tenant, user, terminal, or one IP bucket when unauthenticated) are configuration in `config/api.php`, read from `App\Support\Api\ApiLimits`, and fail open on a limiter-store outage. `GET /api/v1/openapi.json` publishes the generated document only when `API_DOCS_ENABLED` is set.
 
 ---
 
@@ -237,7 +250,7 @@ Unchanged in substance from v0.3 and still the hardest part of the product.
 - A completed, paid sale is a fact. The server records it; it never rejects it for business reasons.
 - Master data is server-authoritative. The till reads products, prices and taxes offline but never edits them, which removes most conflict cases.
 - Every offline record carries a client-generated identifier and a per-terminal sequence, so replays are idempotent.
-- The till holds a replica: products, prices, taxes, discounts, customers, payment methods, settings, printers, templates, and the cashier PIN and permission set that lets someone sign in with no internet.
+- The till holds a replica: products, prices, taxes, discounts, customers, payment methods, settings, printers, templates, and the cashier PIN and permission set that lets someone sign in with no internet. It also holds the **unit conversions and barcode rules**, without which an offline till that sells a case falls back to a different factor than the server and writes a quantity nobody authorised — into a sale that, by the first rule in this list, is never rejected.
 - Push is a batch of items acknowledged individually, so a partial failure is resumable. Pull is a delta by version, with a full snapshot for a new or recovered terminal.
 - Conflict rules are explicit: duplicates by identifier, oversell accepted and flagged, stale price kept as sold and reported, customer edits merged field by field with the discarded values audited, orders merged as an append-only stream.
 - Invoice numbers are allocated per terminal from a reserved prefix so a receipt is final at the moment it prints.
@@ -260,11 +273,13 @@ Plugin code runs in-process behind a hook gateway with named extension points, e
 
 Plugins may not modify core tables. They extend through custom fields or their own tables keyed by core identifiers.
 
+**As built (T-019).** One dispatch runs `before` (any veto stops it there), then `filter` (chained in registration order), then (`override` or the point's own action) together with `add` and `after` inside one tenant transaction - so an action that rolls back leaves no `after` row either. A failing `before` or `filter` is fail-open: the dispatch still proceeds, because the alternative would let a crashing plugin block a till the same way a badly behaved one would. The timeout that feeds the circuit breaker is measured once a handler's call returns, not enforced while it runs - PHP has no portable way to interrupt a call mid-flight - so a handler that never returns is bounded only by the process's own execution-time limit. `after` never runs in the same request: it writes one outbox row per registration, naming only the hook point in the row's own type and carrying the plugin's identity in the row's actor and payload, and a consumer group drains it through the same outbox mechanism the event bus already provides.
+
 ---
 
 ## 14. Workflow engine
 
-Approvals are configuration, not code. A rule names a trigger point, a condition and a sequence of steps, and the engine runs as a hook handler at that point.
+Approvals are configuration, not code. A rule names a trigger point, a condition and a sequence of steps.
 
 ```text
 discount above 20%        → manager approval
@@ -274,6 +289,8 @@ purchase order above 500,000 → manager, then director
 
 One engine serves discounts, expenses, purchase orders, payroll and leave, rather than each module growing its own approval logic.
 
+**As built (T-020).** The engine is **not** a hook handler and does not run through the plugin gateway's `dispatch()` (D-2, D-3): it is a standalone contract, `Flexipos\Contracts\Workflow\WorkflowGate`, that a module calls directly and synchronously, inside its own transaction. The reason is fail-closed behaviour - the plugin gateway's `before` mode is fail-open by design (a `before` handler that throws or times out is recorded and the dispatch proceeds anyway), and an approval engine that failed open on an error would defeat its own purpose. `evaluate()` instead throws on any error it cannot resolve, and the caller's gated action must not proceed past that exception. Nothing in this task adds a hook point, a `HookMode`, or any change to `packages/plugin-sdk`. The engine itself ships as `packages/workflow`, a shared path package every future module may depend on through the published contract only - never its internals - the same shape `packages/organization` and `packages/platform` already follow. Proven on one labelled fixture (`entity_type='custom'`), not any real business workflow: discounts, expenses, purchase orders, payroll and leave each wire in when the module that owns that entity type ships.
+
 ---
 
 ## 15. Frontend
@@ -282,13 +299,13 @@ Two Angular applications in one workspace over a shared library holding the API 
 
 The till is an offline-first progressive web application with its local database and sync engine. The admin and ERP application is lazily loaded per area. Plugins ship as separately built remotes the shell loads at runtime and the service worker caches, so a plugin's user interface works offline too.
 
-The tax, discount and rounding engine exists twice, in PHP and TypeScript, driven by shared fixtures so a receipt printed offline matches the server total exactly.
+The tax, discount and rounding engine exists twice, in PHP and TypeScript, driven by shared fixtures so a receipt printed offline matches the server total exactly. **Unit resolution and barcode parsing belong to that engine and to those fixtures**, not beside it: the quantity is an input to every number the engine computes, so a till that resolves a factor differently produces a different total from the same basket, and the fixtures are the only thing that proves it does not.
 
 ---
 
 ## 16. Printing
 
-The agent is **FlexiPrint**, adopted rather than written here (owner decision, 2026-12-27); how it differs from the description below is in [reference-flexihms.md](reference-flexihms.md) §4. A C# .NET 8 Worker Service runs on the till, exposes a loopback API paired to the browser by a one-time code, holds its own queue so a sale completes even when the printer is jammed, and drives receipt, kitchen, bar and label printers over the Windows spooler, USB or the network. Routing is resolved from the local replica so it works offline, and the browser print dialog is the fallback when no agent is present.
+Unchanged from v0.2. A C# .NET 8 Worker Service runs on the till, exposes a loopback API paired to the browser by a one-time code, holds its own queue so a sale completes even when the printer is jammed, and drives receipt, kitchen, bar and label printers over the Windows spooler, USB or the network. Routing is resolved from the local replica so it works offline, and the browser print dialog is the fallback when no agent is present.
 
 ---
 
@@ -333,9 +350,9 @@ The mapping table is what makes every step a data move plus a row update rather 
 
 ## 21. Testing
 
-Unit tests for the calculation engine, posting rules, conflict rules and the permission resolver. Feature tests per module against a two-tenant fixture. A generated cross-tenant suite that must pass to merge. Sync scenarios covering duplicates, ordering, dependencies and conflicts. Plugin lifecycle and isolation. Migration tests that run the tenant set against a fresh database and an existing one. Frontend unit and end-to-end tests including the offline sale. Print agent tests against a mock transport with golden output. Load tests for checkout latency and sync bursts.
+Unit tests for the calculation engine, posting rules, conflict rules and the permission resolver. Feature tests per module against a two-tenant fixture. A generated cross-tenant suite that must pass to merge. Sync scenarios covering duplicates, ordering, dependencies and conflicts. Plugin lifecycle and isolation. Migration tests that run the tenant set against a fresh database and an existing one. Frontend unit and end-to-end tests including the offline sale. Print agent tests against a mock transport with golden output. Load tests for checkout latency and sync bursts. **Quantity invariants run nightly and are tested like any other rule** (database.md §6.5): the maintained stock level equals the sum of the ledger, the running balance on the ledger is consistent, and a posted goods receipt's base quantities equal the movements it wrote — the last of those being the only check that spans the document boundary and therefore the only one that can see a unit-conversion bug. Three static tests guard the design rather than the behaviour: no unit column below the document layer, no `decimal()` without a precision in a tenant migration, and no partial unit column set on a document line.
 
-The gate runs formatting, static analysis, boundary rules and tests. It must stay fast enough that people keep running it.
+The gate runs formatting, static analysis, boundary rules and tests. It must stay fast enough that people keep running it. **The generated cross-tenant suite is permanent, not a one-off audit** (T-022, FP-216): four files under the host's feature tests enumerate the live route list, the queued-job inventory, the cache-key construction sites and the plugin hook catalogue at run time and run the same tenant-A-versus-tenant-B attempt against every member found, plus one engine-gated file proving the queued migration job against a real server; a future route, job, cache key or hook point is covered by these same sweeps with no new test file required unless it introduces a wholly new kind of surface.
 
 ---
 
@@ -353,6 +370,7 @@ The gate runs formatting, static analysis, boundary rules and tests. It must sta
 | 8 | Online sales strongly consistent on stock; offline sales are facts | Never oversell when connected; never reject a paid sale | Eventual stock everywhere |
 | 9 | Plugins in-process behind a hook gateway, licensed in the master | Full extension power with per-tenant licensing and crash isolation | Webhook-only plugins |
 | 10 | Table count, not disk, sets tenants per server | Metadata pressure bites first; the mapping already supports many servers | Assuming thousands of databases on one server |
+| 11 | **One base unit per product; convert once at the document line and snapshot the factor there; prices carry their own unit (U-1); weighable goods are a flag plus a barcode-rule table, not a product type (U-2); repack is a real document (U-3)** | The design already does exactly this for money — document currency, a snapshotted rate, a base amount — and never applied the same shape to quantity, which is why the goods-receipt unit and the selling unit had a conversion table and nothing downstream that used it. Snapshotting the factor is also what makes a rebuilt read model deterministic | **Derive every alternate-unit price by factor.** It cannot express a case discount, it is inverted in pharmacy, it is self-contradictory under rounding when 24 × 7.50 ≠ the shop's case price, and it would have to be undone later by changing a unique key on a till-replicated table — a full resync of every terminal |
 
 ---
 
@@ -365,3 +383,7 @@ The gate runs formatting, static analysis, boundary rules and tests. It must sta
 | 3 | Payment gateways at launch | None live; cash, card as reference, and credit |
 | 4 | Languages for the interface and receipts | English first, Sinhala and Tamil after |
 | 5 | Pilot domain name on the VPS | Pending |
+| 6 | Is the stock unit always the smallest sellable unit — i.e. is every conversion factor to base at least 1? | Yes, validated on the conversion rows (database.md Q-9) |
+| 7 | Is a product's stock unit immutable once stock has moved? | Yes, refused in the service layer; changing it is a new product (Q-10) |
+| 8 | Are fractional base quantities legal when the base unit is a countable `each`? | No — a unit with precision 0 makes the writer reject a fractional base quantity rather than round it (Q-11) |
+| 9 | Does a branch need its own default sale unit? | No for 1.0; a branch already overrides the price, and adding the column later is a terminal resync (Q-12) |

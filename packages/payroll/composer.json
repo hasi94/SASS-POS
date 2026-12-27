@@ -1,0 +1,23 @@
+{
+    "name": "flexipos/payroll",
+    "description": "FlexiPOS payroll: pay components, salary structures, salary assignments and the salary calculation.",
+    "type": "library",
+    "version": "0.1.0",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.2",
+        "brick/math": "^0.14",
+        "flexipos/contracts": "*",
+        "flexipos/kernel": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Flexipos\\Payroll\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

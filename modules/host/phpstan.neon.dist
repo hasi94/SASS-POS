@@ -1,0 +1,100 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 6
+
+    # Analysis paths are listed literally (no globs): the host application itself,
+    # every packages/*/src, every modules/*/src and every modules/*/tests. Adding
+    # a new shared package or a new, permanent module means adding one line
+    # per directory here.
+    #
+    # Test code is analysed too: a module's test file is as capable of a level 6
+    # mistake as its source, and leaving tests out meant the only code that ever
+    # touches another layer on purpose was the code nothing checked.
+    paths:
+        # modules/host
+        - app
+        # tools/clean-probes.php is the gate's first step, so it is load bearing
+        # and gets analysed like anything else. It boots no framework on purpose.
+        # Not bin/: the root .gitignore has **/bin/ for .NET build output, which
+        # would have kept this file out of git entirely.
+        - tools
+        - bootstrap/app.php
+        - bootstrap/providers.php
+        - config
+        - database
+        - routes
+        # The host's own test directory (FP-169). It was in neither registry, so
+        # the shared test infrastructure T-004 moved into it (Helpers.php,
+        # Pest.php, TestCase.php) was the only code here that nothing checked.
+        - tests
+        # modules/*
+        - ../demo/src
+        - ../demo/tests
+        # packages/*
+        # The access package (T-010 step 1). Its test tree is the first in this
+        # repository declared in a namespace of its own rather than globally,
+        # which changes nothing for PHPStan - it matches on files - and is what
+        # makes it collectable by Deptrac; see deptrac.yaml.
+        - ../../packages/access/src
+        - ../../packages/access/tests
+        - ../../packages/auth/src
+        # The auth package's tests (T-009 step 5b). They were in neither
+        # registry, which QaToolchainRegistryCoverageTest could not see
+        # while it checked src only.
+        - ../../packages/auth/tests
+        # T-027, source and tests.
+        - ../../packages/catalog/src
+        - ../../packages/catalog/tests
+        - ../../packages/contracts/src
+        # T-028, source and tests.
+        - ../../packages/customers/src
+        - ../../packages/customers/tests
+        - ../../packages/eventbus/src
+        # T-018, source and tests, for the reason the access package's two
+        # lines above are here.
+        - ../../packages/eventbus/tests
+        # T-032, source and tests.
+        - ../../packages/finance/src
+        - ../../packages/finance/tests
+        # T-038, source and tests.
+        - ../../packages/hr/src
+        - ../../packages/hr/tests
+        # Str::studly('http-client') === 'HttpClient'; the directory stays kebab-case.
+        - ../../packages/http-client/src
+        - ../../packages/kernel/src
+        - ../../packages/kernel/tests
+        # T-040, source and tests.
+        - ../../packages/notifications/src
+        - ../../packages/notifications/tests
+        # The organization package (T-014 step 2), source and tests, for the
+        # reason the access package's two lines above are here.
+        - ../../packages/organization/src
+        - ../../packages/organization/tests
+        # T-048, source and tests.
+        - ../../packages/payroll/src
+        - ../../packages/payroll/tests
+        # T-016, source and tests.
+        - ../../packages/platform/src
+        - ../../packages/platform/tests
+        # Str::studly('plugin-sdk') === 'PluginSdk'; the directory stays kebab-case.
+        # T-019, source and tests, for the reason the access package's two
+        # lines above are here.
+        - ../../packages/plugin-sdk/src
+        - ../../packages/plugin-sdk/tests
+        # T-029, source and tests.
+        - ../../packages/pricing/src
+        - ../../packages/pricing/tests
+        # T-034, source and tests.
+        - ../../packages/purchasing/src
+        - ../../packages/purchasing/tests
+        # T-030, source and tests.
+        - ../../packages/sales/src
+        - ../../packages/sales/tests
+        - ../../packages/testing/src
+        # T-020, source and tests.
+        - ../../packages/workflow/src
+        - ../../packages/workflow/tests
+
+    tmpDir: storage/framework/cache/phpstan

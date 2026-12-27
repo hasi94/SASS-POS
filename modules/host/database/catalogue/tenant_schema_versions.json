@@ -1,0 +1,1018 @@
+[
+    {
+        "version": 1,
+        "migration": "0001_01_01_000001_create_schema_meta_table",
+        "phase": "expand",
+        "checksum": "22d5106399666935d64241d65037985a07ad1ccc9af9b06e83f7e38c6a119073",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 2,
+        "migration": "0001_01_01_000002_create_settings_registry_table",
+        "phase": "expand",
+        "checksum": "510c0f4a3f3d9f756897f034f1ec5d9e84efb5c7bdd9d0a0577e573e9dcb6f5f",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 3,
+        "migration": "0001_01_01_000003_create_settings_table",
+        "phase": "expand",
+        "checksum": "46ed79a75b5c605939f8610ee18c27170f9b41c84e8e2e7f8780d5503eb3ef01",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 4,
+        "migration": "0001_01_01_000004_create_number_sequences_table",
+        "phase": "expand",
+        "checksum": "976937277c637c49bb50ce420eeb31cddfa43721e414c6fe3f370c84d5ef35a5",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 5,
+        "migration": "0001_01_01_000005_create_audit_logs_table",
+        "phase": "expand",
+        "checksum": "e3ac4eee50003809f5f74eedafc2cddf1ba90c5ec9bf12d1be53bac57f94d10c",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 6,
+        "migration": "0001_01_01_000006_create_outbox_events_table",
+        "phase": "expand",
+        "checksum": "4e1c09b9d5690be55e6135f0f558db14ec880285ffee2c3a1d8f4241df3584a6",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 7,
+        "migration": "2026_10_20_000301_create_permissions_table",
+        "phase": "expand",
+        "checksum": "9575c491a85f2e6a59095c1c9f0e0d52eac50073fd06f7887f963b80a9d28576",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 8,
+        "migration": "2026_10_20_000302_create_roles_table",
+        "phase": "expand",
+        "checksum": "33024734de3bbef94cd0b55d229f70d332d1636383eeab62b28c0bbd9e83f3a8",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 9,
+        "migration": "2026_10_20_000303_create_role_permissions_table",
+        "phase": "expand",
+        "checksum": "362994fc28366c16a2f21b2adf9b0c324b27a81d134b29bd2fe0ea6e29678820",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 10,
+        "migration": "2026_10_20_000304_create_employees_table",
+        "phase": "expand",
+        "checksum": "8e846c38e2dee5670d7b6bf587d49134a9f71b18886aa2bc4162c454c22d873d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 11,
+        "migration": "2026_10_20_000305_create_employee_roles_table",
+        "phase": "expand",
+        "checksum": "c2853ebf9a052171af7e1152f4aa3e7f33ac25225d5c0eb7107a9bd35257c0fc",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 12,
+        "migration": "2026_10_20_000306_create_employee_permissions_table",
+        "phase": "expand",
+        "checksum": "33aee59755080ccf76d60bfdb25158e11d29f138728c0c7a5bcfe3a014dffe90",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 13,
+        "migration": "2026_10_20_000307_create_employee_branches_table",
+        "phase": "expand",
+        "checksum": "f7fb824ecea6ed0394b24ea8d8b54054174aeaadf83e93669668611037cb44fb",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 14,
+        "migration": "2026_10_20_000308_create_access_log_table",
+        "phase": "expand",
+        "checksum": "418527572c2ee733b1c2d2922d80b778fa361c921da3e688dfeeec3a08963998",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 15,
+        "migration": "2026_10_21_000401_add_updated_by_foreign_key_to_settings_table",
+        "phase": "contract",
+        "checksum": "4dd75595a674f0b344e93fc9faa77fac00001ca2ffeb37cd26df976ee33c098d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 16,
+        "migration": "2026_10_22_000501_create_branches_table",
+        "phase": "expand",
+        "checksum": "d8c37a950d9049dff0506ad0612757ae3fc11c071498aaf64e54e1db0a949723",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 17,
+        "migration": "2026_10_22_000502_create_locations_table",
+        "phase": "expand",
+        "checksum": "15f9fb5b34b1553c662a3d4926b2c0f78c259a5c28dc9e34315970d1bb76e75a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 18,
+        "migration": "2026_10_22_000503_create_terminals_table",
+        "phase": "expand",
+        "checksum": "8a1098a1c48ac889a43e67b58da4d603dc0ea22c4f4509dddd3be389d8820b56",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 19,
+        "migration": "2026_10_22_000504_create_devices_table",
+        "phase": "expand",
+        "checksum": "dc3bf47429e4580fd463d84c619b40a896f3eac226daa28a5d303139d0286f20",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 20,
+        "migration": "2026_10_22_000505_create_terminal_credentials_table",
+        "phase": "expand",
+        "checksum": "11fe2400c8250baf2b58d4c7a82d515bb4e245c93b8199cc02cfe761f1a89ebe",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 21,
+        "migration": "2026_10_22_000506_add_branch_foreign_keys",
+        "phase": "contract",
+        "checksum": "b6e4e78dbe37ab5bf70bda0bf1b4b31cbe5e834eabb5a5e5472fba222b45b29e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 22,
+        "migration": "2026_10_29_000701_create_audit_logs_archive_table",
+        "phase": "expand",
+        "checksum": "62d45186b6a6850297865983a324c10b01984bf9da0c0af3a7768e3d4274c8f4",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 23,
+        "migration": "2026_10_29_000801_create_plugin_settings_table",
+        "phase": "expand",
+        "checksum": "a2900aa9c56d20be8fc46fa15fdd0adfa32b35421aa19a442d0ff0a37f378ad6",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 24,
+        "migration": "2026_10_29_000802_create_plugin_migrations_table",
+        "phase": "expand",
+        "checksum": "bdeb32478a759916622eb94f525ef241ba6bfc2fa296fea99576a432f378cc21",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 25,
+        "migration": "2026_10_29_000803_create_plugin_execution_logs_table",
+        "phase": "expand",
+        "checksum": "df16b6317ec5f79f47c1650ccf6ea98be2e28379c5b7bfddbb70150cbbc0d4a7",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 26,
+        "migration": "2026_10_30_000901_create_workflow_definitions_table",
+        "phase": "expand",
+        "checksum": "af4478cfea3c1e51549eb52353b835f82640ab140394bdccd8f2378dffd51d72",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 27,
+        "migration": "2026_10_30_000902_create_workflow_steps_table",
+        "phase": "expand",
+        "checksum": "37746e8eb265996266ceb34c40d3bfd58434e319966916fb1402a5889bdbd3cd",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 28,
+        "migration": "2026_10_30_000903_create_workflow_instances_table",
+        "phase": "expand",
+        "checksum": "4fc7480535deb8e86b945ecc425559877a4ad2cd59723619961ec712a06fffd8",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 29,
+        "migration": "2026_10_30_000904_create_workflow_tasks_table",
+        "phase": "expand",
+        "checksum": "d4b7daf12aa81ee62304847c4143530cdcf55a651baf66788c950562526dc983",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 30,
+        "migration": "2026_10_30_000905_create_workflow_events_table",
+        "phase": "expand",
+        "checksum": "b5255b1a8a54e71af7b3120ffd7c2c251761696e153bf2b46a6ddda7118264ed",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 31,
+        "migration": "2026_10_30_001001_create_idempotency_keys_table",
+        "phase": "expand",
+        "checksum": "3ad62ef433e64bc2eee7cc84157937431756865436396e7889090ba84eece481",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 32,
+        "migration": "2026_11_08_002701_create_units_table",
+        "phase": "expand",
+        "checksum": "252157f419c9744b8a94a0e1b52f0581f48d3d8b61b51b0acdb7d3d48a78fe68",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 33,
+        "migration": "2026_11_08_002702_create_categories_table",
+        "phase": "expand",
+        "checksum": "7b57eb7559d736d5283470cf275e6e433ba20dd4b46dd1d68e3f7a047caa00c0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 34,
+        "migration": "2026_11_08_002703_create_brands_table",
+        "phase": "expand",
+        "checksum": "ed00daa127ab92df29eeb774186f5b27af5e39d5f92d9293f99d0700c4de6887",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 35,
+        "migration": "2026_11_08_002704_create_products_table",
+        "phase": "expand",
+        "checksum": "601914dcf3c378b88d6a9b01a87e0d938cf0a3c2e063e58092689406b31eca59",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 36,
+        "migration": "2026_11_08_002705_create_unit_conversions_table",
+        "phase": "expand",
+        "checksum": "9a5f3916afae2adb62a261a5cf2ae9fc96b5c7908b5b81e958634e169042b770",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 37,
+        "migration": "2026_11_08_002706_create_product_barcodes_table",
+        "phase": "expand",
+        "checksum": "e647877f3e01a77c2d910e17b770541763f7b10795091646c1c8f69fd353d58e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 38,
+        "migration": "2026_11_08_002707_create_product_locations_table",
+        "phase": "expand",
+        "checksum": "4f13a36da7ba1069749ad4da89c952a5f193fd89fab313e5263d33b16fa6d5cb",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 39,
+        "migration": "2026_11_08_002708_create_product_branches_table",
+        "phase": "expand",
+        "checksum": "ab5124c7ffcaf87280737185548188c634ec53f71c447c0f28381e9c4c110ab2",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 40,
+        "migration": "2026_11_08_002709_create_product_components_table",
+        "phase": "expand",
+        "checksum": "08cca045b0947c6a46dd5fd0817247249f1da150e604a3440ec5b16264104987",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 41,
+        "migration": "2026_11_08_002710_create_modifier_groups_table",
+        "phase": "expand",
+        "checksum": "ca49c80a5239c6e6752b2240e705e35d29aa89e60989ee821547b181c88c1276",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 42,
+        "migration": "2026_11_08_002711_create_modifiers_table",
+        "phase": "expand",
+        "checksum": "0380985948fd249e3cb8eca0acc2d296465c9df586f609ca0334ff7031f9603c",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 43,
+        "migration": "2026_11_08_002712_create_product_modifier_groups_table",
+        "phase": "expand",
+        "checksum": "20a56fa0787796c5ba8f559f2a53e398c081e2e2f7721c0ed38cc8ee729c9a9e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 44,
+        "migration": "2026_11_10_002801_create_customer_groups_table",
+        "phase": "expand",
+        "checksum": "ca75e6a01952f67f7b425bbf436a342c1d41273229d6b023218f3261001d0323",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 45,
+        "migration": "2026_11_10_002802_create_customers_table",
+        "phase": "expand",
+        "checksum": "363204aa6f5afcbb4a674e1e3ed4e7e0112f17393732ee3fc9b2064a529a1e0c",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 46,
+        "migration": "2026_11_10_002803_create_customer_addresses_table",
+        "phase": "expand",
+        "checksum": "39616c999b0f4640ae072d5fd0a52bab3971f5926fa30e2c97c35256cdc6c9f0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 47,
+        "migration": "2026_11_10_002804_create_customer_ledger_table",
+        "phase": "expand",
+        "checksum": "73b35d4e6b03fa2dea8d7d94e072994e38a1a5a5e938c81fe76cb2c4284c69c1",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 48,
+        "migration": "2026_11_10_002805_create_loyalty_programs_table",
+        "phase": "expand",
+        "checksum": "445341566cba3c872bc6956183c40990ab9efa9392c6363c5ebbbf2a4ca64f63",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 49,
+        "migration": "2026_11_10_002806_create_loyalty_transactions_table",
+        "phase": "expand",
+        "checksum": "cb1e0f2372c2459fc1e22ee9a7c65c602f4c447c7a06c90bbc9dbb7d8611ba0c",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 50,
+        "migration": "2026_11_10_002807_create_customer_notes_table",
+        "phase": "expand",
+        "checksum": "9fedb43e1b29cd151be735f9b416b7e3c77a60055126111689652775d78b14f9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 51,
+        "migration": "2026_11_10_002808_create_customer_communications_table",
+        "phase": "expand",
+        "checksum": "16bc4a407b18e685faac196d244105cc3358f9ebcf0f63e543a5007e699172e1",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 52,
+        "migration": "2026_11_10_002901_create_tax_authorities_table",
+        "phase": "expand",
+        "checksum": "119a5c2bcf874c0ed66d40c75997f165896b29b099a8736c08ef1a2dff12820e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 53,
+        "migration": "2026_11_10_002902_create_taxes_table",
+        "phase": "expand",
+        "checksum": "0bd8ff1c52f7c1b62da7c60fb4b79f85945a8b4e15e18096113e74a940a057b6",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 54,
+        "migration": "2026_11_10_002903_create_tax_rates_table",
+        "phase": "expand",
+        "checksum": "3ddfcdf4e51ec83082f731fa848aa532b0ae6a5d0bf98d58789a12624d80ea9e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 55,
+        "migration": "2026_11_10_002904_create_tax_groups_table",
+        "phase": "expand",
+        "checksum": "e19608e164cfcd7bff7dd6168d7fbd78b52e37a07c0654214e02a3c9ef645db0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 56,
+        "migration": "2026_11_10_002905_create_tax_group_taxes_table",
+        "phase": "expand",
+        "checksum": "e95806e28f930f2b52851e052acc63381b33f4459ca9c58b790e0e855935f5c6",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 57,
+        "migration": "2026_11_10_002906_add_tax_group_columns_to_products_table",
+        "phase": "expand",
+        "checksum": "251a6cae0a31c902fdbb62326ff38cd15a8c083085e72340e5045ec3d72d94e1",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 58,
+        "migration": "2026_11_10_002907_backfill_product_tax_groups",
+        "phase": "backfill",
+        "checksum": "f31db088df8a1390400d8fe6c8d8e0e265c707d9a8355b4b38e2c9f0ca77c68d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 59,
+        "migration": "2026_11_10_002908_create_price_lists_table",
+        "phase": "expand",
+        "checksum": "6cf477344230dfa9c59582c9bf0d7bbbf560e9a7dbb888c93f1adf763cc95285",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 60,
+        "migration": "2026_11_10_002909_create_price_list_items_table",
+        "phase": "expand",
+        "checksum": "90ca51e62b5bd0d2df0a02b44484224b5179565cfe808d11b0dac4e83d10ea69",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 61,
+        "migration": "2026_11_10_002910_create_price_list_assignments_table",
+        "phase": "expand",
+        "checksum": "69a79eb9468681ebb06998bbb67f0d51633c13b03bc7360a27c530e883ccfe84",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 62,
+        "migration": "2026_11_10_002911_create_discounts_table",
+        "phase": "expand",
+        "checksum": "e6532ebeae5b97542cafd99d8b033a7d7e413bee1a269fa2096960fc28bb6657",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 63,
+        "migration": "2026_11_10_002912_add_product_tax_group_foreign_keys",
+        "phase": "contract",
+        "checksum": "9a42893794517e277c23b710efab13d6d6afb44a4f703f50701ab2643182e133",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 64,
+        "migration": "2026_11_10_003001_create_payment_methods_table",
+        "phase": "expand",
+        "checksum": "6ed1ca3f736adae72c9fa8184b754883dc2f36b4e56441cfff68db0dfb5a89e0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 65,
+        "migration": "2026_11_10_003002_create_cash_shifts_table",
+        "phase": "expand",
+        "checksum": "fdd3d3a3f6f8c8e01ea82762a9f7513d6c8ebd796d6f14394c3567210d53ee96",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 66,
+        "migration": "2026_11_10_003003_create_cash_movements_table",
+        "phase": "expand",
+        "checksum": "e08ac95db5baa0347e6f771110292df3ad20a18b6b0681882419e00e33786f2a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 67,
+        "migration": "2026_11_10_003004_create_approval_requests_table",
+        "phase": "expand",
+        "checksum": "8aff1895bdd89fb1e3e898d1d8f54dd07745b4114fa34ac4e722818255ec4a8e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 68,
+        "migration": "2026_11_10_003005_create_sales_table",
+        "phase": "expand",
+        "checksum": "46282b96f5b899329f95c14910d968a7f6be0a7449deef0715f68e3cd654f616",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 69,
+        "migration": "2026_11_10_003006_create_sale_items_table",
+        "phase": "expand",
+        "checksum": "4cdb8cf8a6bbf981479b7e28ea9fd1b34a12f92191ec6273bdd180b364b11fa7",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 70,
+        "migration": "2026_11_10_003007_create_sale_tenders_table",
+        "phase": "expand",
+        "checksum": "da88e91e935c09a2aeaaff51c96abdece7e5c8386b2812d54efb21201852d33e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 71,
+        "migration": "2026_11_10_003008_create_sale_holds_table",
+        "phase": "expand",
+        "checksum": "cee7f4c3c4f9614a264d8181c2a26f2542d58bb975d8aae5adcf5673a32c7a11",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 72,
+        "migration": "2026_11_10_003009_add_sale_id_to_loyalty_transactions_table",
+        "phase": "expand",
+        "checksum": "dfece3fd423177cf0983d106fb805e90c46e20eb1a8674d4387e2163f934157e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 73,
+        "migration": "2026_11_10_003010_add_loyalty_sale_foreign_key",
+        "phase": "contract",
+        "checksum": "fe2108eed14b2afb6dfdf5dd803767a43f17c3598a8fd8908f68631df70e5c5a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 74,
+        "migration": "2026_11_15_003201_create_accounts_table",
+        "phase": "expand",
+        "checksum": "9aba49241542f34d6b829a23f4f4c4ee1645ecfe8426d412d4254d6ad4a99000",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 75,
+        "migration": "2026_11_15_003202_create_fiscal_years_table",
+        "phase": "expand",
+        "checksum": "800b743b085d5ebbc8bfce3ae7ac38d2292b3e2c227756aeaf9eb37e69c8876e",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 76,
+        "migration": "2026_11_15_003203_create_fiscal_periods_table",
+        "phase": "expand",
+        "checksum": "6981940b694a7517b6471683be5c202850d181f568ebe060021b898dd4bd1532",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 77,
+        "migration": "2026_11_15_003204_seed_chart_of_accounts_and_first_fiscal_year",
+        "phase": "backfill",
+        "checksum": "dd987ee0fb1a8bde6602b2be52cdce5f37a3d856040f5c6a4a800cd370c7e571",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 78,
+        "migration": "2026_11_15_003205_add_account_columns_to_products_table",
+        "phase": "expand",
+        "checksum": "61ac065ba899354578c3a67d58fe1c8e3f5bc8dd91c4f4799af515f110a85f88",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 79,
+        "migration": "2026_11_15_003206_add_income_account_column_to_categories_table",
+        "phase": "expand",
+        "checksum": "c9a0b2f323385513915dc1540e8361cf6c5d7f33368b8f4d23722c545c00503a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 80,
+        "migration": "2026_11_15_003207_add_receivable_account_column_to_customers_table",
+        "phase": "expand",
+        "checksum": "265be768737407ad4eb76f002200566ce301f892f1a34f0135af4f6f8fb51551",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 81,
+        "migration": "2026_11_15_003208_add_owed_account_foreign_keys",
+        "phase": "contract",
+        "checksum": "6159c186186838582d0f6ae17b4fc435d63d8a8f8ebb952bd5a8d049c51ee9bd",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 82,
+        "migration": "2026_11_16_003301_create_journal_entries_table",
+        "phase": "expand",
+        "checksum": "71b49e17c0f7236af4f39abe529a64b015506ad50a1253a9a995369882a4c9ca",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 83,
+        "migration": "2026_11_16_003302_create_journal_lines_table",
+        "phase": "expand",
+        "checksum": "8e1d654f46e77c99db3d9a98fb3be5eadba90d59d5f83af5c4c92d3c26039419",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 84,
+        "migration": "2026_11_16_003303_seed_journal_entry_number_sequence",
+        "phase": "backfill",
+        "checksum": "c2b6ca86942c6490ef11bd7f2a5e534b79fd825d9089bba43142c0669909a22d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 85,
+        "migration": "2026_11_16_003304_add_retained_earnings_entry_foreign_key",
+        "phase": "contract",
+        "checksum": "f12552169ac1145de76e7ac2c76bbc7c01bcd55fa71788e87c443dbc2b9de2b8",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 86,
+        "migration": "2026_11_17_004201_create_financial_accounts_table",
+        "phase": "expand",
+        "checksum": "5145dafa4b1963de8c76601f0a5e4eb71c5591f932afc1ada819510e2dc3dabb",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 87,
+        "migration": "2026_11_17_004202_create_bank_transactions_table",
+        "phase": "expand",
+        "checksum": "71570abdd647bffed494cc0e68460fe25428942ee281ed2578342a8421d7f77b",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 88,
+        "migration": "2026_11_18_003401_create_suppliers_table",
+        "phase": "expand",
+        "checksum": "dfe077f46f67ea8e55afa53ead033d5a6f0eb29b80ca7869ef346fb5c416e1f6",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 89,
+        "migration": "2026_11_18_003402_create_purchase_requests_table",
+        "phase": "expand",
+        "checksum": "685abe7e2b7c5a2e2e44a99504c9fbc07f0a16bc3c241486d35ca7fb5aeb1f33",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 90,
+        "migration": "2026_11_18_003403_create_purchase_orders_table",
+        "phase": "expand",
+        "checksum": "a506645064dee1b3710effe6880cc52a7342a6bdbf1ad4e1695a393c6d8af0aa",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 91,
+        "migration": "2026_11_18_003404_create_purchase_order_items_table",
+        "phase": "expand",
+        "checksum": "02379b5241e9bfc60b3444d28bda18a1b5828da6960710a9c52d74c0c45aa7a9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 92,
+        "migration": "2026_11_18_003405_create_purchase_request_items_table",
+        "phase": "expand",
+        "checksum": "4c0ba0eb014f3e3b9ce7b7b02504fa467bf454bb9d6f3bda4c45396678a6525c",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 93,
+        "migration": "2026_11_18_003406_create_purchase_order_receipt_applications_table",
+        "phase": "expand",
+        "checksum": "c5e5d4dbf9c9678e10e1a944bb377a51b375d5342bd993d9364099fb9942c86d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 94,
+        "migration": "2026_11_20_004001_create_notification_templates_table",
+        "phase": "expand",
+        "checksum": "f99687c2e96c2c7f3fb9eb53d1974a7b5fe18124191ce665211732c9ee9a81dd",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 95,
+        "migration": "2026_11_20_004002_create_channel_configs_table",
+        "phase": "expand",
+        "checksum": "ed1438c322e0c4dd21663fa848fd5e1610175dee91944f200b68823964b161ac",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 96,
+        "migration": "2026_11_20_004003_create_deliveries_table",
+        "phase": "expand",
+        "checksum": "2165834c8c6524f36085812aa65d2a67eb17690ac8a750fd8d43dd258cec89be",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 97,
+        "migration": "2026_11_20_004004_create_notifications_table",
+        "phase": "expand",
+        "checksum": "b993e9ba5a360ed37e234790f163b663eb7e0f2308ef0614a9333905c7a8b2c9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 98,
+        "migration": "2026_11_20_004005_create_notification_consents_table",
+        "phase": "expand",
+        "checksum": "508ff7705a40470c358d0a41a167c68faab1b19fcc48228975e625bd0eb07283",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 99,
+        "migration": "2026_11_20_004006_add_delivery_id_to_customer_communications_table",
+        "phase": "expand",
+        "checksum": "519f87d7710de79d40702eb7da79a7da1f900eba62bb252ac0bd2d91b2a64647",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 100,
+        "migration": "2026_11_20_004007_add_customer_communication_delivery_foreign_key",
+        "phase": "contract",
+        "checksum": "5b20e51817cf043f0bc9478ef55a78e864291aac9ab81b0df94d55c4439029de",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 101,
+        "migration": "2026_11_21_003801_create_departments_table",
+        "phase": "expand",
+        "checksum": "f59d71c4f4567adf1f245829b399b00da72e36c1758c38e00ad9b9450c379503",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 102,
+        "migration": "2026_11_21_003802_create_designations_table",
+        "phase": "expand",
+        "checksum": "fe69e692843db6aba5ed737b1a71a0d51c8a1f1876c46206d9036a6914c923ab",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 103,
+        "migration": "2026_11_21_003803_create_employee_profiles_table",
+        "phase": "expand",
+        "checksum": "d8adedba7908af1caef2a20324a66ec04c6f9ca5536652b8ab525f4d45ff21b9",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 104,
+        "migration": "2026_11_21_003804_create_employee_documents_table",
+        "phase": "expand",
+        "checksum": "136837b38fd23c738f4751f3506607c3cad2442dc6247d6f35b70afe372b1f5a",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 105,
+        "migration": "2026_11_29_004101_create_shifts_table",
+        "phase": "expand",
+        "checksum": "342a158c6efd8951086b8913716087fa0a91214db6945ce8dd79e5e020f0e8ea",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 106,
+        "migration": "2026_11_29_004102_create_shift_assignments_table",
+        "phase": "expand",
+        "checksum": "4c1f291578131dd16a3bd73174c5000decb130416d6016cfe056a1532bf33402",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 107,
+        "migration": "2026_11_29_004103_create_attendance_records_table",
+        "phase": "expand",
+        "checksum": "dadfd1556e438093a7b1bc1ed39fd00c70b0e9179f0f41334ff0f2d04d20ea64",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 108,
+        "migration": "2026_11_29_004104_create_attendance_corrections_table",
+        "phase": "expand",
+        "checksum": "3fb00fc7af5ce9aeb741ea72693337691655b97e218cefe99fdae7ca4bbdfde3",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 109,
+        "migration": "2026_11_29_004105_create_attendance_record_voids_table",
+        "phase": "expand",
+        "checksum": "bddb1507e9b282566183d59df7f533ca801c6169b17f70efc397c6b4086a87c0",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 110,
+        "migration": "2026_11_29_004106_create_attendance_days_table",
+        "phase": "expand",
+        "checksum": "ccf684126b6bdfa161926abacc0cf944e98adc9bb7a8088456594fedfe1c5890",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 111,
+        "migration": "2026_11_29_004107_create_overtime_records_table",
+        "phase": "expand",
+        "checksum": "40f1aae819c7daa69ea6cd9a1aa460160c5a27df53d580251bc6e19c4e753f61",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 112,
+        "migration": "2026_11_29_004108_add_punched_at_index_to_attendance_records_table",
+        "phase": "expand",
+        "checksum": "649ffcf105c54316192acaeb23ff5b2ed86a8f5ed2f6327e1ebcd16855ec4587",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 113,
+        "migration": "2026_11_30_004401_create_leave_types_table",
+        "phase": "expand",
+        "checksum": "866db057222d44a94cd65c3a9fc00662521e6194abcb32e149702ce237c8f971",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 114,
+        "migration": "2026_11_30_004402_create_leave_requests_table",
+        "phase": "expand",
+        "checksum": "b88d49d43aa015c322be5424368c11e86976fb45e552262788b5555fd36ac443",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 115,
+        "migration": "2026_11_30_004403_create_leave_request_days_table",
+        "phase": "expand",
+        "checksum": "dcf342cd471d42783c4a997020b2c23a940c8c2d59310d88c25e1c6366a90553",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 116,
+        "migration": "2026_11_30_004404_create_leave_ledger_entries_table",
+        "phase": "expand",
+        "checksum": "ce0559b744e23a62e8e6eaf8033644fec11516196a88d6f4ceb311584d963200",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 117,
+        "migration": "2026_11_30_004405_create_leave_balances_table",
+        "phase": "expand",
+        "checksum": "1ec9b35fe5e96db593ed748b1f34f53f818b257949713c1c1c3b335bd117bc32",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 118,
+        "migration": "2026_11_30_004501_add_leave_columns_to_attendance_days_table",
+        "phase": "expand",
+        "checksum": "b1f05c230654c0d2352110c848b6c11952e9a4f1798e9bcc8c07e495f04c798f",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 119,
+        "migration": "2026_11_30_004502_add_attendance_day_leave_request_foreign_key",
+        "phase": "contract",
+        "checksum": "a368463f36a5ad34fe8e2f104949474c79073df813445e767a8b56d10200b32b",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 120,
+        "migration": "2026_11_30_004601_create_expense_categories_table",
+        "phase": "expand",
+        "checksum": "a066c7a21fa5e9755257b4aaf5530b1254fd9ddb6945726bbc2c97c8bb85160d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 121,
+        "migration": "2026_11_30_004602_create_expenses_table",
+        "phase": "expand",
+        "checksum": "144a3ef7efd8f2c6ae6becdf0c4c5cac9082fa053ade404dcd8b8c2ed689f62b",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 122,
+        "migration": "2026_11_30_004603_create_expense_payments_table",
+        "phase": "expand",
+        "checksum": "bf683fe8a1bb35065b6128f06f2641e76105028fdd7cd31f0fd2bc13794675ed",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 123,
+        "migration": "2026_12_03_004801_create_pay_components_table",
+        "phase": "expand",
+        "checksum": "f2ba140791672c74d8e0a825b9cfe7e48b837e2b2a16804430b388169c87aa4d",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 124,
+        "migration": "2026_12_03_004802_create_salary_structures_table",
+        "phase": "expand",
+        "checksum": "544850a37aecdea45faba3a085a0a840da076e32c7e64a79267ef66bd7dd9d55",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 125,
+        "migration": "2026_12_03_004803_create_salary_structure_components_table",
+        "phase": "expand",
+        "checksum": "39c83b5b9e550e496bb66972c22612934bb5a801500331df90b68469d1ca3c84",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 126,
+        "migration": "2026_12_03_004804_create_employee_salary_assignments_table",
+        "phase": "expand",
+        "checksum": "bd06de053508f88c590c08000b0675d65d6801580240360010078c158c71bb51",
+        "is_destructive": false,
+        "requires_offline": false
+    },
+    {
+        "version": 127,
+        "migration": "2026_12_03_004805_create_employee_salary_components_table",
+        "phase": "expand",
+        "checksum": "bac32917c293ae7a1c7a72357d7412719f63e8b5402f264db59bc41b96b0ea7e",
+        "is_destructive": false,
+        "requires_offline": false
+    }
+]
