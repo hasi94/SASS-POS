@@ -288,7 +288,7 @@ The tax, discount and rounding engine exists twice, in PHP and TypeScript, drive
 
 ## 16. Printing
 
-Unchanged from v0.2. A C# .NET 8 Worker Service runs on the till, exposes a loopback API paired to the browser by a one-time code, holds its own queue so a sale completes even when the printer is jammed, and drives receipt, kitchen, bar and label printers over the Windows spooler, USB or the network. Routing is resolved from the local replica so it works offline, and the browser print dialog is the fallback when no agent is present.
+The agent is **FlexiPrint**, adopted rather than written here (owner decision, 2026-12-27); how it differs from the description below is in [reference-flexihms.md](reference-flexihms.md) §4. A C# .NET 8 Worker Service runs on the till, exposes a loopback API paired to the browser by a one-time code, holds its own queue so a sale completes even when the printer is jammed, and drives receipt, kitchen, bar and label printers over the Windows spooler, USB or the network. Routing is resolved from the local replica so it works offline, and the browser print dialog is the fallback when no agent is present.
 
 ---
 

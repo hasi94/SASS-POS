@@ -4,10 +4,22 @@
 |---|---|
 | Status | **v0.4** — restructured for master plus tenant databases and the modular monolith |
 | Date | 2026-09-29 |
-| Design inputs | [architecture.md](architecture.md) v0.4 · [database.md](database.md) v0.4 · `Refference/ARCH.md` · `Refference/ERP.md` · [deployment-vps.md](deployment-vps.md) |
+| Design inputs | [architecture.md](architecture.md) v0.4 · [database.md](database.md) v0.4 · `Refference/ARCH.md` · `Refference/ERP.md` · [deployment-vps.md](deployment-vps.md) · [reference-flexihms.md](reference-flexihms.md) |
 | Status flow | `TODO → SPEC → PLANNED → IN_DEV → IN_QA → IN_REVIEW → DONE` (or `BLOCKED`) |
 | Branches | `ai/<ID>-<slug>` |
 | Change log | v0.4: phases follow `Refference/ARCH.md` section 21; ERP is in scope; v0.3's service-per-schema rows are retired. v0.3: 16 phases for fourteen services |
+
+---
+
+## Owner decisions, 2026-12-27
+
+| Decision | Effect |
+|---|---|
+| **Groceries and supermarkets are the target**, single or multi-branch | Rows FP-242 to FP-248 and FP-257 to FP-259 added. Restaurant stays in Phase 6 (FP-293). |
+| **FLEXIHMS is a reference for the POS, not a template** | What to take and what to leave out is in [reference-flexihms.md](reference-flexihms.md). |
+| **Use the FLEXIHMS print agent directly** | FP-220 becomes adopting FlexiPrint instead of writing an agent. FP-249 tracks its missing source. |
+
+Open questions for the owner, R-1 to R-4, are in [reference-flexihms.md](reference-flexihms.md) §6.
 
 ---
 
@@ -107,7 +119,7 @@ The master database, tenant provisioning and everything that must exist before a
 | FP-217 | Docker development environment | OPS | Application, MySQL, Redis, mail catcher; XAMPP path documented as the alternative | FP-201 | TODO |
 | FP-218 | CI pipeline | OPS | Format, static analysis, boundaries, tests, migration tests on a fresh and an existing database | FP-217 | TODO |
 | FP-219 | Frontend bootstrap | FE | Angular workspace: till application, admin application, shared library | — | TODO |
-| FP-220 | Print agent bootstrap | PA | .NET solution, loopback service, packaging | — | TODO |
+| FP-220 | Adopt the FlexiPrint agent | PA | Install and pair FlexiPrint 0.1.9 or later, vendor its TypeScript client unchanged behind a wrapper, and prove a receipt, a drawer opening and a label on real printers | — | TODO |
 | FP-221 | VPS pre-flight and walking skeleton | OPS | Owner APPROVED 2026-10-02. Read-only pre-flight first, then Docker Engine, /opt/flexipos, compose with limits, CloudPanel reverse-proxy site. Must not disturb existing applications. | FP-217 | TODO |
 
 ## Phase 1 — Point of sale
@@ -122,12 +134,20 @@ Products, cart, sales, payments, returns, discounts, customers, receipts, offlin
 | FP-233 | Sales: cart, tenders, hold and recall, refunds, voids, cash shifts | BE | TODO |
 | FP-234 | Stock validated and decremented inside the sale transaction, rejecting insufficient stock | BE | TODO |
 | FP-235 | Terminal-prefixed invoice numbering, final at print time | BE | TODO |
-| FP-236 | Till application: product grid, scanning, cart, payment, refund | FE | TODO |
+| FP-236 | Till application: scan-first cart, product grid as the fallback, payment, refund | FE | TODO |
 | FP-237 | Offline: local database, replica, sync push and pull, conflict rules | BE, FE | TODO |
 | FP-238 | Offline cashier sign-in with cached PIN and permissions | BE, FE | TODO |
 | FP-239 | Printing: printers, routes, templates, and the agent integration | BE, PA, FE | TODO |
 | FP-240 | Admin application shell, navigation and the catalog and customer screens | FE | TODO |
 | FP-241 | Suspension must reach an offline till (terminal token and replica expiry) | BE, FE | TODO — **before the first paying customer** |
+| FP-242 | Scan-first selling: full keyboard operation, quantity before scan, unknown-barcode handling, past-bill lookup and reprint | FE | TODO — with FP-236 |
+| FP-243 | Weighed items: PLU codes, weighed flag, configurable rules for scale-label barcodes holding weight or price | BE, FE | TODO — with FP-230 |
+| FP-244 | Several selling prices on one barcode, by batch, with a maximum retail price | BE, FE | TODO — owner question R-1; needs the batch tables of FP-252 |
+| FP-245 | Supermarket promotions: mix-and-match, multi-buy price, basket-value offers | BE, FE | TODO — after FP-231 |
+| FP-246 | Shelf labels for new products and changed prices | BE, FE | TODO — needs FP-220 |
+| FP-247 | Empty bottles: bottle types, tender and cash pay-out | BE, FE | TODO — owner question R-2 |
+| FP-248 | Cash count by denomination, and a cash-drop limit | BE, FE | TODO — with FP-233 |
+| FP-249 | Find the FlexiPrint source and put it under version control | PA | TODO — owner question R-4; blocks any change to the agent |
 
 ## Phase 2 — Inventory and purchasing
 
@@ -140,6 +160,9 @@ Products, cart, sales, payments, returns, discounts, customers, receipts, offlin
 | FP-254 | Suppliers, purchase requests and purchase orders | BE | TODO |
 | FP-255 | Goods receipts, supplier invoices, returns and supplier payments | BE | TODO |
 | FP-256 | Inventory and purchasing screens | FE | TODO |
+| FP-257 | Bulk to packs: a repacking document, with loss absorbed into pack cost | BE, FE | TODO |
+| FP-258 | Branch replenishment: stock requests between branches, suggested from reorder levels | BE, FE | TODO |
+| FP-259 | Stock counting by scanner while the shop is open | BE, FE | TODO |
 
 ## Phase 3 — Finance
 
