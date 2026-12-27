@@ -35,7 +35,9 @@ const POPS_MANAGE = PayrollPermissions::STRUCTURES_MANAGE;
 
 const POPS_SALARY_MANAGE = PayrollPermissions::SALARIES_MANAGE;
 
-/** AC-63: the sixteen definition slices and T-050's salary writes. */
+const POPS_SALARY_VIEW = PayrollPermissions::SALARIES_VIEW;
+
+/** AC-63: the sixteen definition slices and T-050's six salary ones. */
 const POPS_MAP = [
     'GetPayComponent' => POPS_VIEW, 'ListPayComponents' => POPS_VIEW, 'GetSalaryStructure' => POPS_VIEW, 'ListSalaryStructures' => POPS_VIEW,
     'CreatePayComponent' => POPS_MANAGE, 'UpdatePayComponent' => POPS_MANAGE, 'DeactivatePayComponent' => POPS_MANAGE,
@@ -43,6 +45,8 @@ const POPS_MAP = [
     'UpdateSalaryStructure' => POPS_MANAGE, 'DeactivateSalaryStructure' => POPS_MANAGE, 'ReactivateSalaryStructure' => POPS_MANAGE,
     'DeleteSalaryStructure' => POPS_MANAGE, 'ReplaceStructureLines' => POPS_MANAGE, 'CloneSalaryStructure' => POPS_MANAGE,
     'AssignSalary' => POPS_SALARY_MANAGE, 'SetSalaryOverride' => POPS_SALARY_MANAGE,
+    'ListSalaryAssignments' => POPS_SALARY_VIEW, 'ListSalaryOverrides' => POPS_SALARY_VIEW, 'GetSalaryInForce' => POPS_SALARY_VIEW,
+    'CalculateSalary' => POPS_SALARY_VIEW,
 ];
 
 beforeEach(function () {
@@ -99,6 +103,10 @@ function popsCalls(): array
         'CloneSalaryStructure' => fn (?string $a) => PayrollOps::cloneStructure($junk, $a),
         'AssignSalary' => fn (?string $a) => PayrollOps::assignSalary($junk, $a),
         'SetSalaryOverride' => fn (?string $a) => PayrollOps::setOverride($junk, $a),
+        'ListSalaryAssignments' => fn (?string $a) => PayrollOps::listAssignments($junk, null, null, $a),
+        'ListSalaryOverrides' => fn (?string $a) => PayrollOps::listOverrides($junk, null, null, $a),
+        'GetSalaryInForce' => fn (?string $a) => PayrollOps::getInForce($junk, $a),
+        'CalculateSalary' => fn (?string $a) => PayrollOps::calculate($junk, $a),
     ];
 }
 
@@ -128,7 +136,7 @@ function popsViolations(array $calls, array $actors): array
     return $violations;
 }
 
-it('enumerates the operations from the Features directory and finds exactly the eighteen of AC-63 (AC-63)', function () {
+it('enumerates the operations from the Features directory and finds exactly the twenty-two of AC-63 (AC-63)', function () {
     $found = popsSlices(dirname(__DIR__, 2).'/src/Features');
 
     fwrite(STDOUT, "\noperations examined: ".count($found).' ('.implode(', ', $found)."\n");
@@ -217,7 +225,7 @@ it('prints the tier matrix of the four keys: one cell per combination and operat
     fwrite(STDOUT, "\n".implode("\n", $rows)."\ncells: {$cells}\n");
 
     // Structure manage alone writes definitions and cannot read anything back; structure view alone cannot write.
-    expect($cells)->toBe(16 * 18)
+    expect($cells)->toBe(16 * 22)
         ->and(PayrollOps::refusal(fn () => PayrollOps::getComponent(PayrollOps::ulid(), PayrollWorld::definer()))[0])->toBe('not_permitted')
         ->and(PayrollOps::refusal(fn () => PayrollOps::createComponent(['x' => 1], PayrollWorld::reader()))[0])->toBe('not_permitted');
 });

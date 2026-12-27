@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Flexipos\Payroll\Tests\Support;
 
+use Flexipos\Payroll\Calculation\SalaryCalculation;
 use Flexipos\Payroll\Components\PayComponentResult;
 use Flexipos\Payroll\Components\PayComponentView;
 use Flexipos\Payroll\Exceptions\PayrollRefused;
 use Flexipos\Payroll\Features\AssignSalary\AssignSalary;
 use Flexipos\Payroll\Features\AssignSalary\AssignSalaryHandler;
+use Flexipos\Payroll\Features\CalculateSalary\CalculateSalary;
+use Flexipos\Payroll\Features\CalculateSalary\CalculateSalaryHandler;
 use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructure;
 use Flexipos\Payroll\Features\CloneSalaryStructure\CloneSalaryStructureHandler;
 use Flexipos\Payroll\Features\CreatePayComponent\CreatePayComponent;
@@ -25,10 +28,16 @@ use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructure;
 use Flexipos\Payroll\Features\DeleteSalaryStructure\DeleteSalaryStructureHandler;
 use Flexipos\Payroll\Features\GetPayComponent\GetPayComponent;
 use Flexipos\Payroll\Features\GetPayComponent\GetPayComponentHandler;
+use Flexipos\Payroll\Features\GetSalaryInForce\GetSalaryInForce;
+use Flexipos\Payroll\Features\GetSalaryInForce\GetSalaryInForceHandler;
 use Flexipos\Payroll\Features\GetSalaryStructure\GetSalaryStructure;
 use Flexipos\Payroll\Features\GetSalaryStructure\GetSalaryStructureHandler;
 use Flexipos\Payroll\Features\ListPayComponents\ListPayComponents;
 use Flexipos\Payroll\Features\ListPayComponents\ListPayComponentsHandler;
+use Flexipos\Payroll\Features\ListSalaryAssignments\ListSalaryAssignments;
+use Flexipos\Payroll\Features\ListSalaryAssignments\ListSalaryAssignmentsHandler;
+use Flexipos\Payroll\Features\ListSalaryOverrides\ListSalaryOverrides;
+use Flexipos\Payroll\Features\ListSalaryOverrides\ListSalaryOverridesHandler;
 use Flexipos\Payroll\Features\ListSalaryStructures\ListSalaryStructures;
 use Flexipos\Payroll\Features\ListSalaryStructures\ListSalaryStructuresHandler;
 use Flexipos\Payroll\Features\ReactivatePayComponent\ReactivatePayComponent;
@@ -43,8 +52,11 @@ use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponent;
 use Flexipos\Payroll\Features\UpdatePayComponent\UpdatePayComponentHandler;
 use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructure;
 use Flexipos\Payroll\Features\UpdateSalaryStructure\UpdateSalaryStructureHandler;
+use Flexipos\Payroll\Salaries\HistoryPage;
 use Flexipos\Payroll\Salaries\SalaryAssignmentResult;
+use Flexipos\Payroll\Salaries\SalaryAssignmentView;
 use Flexipos\Payroll\Salaries\SalaryOverrideResult;
+use Flexipos\Payroll\Salaries\SalaryOverrideView;
 use Flexipos\Payroll\Structures\SalaryStructureResult;
 use Flexipos\Payroll\Structures\SalaryStructureSummary;
 use Flexipos\Payroll\Structures\SalaryStructureView;
@@ -125,6 +137,40 @@ final class PayrollOps
     public static function setOverride(array $fields, ?string $actor): SalaryOverrideResult
     {
         return app(SetSalaryOverrideHandler::class)->handle(new SetSalaryOverride($fields, $actor));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $filters
+     * @return HistoryPage<SalaryAssignmentView>
+     */
+    public static function listAssignments(array $filters, mixed $size, mixed $cursor, ?string $actor): HistoryPage
+    {
+        return app(ListSalaryAssignmentsHandler::class)->handle(new ListSalaryAssignments($filters, $size, $cursor, $actor));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $filters
+     * @return HistoryPage<SalaryOverrideView>
+     */
+    public static function listOverrides(array $filters, mixed $size, mixed $cursor, ?string $actor): HistoryPage
+    {
+        return app(ListSalaryOverridesHandler::class)->handle(new ListSalaryOverrides($filters, $size, $cursor, $actor));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $fields
+     */
+    public static function getInForce(array $fields, ?string $actor): SalaryAssignmentView
+    {
+        return app(GetSalaryInForceHandler::class)->handle(new GetSalaryInForce($fields, $actor));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $fields
+     */
+    public static function calculate(array $fields, ?string $actor): SalaryCalculation
+    {
+        return app(CalculateSalaryHandler::class)->handle(new CalculateSalary($fields, $actor));
     }
 
     /**
