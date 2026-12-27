@@ -29,6 +29,18 @@ const QA_PAY_WRITERS = [
     'Components/PayComponentWriter.php' => 'pay_components',
     'Structures/SalaryStructureWriter.php' => 'salary_structures',
     'Structures/StructureLineWriter.php' => 'salary_structure_components',
+    'Salaries/SalaryAssignmentWriter.php' => 'employee_salary_assignments',
+    'Salaries/SalaryOverrideWriter.php' => 'employee_salary_components',
+];
+
+/**
+ * The only two (file, table) pairs that may insert into an append-only table (T-050 plan section 8 row 4): each
+ * salary writer inserts into its own table and does nothing else. Every other file, every other verb and the
+ * other append-only table stay offenders.
+ */
+const QA_PAY_APPEND_INSERTS = [
+    'Salaries/SalaryAssignmentWriter.php' => 'employee_salary_assignments',
+    'Salaries/SalaryOverrideWriter.php' => 'employee_salary_components',
 ];
 
 function qaPayRoot(): string
@@ -148,7 +160,7 @@ function qaPayWriterOffenders(array $files): array
     $writers = qaPayBuilderWriters($files);
 
     foreach (array_diff($writers, array_keys(QA_PAY_WRITERS)) as $path) {
-        $offenders[] = $path.' writes outside the three writers';
+        $offenders[] = $path.' writes outside the five writers';
     }
 
     foreach (QA_PAY_WRITERS as $path => $table) {
@@ -185,9 +197,16 @@ function qaPayDeleteOffenders(array $files): array
             $offenders[] = $path.' deletes a row of a soft-deleted table';
         }
 
-        if (preg_match('/[\'"](employee_salary_assignments|employee_salary_components)[\'"]/', $code) === 1
-            && (preg_match('/->\s*(update|delete|insert|upsert|forceDelete)\s*\(/', $code) === 1 || preg_match('/\b(insert\s+into|delete\s+from|update\s+\S+\s+set)\b/i', $code) === 1)) {
-            $offenders[] = $path.' writes an append-only table';
+        if (preg_match_all('/[\'"](employee_salary_assignments|employee_salary_components)[\'"]/', $code, $named) > 0) {
+            $own = QA_PAY_APPEND_INSERTS[$path] ?? null;
+            $otherVerb = preg_match('/->\s*(update|delete|upsert|forceDelete)\s*\(/', $code) === 1 || preg_match('/\b(insert\s+into|delete\s+from|update\s+\S+\s+set)\b/i', $code) === 1;
+            $insert = preg_match('/->\s*insert\s*\(/', $code) === 1;
+            $foreign = array_diff(array_unique($named[1]), $own === null ? [] : [$own]);
+
+            // Only the two salary writers may insert, each into its own table; nothing may update, delete or upsert.
+            if ($otherVerb || ($insert && ($own === null || $foreign !== []))) {
+                $offenders[] = $path.' writes an append-only table';
+            }
         }
 
         if (preg_match('/\bStructureLineWriter\b/', $code) === 1
@@ -536,7 +555,7 @@ it('(a) has one writer class per table, each naming only its own (AC-4)', functi
     $planted = [...$files, 'Features/Scratch/Scratch.php' => '<?php $c->table(\'pay_components\')->where(\'id\', 1)->update([\'name\' => 2]);'];
     $other = [...$files, 'Components/PayComponentWriter.php' => $files['Components/PayComponentWriter.php'].' $x = \'salary_structures\';'];
 
-    expect(qaPayWriterOffenders($planted))->toBe(['Features/Scratch/Scratch.php writes outside the three writers'])
+    expect(qaPayWriterOffenders($planted))->toBe(['Features/Scratch/Scratch.php writes outside the five writers'])
         ->and(qaPayWriterOffenders($other))->toBe(['Components/PayComponentWriter.php names salary_structures']);
 });
 
@@ -552,6 +571,23 @@ it('(b) never hard-deletes a soft-deleted table, never writes an append-only tab
     expect(qaPayDeleteOffenders($hard))->toBe(['Scratch.php deletes a row of a soft-deleted table'])
         ->and(qaPayDeleteOffenders($append))->toBe(['Scratch.php writes an append-only table'])
         ->and(qaPayDeleteOffenders($caller))->toBe(['Features/Scratch/Scratch.php uses StructureLineWriter']);
+
+    // T-050 section 8 row 4: the two salary writers may insert into their own table and nothing else (AC-4).
+    expect(array_keys(QA_PAY_APPEND_INSERTS))->toBe(['Salaries/SalaryAssignmentWriter.php', 'Salaries/SalaryOverrideWriter.php'])
+        ->and(array_values(QA_PAY_APPEND_INSERTS))->toBe(['employee_salary_assignments', 'employee_salary_components'])
+        ->and(array_intersect_key($files, QA_PAY_APPEND_INSERTS))->toHaveCount(2);
+
+    $updated = [...$files, 'Salaries/SalaryAssignmentWriter.php' => $files['Salaries/SalaryAssignmentWriter.php'].' $c->table(\'employee_salary_assignments\')->where(\'id\', 1)->update([\'revision\' => 2]);'];
+    $crossed = [...$files, 'Salaries/SalaryAssignmentWriter.php' => $files['Salaries/SalaryAssignmentWriter.php'].' $c->table(\'employee_salary_components\')->insert([\'id\' => 1]);'];
+    $handler = [...$files, 'Features/Scratch/ScratchHandler.php' => '<?php $c->table(\'employee_salary_assignments\')->insert([\'id\' => 1]);'];
+    $deleted = [...$files, 'Salaries/SalaryOverrideWriter.php' => $files['Salaries/SalaryOverrideWriter.php'].' $c->table(\'employee_salary_components\')->delete();'];
+    $raw = [...$files, 'Salaries/SalaryOverrideWriter.php' => $files['Salaries/SalaryOverrideWriter.php'].' $c->statement(\'update employee_salary_components set revision = 2\');'];
+
+    expect(qaPayDeleteOffenders($updated))->toBe(['Salaries/SalaryAssignmentWriter.php writes an append-only table'])
+        ->and(qaPayDeleteOffenders($crossed))->toBe(['Salaries/SalaryAssignmentWriter.php writes an append-only table'])
+        ->and(qaPayDeleteOffenders($handler))->toBe(['Features/Scratch/ScratchHandler.php writes an append-only table'])
+        ->and(qaPayDeleteOffenders($deleted))->toBe(['Salaries/SalaryOverrideWriter.php writes an append-only table'])
+        ->and(qaPayDeleteOffenders($raw))->toBe(['Salaries/SalaryOverrideWriter.php writes an append-only table']);
 });
 
 it('(c) lets nothing outside the payroll package and its migrations name one of the five tables (AC-5)', function () {
