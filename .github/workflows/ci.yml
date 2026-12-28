@@ -37,6 +37,7 @@ jobs:
           extensions: mbstring, intl, bcmath, gd, zip, pdo_mysql, pdo_sqlite, fileinfo, openssl
           coverage: none
           tools: composer:v2
+          # The test step's own memory limit is set in modules/host/phpunit.xml, not here.
           ini-values: memory_limit=512M
 
       - name: Install dependencies

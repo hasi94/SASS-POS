@@ -4,7 +4,7 @@
 |---|---|
 | Status | **v0.5** — restructured for master plus tenant databases and the modular monolith; the unit model added in T-006 |
 | Date | 2026-10-06 |
-| Design inputs | [architecture.md](architecture.md) v0.5 · [database.md](database.md) v0.5 · `Refference/ARCH.md` · `Refference/ERP.md` · [deployment-vps.md](deployment-vps.md) |
+| Design inputs | [architecture.md](architecture.md) v0.5 · [database.md](database.md) v0.5 · `Refference/ARCH.md` · `Refference/ERP.md` · [deployment-vps.md](deployment-vps.md) · [reference-flexihms.md](reference-flexihms.md) |
 | Status flow | `TODO → SPEC → PLANNED → IN_DEV → IN_QA → IN_REVIEW → DONE` (or `BLOCKED`) |
 | Branches | `ai/<ID>-<slug>` |
 | Change log | v0.5: T-006 widens ten Phase 1 and 2 rows for the unit model and adds FP-243, FP-257, FP-258; FP-177 to FP-182 filed. v0.4: phases follow `Refference/ARCH.md` section 21; ERP is in scope; v0.3's service-per-schema rows are retired. v0.3: 16 phases for fourteen services |
@@ -28,6 +28,14 @@
 
 ---
 
+## Owner decisions, 2026-12-27
+
+| Decision | Effect |
+|---|---|
+| **Groceries and supermarkets are the target**, single or multi-branch | FP-588 to FP-596 added. Restaurant stays in Phase 6 (FP-293). |
+| **FLEXIHMS is a reference for the POS, not a template** | What to take and what to leave out is in [reference-flexihms.md](reference-flexihms.md). Open questions R-1 to R-3 are in its §6. |
+| **Keep the FlexiPOS print agent** | FlexiPrint, the FLEXIHMS agent, is a reference only. |
+
 ## Active build
 
 | ID | Title | Covers | Branch | Status |
@@ -35,7 +43,7 @@
 | T-049 | Finance: trial balance, general ledger, profit and loss, balance sheet (read side) | FP-268 (backend half; cash flow and screens stay) | `ai/T-049-financial-statements` (from main `8807361`) | DONE - review approved after one fix round, QA PASS (62 of 63 ACs on the stand-in, AC-63 held); follow-ups FP-576 to FP-581 |
 | T-048 | HR payroll: salary structures, allowances and deductions | FP-280 | `ai/T-048-salary-structures` (from main `8807361`) | DONE (half A: definitions, the pure calculation core and all five migrations, versions 123 to 127) - review approved after one fix round, QA PASS in round 2; half B is T-050; follow-ups FP-582 to FP-586 |
 | T-050 | HR payroll: salary assignments, per-employee overrides, reads, the salary calculation operation and the pay-lock seam (half B of FP-280) | FP-280 | `ai/T-050-salary-assignments-k` (continues `ai/T-050-salary-assignments`, from main `9153da8`) | DONE - review APPROVE with three warnings, all fixed `a0a158f`; QA PASS, 0 defects (120 mutants, 1 equivalent survivor after QA's tests). Whole gate on `d56b1fd`: lint, phpstan, deptrac clean; host suite 10 failed, exactly the 10 expected without a `.env`; all 17 package suites 0 failed (run in isolated processes, FP-597). Every engine clause NOT VERIFIED (ENGINE_HOLD, FP-584). Decisions D-52 to D-64. Not merged to main |
-| T-047 | Gate: the test step runs out of memory without a `.env`, and the host analysis test times out on a cold cache | FP-572, and the merge findings of 2026-12-03 | `ai/T-047-gate-memory-and-timeouts` (from main `8807361`) | IN_DEV - no spec stage: a toolchain fix with the defect as its acceptance test |
+| T-047 | Gate: the test step runs out of memory without a `.env`, and the host analysis test times out on a cold cache | FP-572, and the merge findings of 2026-12-03 | `ai/T-047-gate-memory-and-timeouts` (from main `8807361`) | DONE - review approved, fixes applied; the gate ran end to end without a `.env` in 80 minutes cold with only the 10 expected failures; follow-up FP-587 |
 | T-046 | Finance: expenses - categories, attachments, approval, payment, posting | FP-266 | `ai/T-046-expenses` (from the T-043 tip `fbba4db`) | DONE `81cfd1e` - review APPROVE (two warnings, W-1 fixed `009fbb7`, W-2 accepted by decision D-40), QA round 1 PASS with 0 defects and the whole gate on the final tree (10 failed = the 10 expected without a `.env`; 1627 passed). Engine claims NOT VERIFIED. Follow-ups FP-556 to FP-564 and FP-573 to FP-575 |
 | T-043 | Finance: bank transactions - deposit, withdrawal, bank charge, interest, adjustment, cash in and cash out against a financial account | FP-497 | `ai/T-043-bank-transactions` (from the T-042 tip `fa8aac3`) | **DONE** at `0937c07`. QA PASS, 0 defects; 93 mutants, 92 killed, 1 equivalent. Code review APPROVE, no Critical; W-1 and W-2 fixed. Closing gate on the final tree: lint, phpstan, deptrac clean; pest 10 failed / 1442 passed (9 env-only with no `.env`, 1 baseline vocabulary sweep). Seven transaction types, four operations, no schema change, no HTTP routes. Spec AC-1 to AC-69, decisions D-1 to D-37, eleven owner questions with built defaults. Every engine clause NOT VERIFIED (ENGINE_HOLD, FP-526). Follow-ups FP-520 to FP-526, FP-551 to FP-555 |
 | T-042 | Finance: cash and bank accounts, transfers, petty cash | FP-263 | `ai/T-042-cash-bank-accounts` (from the T-033 tip `9d836ff`) | **DONE** at `3305254`. Code review CHANGES REQUESTED then fixed: R-1 (a lost same-id race answered insufficient balance), W-1, W-2. QA round 1 FAIL on BUG-1 (bank details in a failed-write error), fixed; round 2 PASS, targeted only. Full gate at `54eb772`: lint, phpstan, deptrac clean; pest 12 failed / 1355 passed (9 env-only with no `.env`, 1 baseline vocabulary sweep, 2 BUG-1 cases since fixed); no full gate after the BUG-1 fix. Spec AC-1 to AC-85, decisions D-1 to D-35, eleven owner questions with built defaults. Schema versions 86 and 87 on this branch renumber at merge. Every engine clause NOT VERIFIED (ENGINE_HOLD, FP-504). Follow-ups FP-497 to FP-504, FP-516 to FP-519 |
@@ -666,6 +674,7 @@ Products, cart, sales, payments, returns, discounts, customers, receipts, offlin
 | FP-584 | T-048 engine evidence: the held payroll engine cases (index creation and re-run, collation of the component code, the stored decimal edges, lock order under a race, the changed-row count of the structure touch, index plans) and a Linux locale run | TODO - T-048 follow-up, blocked by ENGINE_HOLD |
 | FP-585 | Payroll, small notes from QA: the too-large refusal can never name the net or the taxable gross although the spec lists both (dead checks); the refusal-context fence checks top-level keys only; a structure read is two statements without a transaction | TODO - T-048 QA notes; none is a defect today |
 | FP-586 | Payroll: the follow-ups the business analyst proposed while writing T-048's spec, the questions for the owner in `docs/decisions/T-048-salary-structures.md`, and the recorded exception D-50 (two unmerged migration files were edited) for the owner to confirm | TODO - owner to read; the analyst to file the proposed rows one by one when T-050 is specified |
+| FP-587 | Tests without a `.env`: every application boot retains a warning from the environment reader (about 12,000 in a whole run), which needs the 3G test memory limit and causes the 10 failures expected without a `.env`, in CI too; supply what the reader needs from the test configuration, then lower the limit to about 1G to 1.5G | TODO - T-047 review W-2 |
 | FP-597 | Gate: the package tests share SQLite files under the host storage folder, so two test processes in one worktree corrupt each other (4,345 false failures on 2026-12-27). A storage folder per process fixes it and cut the package half to about 14 minutes, but three kernel tests assume the default location (the credential surface sweep and two shipped-tree cases). Make those three location-independent, then add a parallel test step to the gate; the host suite must stay alone because it bakes the config cache | TODO - T-050 follow-up |
 | FP-232 | Customers, groups, credit ledger and loyalty | BE | TODO |
 | FP-233 | Sales: cart, tenders, hold and recall, refunds, voids, cash shifts | BE | TODO — **widened by T-006**: sale lines carry the unit quad. **Owes, per T-027**: a `UnitResolver::snapshotInherited()` method for reversing/continuing lines (a refund or exchange line that must reuse a prior line's frozen factor rather than re-resolving one that may have since changed) — reuses `SnapshotCalculator`, not a new calculation. **Owes, per T-028**: `loyalty_transactions.sale_id` plus `unique(sale_id, type)`; maintaining `customers.first_sale_at`/`last_sale_at`/`lifetime_value`; reassigning `sales.customer_id` on a customer merge; the credit-limit override path through `approval_requests` plus an offline recorded-anyway case; lock `stock_levels` before customers in any shared transaction; round loyalty points to 4 decimals HalfUp before calling `LoyaltyLedger`. (This row's own spec/plan work has started ahead of schedule as T-030, in `.claude/worktrees/sales-cart` — not yet reflected in this backlog fork) |
@@ -678,6 +687,13 @@ Products, cart, sales, payments, returns, discounts, customers, receipts, offlin
 | FP-240 | Admin application shell, navigation and the catalog and customer screens | FE | TODO — **owes, per T-027**: catalog has no Get/List HTTP surface and no catalog permission keys yet (deliberately, D-2/Ruling 11 — no HTTP surface exists for this domain today, same as T-019/T-020's own precedent of shipping the mechanism before the surface) — this task owns building Get/List slices for brands, units, products and the child tables, plus the permission keys that gate them. **Owes, per T-028**: the same treatment for customers — `GetCustomer`, `ListLoyaltyPrograms`, a delete slice for notes, the customer permission keys, and a merged-history view (showing a customer's pre-merge activity after `MergeCustomers`) |
 | FP-241 | Suspension must reach an offline till (terminal token and replica expiry) | BE, FE | TODO — **before the first paying customer** |
 | FP-243 | The unit model: base unit, the conversion boundary, the valuation formula | BE (architect, documents only) | **DONE (T-006)** — gate exit 0, 314 passed / 1435 assertions, QA PASS (run 11), review APPROVE (round 5). **Unblocks FP-230** |
+| FP-588 | Several selling prices on one barcode, by batch, with a maximum retail price | BE, FE | TODO — owner question R-1; needs the batch tables of FP-252 |
+| FP-589 | Supermarket promotions: the missing `buy_x_get_y` arithmetic, mix-and-match, multi-buy price, basket-value offers | BE, FE | TODO — both calculation engines |
+| FP-590 | Shelf labels for new products and changed prices | BE, FE | TODO — needs label output from FP-596 |
+| FP-591 | Empty bottles: bottle types, tender and cash pay-out | BE, FE | TODO — owner question R-2 |
+| FP-592 | Cash count by denomination, and a cash-drop limit | BE, FE | TODO |
+| FP-595 | Print agent: Sinhala and Tamil receipt text, which prints as `?` today | PA | TODO — **before the first customer who needs it on receipts** |
+| FP-596 | Print agent: label printers, A4 and A5 output, barcodes, QR codes and logos | PA | TODO |
 
 ## Phase 2 — Inventory and purchasing
 
@@ -691,6 +707,8 @@ Products, cart, sales, payments, returns, discounts, customers, receipts, offlin
 | FP-255 | Goods receipts, supplier invoices, returns and supplier payments | BE | TODO — **widened by T-006**: receive in a different unit from the order, and price variance normalised per base unit. Also settle `grn_return`, a movement type with no document defining it — either give it one or drop it, but do not guess which of the two readings was meant |
 | FP-256 | Inventory and purchasing screens | FE | TODO |
 | FP-257 | Repack and break-bulk: the production document, apportionment and labels | BE | TODO (T-006) — **last in Phase 2**, it is the only row that reads a maintained average cost |
+| FP-593 | Branch replenishment: stock requests between branches, suggested from reorder levels | BE, FE | TODO — after transfers in FP-253 |
+| FP-594 | Stock counting by scanner while the shop is open | BE, FE | TODO — after FP-253 |
 
 ## Phase 3 — Finance
 
